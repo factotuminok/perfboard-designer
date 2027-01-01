@@ -89,6 +89,13 @@ export const DEFAULT_AUTOROUTE_OPTIONS: AutorouteOptions = {
   vias: true,
 };
 
+// A PCB's traces run at 45° by default: shorter routes, and no square corners to etch.
+export const DEFAULT_PCB_AUTOROUTE_OPTIONS: AutorouteOptions = {...DEFAULT_AUTOROUTE_OPTIONS, diagonals: true};
+
+/** The settings a board of this type starts from. */
+export const defaultAutorouteOptions = (boardType: BoardType = "perfboard"): AutorouteOptions =>
+  isPcbType(boardType) ? DEFAULT_PCB_AUTOROUTE_OPTIONS : DEFAULT_AUTOROUTE_OPTIONS;
+
 const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
   options.includes(value as T) ? value as T : fallback;
 const flag = (value: unknown, fallback: boolean) => typeof value === "boolean" ? value : fallback;
@@ -97,7 +104,7 @@ const flag = (value: unknown, fallback: boolean) => typeof value === "boolean" ?
 // is the default.
 export function readAutorouteOptions(value: unknown, boardType: BoardType = "perfboard"): AutorouteOptions {
   const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const d = DEFAULT_AUTOROUTE_OPTIONS;
+  const d = defaultAutorouteOptions(boardType);
   const width = typeof raw.width === "number" && Number.isFinite(raw.width)
     ? Math.min(MAX_ROUTE_WIDTH, Math.max(MIN_ROUTE_WIDTH, raw.width))
     : NEW_WIRE_WIDTH[boardType];

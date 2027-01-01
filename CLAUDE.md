@@ -1266,7 +1266,7 @@ when that would drop connections no required net lists) or a net's Route
 scratch one `replace` of all the old wires by the new ones, so Undo puts them back in their order;
 cuts' `set`s), unless the board changed meanwhile (then nothing, with Try again) or another project
 opened. `AutorouteState` holds the settings
-(`src/ui/dialogs/AutorouteDialog.tsx`, the panel's cog; localStorage `autoroute_settings`), the run's
+(`src/ui/dialogs/AutorouteDialog.tsx`, the panel's cog; localStorage `autoroute_settings`, and `autoroute_settings_pcb` for a PCB, whose own defaults (`DEFAULT_PCB_AUTOROUTE_OPTIONS`: traces at 45°) `readAutorouteOptions(raw, "pcb")` also gives programs; `autorouteSettings()` says which apply, and where 45° routes leave a net unrouted `autoroute()` also tries square ones and keeps the better), the run's
 progress and the last outcome (its summary hidden while undone, `shownAutorouteOutcome()`; cleared by
 `resetForNewBoard()`). Jumpers take the Wire section's width, and its colour with one colour. Each
 run reports the `autoroute` analytics event.

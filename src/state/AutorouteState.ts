@@ -1,6 +1,6 @@
 import type {IChange} from "../interfaces/change.interface";
 import type {AutorouteStats, NetRouteReport} from "../project-file/autoroute/autoroute";
-import {AutorouteOptions, DEFAULT_AUTOROUTE_OPTIONS} from "../project-file/autoroute/options";
+import {AutorouteOptions, DEFAULT_AUTOROUTE_OPTIONS, DEFAULT_PCB_AUTOROUTE_OPTIONS} from "../project-file/autoroute/options";
 
 // The autorouter in the editor (features/autoroute.ts): its settings, the run in progress and what
 // the last one did, shown in the Nets panel's Required connections.
@@ -32,8 +32,10 @@ export interface AutorouteOutcome {
 }
 
 export class AutorouteState {
-  // As the Autoroute settings dialog last left them, remembered between visits.
+  // As the Autoroute settings dialog last left them, remembered between visits. A PCB has settings of its
+  // own (its traces run at 45° unless told otherwise); features/autoroute.ts's autorouteSettings() says which apply.
   static settings: AutorouteOptions = DEFAULT_AUTOROUTE_OPTIONS;
+  static pcbSettings: AutorouteOptions = DEFAULT_PCB_AUTOROUTE_OPTIONS;
   // The From scratch switch beside Autoroute: take every wire off and route every net again. Not
   // remembered between visits, so Autoroute never clears a board unasked.
   static fromScratch = false;

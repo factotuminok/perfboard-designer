@@ -1115,7 +1115,9 @@
               on for a board house's plated holes. Each change is one step <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back.</li>
             <li><strong>Autoroute</strong> uses the PCB's trace widths and clearance. In its settings you can
               allow narrow traces between pads, disable vias on a double-sided board, or allow insulated jumper
-              links on top to cross the copper.</li>
+              links on top to cross the copper. Traces run at 45° corners by default, which makes shorter runs and
+              leaves no square corners to etch; turn Diagonal traces and links off for square routes. If 45° routes
+              leave a connection unwired, the autorouter tries square routes too and keeps whichever wires more.</li>
             <li><strong>Checks</strong>: a trace or pad closer than the clearance to another net's copper is an
               error that lights up when you click it in the Nets panel; the ratsnest's dashed line for a connection
               goes when a trace joins it.</li>

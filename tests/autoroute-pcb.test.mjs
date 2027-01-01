@@ -17,6 +17,7 @@ const {readProjectFile} = await load("read-project-file");
 const {layoutProject} = await load("layouts");
 const {createRequirements, validateRequirements} = await load("requirements");
 const {pcbBoard} = await load("pcb/pcb-board");
+const {defaultAutorouteOptions, readAutorouteOptions} = await load("autoroute/options");
 const {fileVersionFor} = await load("project-file");
 const {routeBatch} = await vite.ssrLoadModule("/src/features/route-change.ts");
 const {blinkerPcb, readExample, smallPcb, trace} = await pcbFixtures(load);
@@ -381,4 +382,27 @@ test("An answer with wires and vias is one history step that undoes to the same 
 test("A PCB's file version holds what the router laid", () => {
   const {wired} = routed(blinkerPcb({layers: 2}));
   assert.equal(fileVersionFor(wired), 22);
+});
+
+// A trace's corners and ends, as the points it runs through.
+const tracePoints = wire => [wire.from, ...(wire.via ?? []), wire.to];
+const hasDiagonal = wires => wires.some(wire => tracePoints(wire).some((at, i, all) => i > 0
+  && at[0] !== all[i - 1][0] && at[1] !== all[i - 1][1]));
+
+test("A PCB's traces run at 45 degrees unless told otherwise, and no other board's wires do", () => {
+  assert.equal(defaultAutorouteOptions("pcb").diagonals, true);
+  assert.equal(readAutorouteOptions({}, "pcb").diagonals, true);
+  assert.equal(readAutorouteOptions({diagonals: false}, "pcb").diagonals, false);
+  for (const type of ["perfboard", "stripboard", "breadboard"]) assert.equal(readAutorouteOptions({}, type).diagonals, false, type);
+  // Two parts a diagonal apart, on a board with room: the default cuts the corner, and asking for square routes doesn't.
+  const project = smallPcb({
+    cols: 16, rows: 16, layers: 1, resistors: [["R1", [1, 1], [1, 3]], ["R2", [10, 11], [10, 13]]], nets: [["R1.2", "R2.1"]],
+  });
+  const byDefault = routed(project, {effort: "fast"});
+  assert.deepEqual(statuses(byDefault.result), ["routed"]);
+  assert.ok(hasDiagonal(byDefault.result.wires), "the default route bends at 45 degrees");
+  const square = routed(project, {effort: "fast", diagonals: false});
+  assert.deepEqual(statuses(square.result), ["routed"]);
+  assert.ok(!hasDiagonal(square.result.wires), "square routes stay on the grid lines");
+  assert.deepEqual(errors(byDefault.wired), []);
 });

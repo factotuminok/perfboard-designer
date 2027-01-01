@@ -125,7 +125,19 @@ function seededRandom(seed: number): () => number {
   };
 }
 
+// A PCB's traces run at 45° by default, but a diagonal takes room from its neighbours: where that leaves a net
+// unrouted, the same board is tried with square routes too and the answer that wires more nets is kept (a tie
+// goes to the diagonals). Other boards, and a PCB asked for square routes, are routed once.
 export function autoroute(project: ProjectFile, options: Partial<AutorouteOptions> = {}, request: AutorouteRequest = {}): AutorouteResult {
+  const result = autorouteOnce(project, options, request);
+  const unrouted = (answer: AutorouteResult) => answer.nets.filter(net => net.status === "failed" || net.status === "partial").length;
+  const settings = readAutorouteOptions(options, project.board.type);
+  if (!isPcbBoard(project.board) || !settings.diagonals || !unrouted(result)) return result;
+  const square = autorouteOnce(project, {...options, diagonals: false}, request);
+  return unrouted(square) < unrouted(result) ? square : result;
+}
+
+function autorouteOnce(project: ProjectFile, options: Partial<AutorouteOptions>, request: AutorouteRequest): AutorouteResult {
   const settings = readAutorouteOptions(options, project.board.type);
   const now = request.now ?? (() => Date.now());
   const started = now();

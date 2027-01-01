@@ -2,7 +2,7 @@ import {useState} from "react";
 import type {NetRouteReport} from "../../project-file/autoroute/autoroute";
 import type {RequiredNetReport} from "../../project-file/requirements";
 import {
-  canUndoAutoroute, dismissAutorouteResult, routeAgain, routeRequiredNets, setAutorouteFromScratch, shownAutorouteOutcome,
+  autorouteSettings, canUndoAutoroute, dismissAutorouteResult, routeAgain, routeRequiredNets, setAutorouteFromScratch, shownAutorouteOutcome,
   stopAutoroute, undoAutoroute,
 } from "../../features/autoroute";
 import {toggleRequiredPins} from "../../features/board-nets";
@@ -47,7 +47,7 @@ export function AutoroutePanel({reports, busy, conflict}: {reports: RequiredNetR
   const fromScratch = useEditor(() => AutorouteState.fromScratch);
   const stripboard = useEditor(() => BoardState.isStripboard);
   const breadboard = useEditor(() => BoardState.isBreadboard);
-  const cuts = useEditor(() => AutorouteState.settings.cuts);
+  const cuts = useEditor(() => autorouteSettings().cuts);
   const left = reports.filter(routable).length;
   const all = reports.filter(wireable).length;
   const waiting = reports.filter(waitsForParts).length;

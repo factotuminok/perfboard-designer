@@ -5,7 +5,7 @@ import {GridPos, gridToPx} from "../project-file/grid";
 import type {ProjectFile} from "../project-file/project-file";
 import type {AutorouteResult} from "../project-file/autoroute/autoroute";
 import {clearsCuts, connectionsLost, withoutWiring} from "../project-file/autoroute/from-scratch";
-import {AutorouteOptions, DEFAULT_AUTOROUTE_OPTIONS, readAutorouteOptions} from "../project-file/autoroute/options";
+import {AutorouteOptions, defaultAutorouteOptions, readAutorouteOptions} from "../project-file/autoroute/options";
 import {couldGoAcross} from "../project-file/breadboard-modules";
 import {AutorouteOutcome, AutorouteState} from "../state/AutorouteState";
 import {BoardState} from "../state/BoardState";
@@ -50,20 +50,29 @@ export type AutorouteReply =
   | {type: "error"; message: string};
 
 const STORAGE_KEY = "autoroute_settings";
+const PCB_STORAGE_KEY = "autoroute_settings_pcb";
+
+/** The settings for the build that's open: a PCB's own, or the soldered and breadboard builds' shared ones. */
+export const autorouteSettings = (): AutorouteOptions => BoardState.isPcb ? AutorouteState.pcbSettings : AutorouteState.settings;
 
 export function restoreAutorouteSettings() {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) AutorouteState.settings = readAutorouteOptions(JSON.parse(stored));
+    const storedPcb = localStorage.getItem(PCB_STORAGE_KEY);
+    if (storedPcb) AutorouteState.pcbSettings = readAutorouteOptions(JSON.parse(storedPcb), "pcb");
   } catch (e) {
     console.error("Failed to load the autoroute settings from localStorage", e);
   }
 }
 
 export function setAutorouteSettings(next: AutorouteOptions) {
-  AutorouteState.settings = readAutorouteOptions(next);
+  const pcb = BoardState.isPcb;
+  const settings = readAutorouteOptions(next, pcb ? "pcb" : "perfboard");
+  if (pcb) AutorouteState.pcbSettings = settings;
+  else AutorouteState.settings = settings;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(AutorouteState.settings));
+    localStorage.setItem(pcb ? PCB_STORAGE_KEY : STORAGE_KEY, JSON.stringify(settings));
   } catch (e) {
     console.error("Failed to save the autoroute settings to localStorage", e);
   }
@@ -71,7 +80,7 @@ export function setAutorouteSettings(next: AutorouteOptions) {
 }
 
 export function resetAutorouteSettings() {
-  setAutorouteSettings(DEFAULT_AUTOROUTE_OPTIONS);
+  setAutorouteSettings(defaultAutorouteOptions(BoardState.isPcb ? "pcb" : "perfboard"));
 }
 
 // The worker, kept between runs, and the run waiting on it.
@@ -157,7 +166,7 @@ export async function routeRequiredNets(netIds?: string[], fromScratch = false) 
   const project = boardSnapshot();
   const before = boardKey(project);
   const openProject = ProjectState.current;
-  const settings = AutorouteState.settings;
+  const settings = autorouteSettings();
   const options: AutorouteOptions = {
     ...settings,
     color: ToolState.activeWireColor || settings.color,

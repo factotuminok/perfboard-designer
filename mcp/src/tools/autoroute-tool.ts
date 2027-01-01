@@ -30,7 +30,7 @@ const settingsInput = z.object({
   bottomJumpers: z.boolean().optional().describe(`Perfboard: jumpers may also run on the solder side (side "bottom"), where they never cross the top ones.${byDefault(d.bottomJumpers)}`),
   look: z.enum(ROUTE_LOOKS).optional().describe(`What it prefers: "straight" (few bends and square corners, even where a wire gets longer), "balanced" (short wires with few bends and crossings) or "short" (the shortest wires, bending wherever that saves length).${byDefault(d.look)}`),
   crossings: z.enum(ROUTE_CROSSINGS).optional().describe(`"avoid": a jumper crosses another only where there's no other way; "never": not at all, even if a net then can't be wired.${byDefault(d.crossings)}`),
-  diagonals: z.boolean().optional().describe(`Wires may also run at 45° from hole to hole.${byDefault(d.diagonals)}`),
+  diagonals: z.boolean().optional().describe(`Wires may also run at 45° from hole to hole.${byDefault(d.diagonals)} A PCB's traces and links run at 45° unless this is false.`),
   underParts: z.boolean().optional().describe(`Top jumpers may pass under other parts, such as resistors. On perfboard and stripboard they never run under DIP chips or sockets, even on their own net. On breadboards false still lets one where there's no other way.${byDefault(d.underParts)}`),
   cuts: z.boolean().optional().describe(`Stripboard: strips may be cut to keep nets apart. false: only the board's own cuts, which fromScratch then keeps.${byDefault(d.cuts)}`),
   colors: z.enum(ROUTE_COLORS).optional().describe(`"by-net": supplies red, ground black, every other net a colour of its own; "single": every jumper in \`color\`.${byDefault(d.colors)}`),

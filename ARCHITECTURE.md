@@ -1850,7 +1850,7 @@ meanwhile (then nothing is added and the panel offers to try again) or another p
 (`shownAutorouteOutcome()`), with Undo, Settings and each net it couldn't finish, a click lighting
 its pins up; `resetForNewBoard()` clears it. The settings are
 `src/ui/dialogs/AutorouteDialog.tsx`, behind the panel's cog, kept in `AutorouteState.settings` and
-remembered as localStorage `autoroute_settings`; Save and route again takes the last run's wires
+remembered as localStorage `autoroute_settings` (a PCB's as `autoroute_settings_pcb`: its own defaults, traces at 45°, via `autorouteSettings()`; where 45° routes leave a net unrouted `autoroute()` also tries square ones and keeps the better); Save and route again takes the last run's wires
 back first while one Undo still would. New jumpers take the Wire section's width, and its colour
 with one colour for all. Each run reports the `autoroute` analytics event (all missing, all from
 scratch or one net, how it went, which wires).
