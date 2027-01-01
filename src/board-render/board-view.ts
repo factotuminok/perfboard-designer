@@ -45,6 +45,10 @@ export interface BoardView {
   // Parts whose bodies are drawn as glass, by ref, so what they hide shows: only the editor's own
   // view of the board, never a picture of it.
   seeThrough?: string[];
+  // Every part left out: no artwork, shadow, label, overlay or pin mark, and none of the solder on their leads, so what's
+  // left is the bare board and its wires, and an etched PCB's copper (pads, traces, vias, with the holes drilled
+  // through them), to check the etching or print it. Not the parts' room past the board's edge either.
+  hideParts?: boolean;
   // The first click of a two-click placement.
   startHole?: GridPos;
   // A net lit up: its holes and wires.

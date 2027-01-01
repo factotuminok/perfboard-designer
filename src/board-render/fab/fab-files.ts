@@ -78,7 +78,9 @@ const POLARITY_BAR_MM = 1.8;
 const PLUS_SIZE = 0.7;
 
 const pen = (diameter: number): Aperture => ({shape: "C", diameter});
-const silkPen = pen(STROKE_WIDTH_MM);
+// The silkscreen's pen, mm: the font's stroke. The Gerber files and the placement print (etch/placement-sheet.ts) draw with it.
+export const SILK_PEN_MM = STROKE_WIDTH_MM;
+const silkPen = pen(SILK_PEN_MM);
 
 // The board's outline in the drawing's mm: as big as boardSizeMm() says, its middle where the grid's is.
 export function fabFrame(board: SavedPcb): FabFrame {
@@ -142,8 +144,8 @@ function strokeFits(area: Box, stroke: Stroke, dx = 0, dy = 0): boolean {
   return stroke.every(([x, y]) => inside(area, x + dx, y + dy));
 }
 
-function drawAt(layer: GerberLayer, strokes: readonly Stroke[], dx: number, dy: number) {
-  for (const stroke of strokes) layer.draw(silkPen, stroke.map(([x, y]) => [x + dx, y + dy]));
+function drawAt(marks: SilkMark[], strokes: readonly Stroke[], dx: number, dy: number) {
+  for (const stroke of strokes) marks.push({kind: "line", points: stroke.map(([x, y]): [number, number] => [x + dx, y + dy])});
 }
 
 function strokeBounds(strokes: readonly Stroke[]): Box {
@@ -158,33 +160,47 @@ function strokeBounds(strokes: readonly Stroke[]): Box {
 }
 
 // Keep the portions of the body outline that fit without inventing a new edge where the part overhangs.
-function drawBody(layer: GerberLayer, {left, top, right, bottom}: Box, area: Box): boolean {
+function drawBody(marks: SilkMark[], {left, top, right, bottom}: Box, area: Box): boolean {
   if (inside(area, left, top) && inside(area, right, bottom)) {
-    layer.draw(silkPen, [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]]);
+    marks.push({kind: "line", points: [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]]});
     return true;
   }
   const x0 = Math.max(left, area.left), x1 = Math.min(right, area.right);
   const y0 = Math.max(top, area.top), y1 = Math.min(bottom, area.bottom);
   if (x0 < x1) for (const y of [top, bottom]) {
-    if (y >= area.top && y <= area.bottom) layer.draw(silkPen, [[x0, y], [x1, y]]);
+    if (y >= area.top && y <= area.bottom) marks.push({kind: "line", points: [[x0, y], [x1, y]]});
   }
   if (y0 < y1) for (const x of [left, right]) {
-    if (x >= area.left && x <= area.right) layer.draw(silkPen, [[x, y0], [x, y1]]);
+    if (x >= area.left && x <= area.right) marks.push({kind: "line", points: [[x, y0], [x, y1]]});
   }
   return false;
 }
 
-// The silkscreen's two layers, and what it couldn't draw (each said in words, for the export's list).
-interface Silk {
-  layers: Record<CopperSide, GerberLayer>;
+/**
+ * One thing on the silkscreen, in mm in the board's hole frame (the same as the copper's, +Y down, as `fabFrame()` frames
+ * it): a line drawn with the silkscreen pen (`SILK_PEN_MM`, round ends), the points of a run of straight legs, or a
+ * filled dot of a diameter (a chip's pin 1).
+ */
+export type SilkMark = {kind: "line"; points: [number, number][]} | {kind: "dot"; x: number; y: number; diameter: number};
+
+/**
+ * The silkscreen of a PCB's project file: each side's marks as seen from the top (the bottom's lettering is mirrored),
+ * in the order they're drawn, and what it couldn't draw, in words. The one place the legend is worked out: the Gerber
+ * files and the component placement print both read it.
+ */
+export interface SilkGeometry {
+  top: SilkMark[];
+  bottom: SilkMark[];
   warnings: string[];
+  // The board's outline in the marks' frame.
+  frame: FabFrame;
 }
 
 // What a part draws on the silkscreen: a body outline (or for a part with leads only, the line between them),
 // its polarity (a bar at a cathode, a "+" beside a + lead; a dot at pin 1 only on a part of more than two pins)
 // and its reference, on the side its body is. Everything stays inside the board's outline, or is left out and said.
-function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame): Silk {
-  const layers = {top: new GerberLayer(frame), bottom: new GerberLayer(frame)};
+function silkMarks(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame): Omit<SilkGeometry, "frame"> {
+  const sides: Record<CopperSide, SilkMark[]> = {top: [], bottom: []};
   const warnings: string[] = [];
   const reach = board.rules.padDiameter / 2 + SILK_CLEARANCE_MM + SILK_RADIUS;
   const strokesInside = inset(frame, SILK_CLEARANCE_MM + SILK_RADIUS);
@@ -198,7 +214,7 @@ function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame
     const pins = part.pins.filter(pin => isOnBoard(board, pin.at)).map(pin => ({...pin, point: mmOf(pin.at)}));
     if (!pins.length) continue;
     const bottomSide = part.side === "bottom" || part.bottomHeader;
-    const layer = bottomSide ? layers.bottom : layers.top;
+    const marks = bottomSide ? sides.bottom : sides.top;
     const pinBox = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
     for (const {point: [x, y]} of pins) {
       pinBox.left = Math.min(pinBox.left, x);
@@ -215,7 +231,7 @@ function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame
       right: Math.max(body.right, pinBox.right + reach), bottom: Math.max(body.bottom, pinBox.bottom + reach),
     };
     const middle: [number, number] = [(pinBox.left + pinBox.right) / 2, (pinBox.top + pinBox.bottom) / 2];
-    if (box && !drawBody(layer, box, strokesInside)) {
+    if (box && !drawBody(marks, box, strokesInside)) {
       warnings.push(`${part.ref} has an outline that doesn't fully fit on the board.`);
     }
     // The label must stay clear of this part's polarity or pin-1 mark as well as its body.
@@ -229,7 +245,7 @@ function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame
       const ux = length ? dx / length : 1, uy = length ? dy / length : 0;
       if (length > 2 * reach && !box) {
         const line: Stroke = [[a.point[0] + ux * reach, a.point[1] + uy * reach], [b.point[0] - ux * reach, b.point[1] - uy * reach]];
-        if (strokeFits(strokesInside, line)) layer.draw(silkPen, line);
+        if (strokeFits(strokesInside, line)) marks.push({kind: "line", points: line});
         else warnings.push(`${part.ref} has no room on the board for its outline.`);
       }
       const cathode = pins.find(pin => pin.label?.toUpperCase() === "K");
@@ -241,7 +257,7 @@ function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame
         const cx = cathode.point[0] + sx * (reach + gap), cy = cathode.point[1] + sy * (reach + gap);
         const bar: Stroke = [[cx - sy * POLARITY_BAR_MM / 2, cy + sx * POLARITY_BAR_MM / 2], [cx + sy * POLARITY_BAR_MM / 2, cy - sx * POLARITY_BAR_MM / 2]];
         if (length >= 2 * reach + gap && strokeFits(strokesInside, bar)) {
-          layer.draw(silkPen, bar);
+          marks.push({kind: "line", points: bar});
           mark = strokeBounds([bar]);
         } else warnings.push(`${part.ref} has no room on the board for its cathode mark between its leads.`);
       } else if (plus) {
@@ -254,7 +270,7 @@ function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame
         for (const sign of [-1, 1]) {
           const x = plus.point[0] + nx * sign * offset - halfX, y = plus.point[1] + ny * sign * offset - halfY;
           if (!inside(strokesInside, x + ink.left, y + ink.top) || !inside(strokesInside, x + ink.right, y + ink.bottom)) continue;
-          drawAt(layer, strokes, x, y);
+          drawAt(marks, strokes, x, y);
           mark = {left: x + ink.left, top: y + ink.top, right: x + ink.right, bottom: y + ink.bottom};
           break;
         }
@@ -274,7 +290,7 @@ function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame
         .find(([x, y]) => inside(dotsInside, x, y));
       if (spot) {
         const [x, y] = spot;
-        layer.flash(pen(PIN_ONE_MM), x, y);
+        marks.push({kind: "dot", x, y, diameter: PIN_ONE_MM});
         mark = inset({left: x, top: y, right: x, bottom: y}, SILK_RADIUS - PIN_ONE_MM / 2);
       } else warnings.push(`${part.ref} has no room on the board for its pin 1 mark.`);
     }
@@ -305,10 +321,28 @@ function silkLayers(parts: readonly PartPins[], board: SavedPcb, frame: FabFrame
     }
     const y = strokes.length && candidates.find(at =>
       inside(strokesInside, x + ink.left, at + ink.top) && inside(strokesInside, x + ink.right, at + ink.bottom));
-    if (typeof y === "number") drawAt(layer, strokes, x, y);
+    if (typeof y === "number") drawAt(marks, strokes, x, y);
     else warnings.push(`${part.ref} has no room on the board for its label.`);
   }
-  return {layers, warnings};
+  return {top: sides.top, bottom: sides.bottom, warnings};
+}
+
+/** The silkscreen of the project's PCB (a project file whose own board is one), worked out from its parts' pins. */
+export function silkGeometry(project: ProjectFile, parts: readonly PartPins[] = partPins(project)): SilkGeometry {
+  const {board} = project;
+  if (!isPcbBoard(board)) throw new Error("A silkscreen needs a PCB.");
+  const frame = fabFrame(board);
+  return {...silkMarks(parts, board, frame), frame};
+}
+
+// A side's marks as a Gerber layer, drawn in their order with the silkscreen's pen.
+function silkLayer(marks: readonly SilkMark[], frame: FabFrame): GerberLayer {
+  const layer = new GerberLayer(frame);
+  for (const mark of marks) {
+    if (mark.kind === "line") layer.draw(silkPen, mark.points);
+    else layer.flash(pen(mark.diameter), mark.x, mark.y);
+  }
+  return layer;
 }
 
 // Every hole to drill, each place once at its largest drill: a through-hole pin (not a surface-mount pad), a
@@ -374,7 +408,7 @@ export function fabricationFiles(project: ProjectFile, options: FabOptions): Fab
   const sides = copperSides(board);
   const items = pcbCopper(project);
   const parts = partPins(project);
-  const silk = silkLayers(parts, board, frame);
+  const silk = silkGeometry(project, parts);
   const files: FabFile[] = [];
   const add = (name: string, what: string, layer: GerberLayer, fileFunction: string, polarity: "Positive" | "Negative" = "Positive") =>
     files.push({name, what, text: layer.text({fileFunction, polarity}, header)});
@@ -385,8 +419,8 @@ export function fabricationFiles(project: ProjectFile, options: FabOptions): Fab
   add(FAB_NAMES.bottomCopper, "Bottom copper", copperLayer(items, "bottom", frame), `Copper,L${bottomLayer},Bot`);
   if (sides.includes("top")) add(FAB_NAMES.topMask, "Top solder mask", maskLayer(items, "top", frame), "Soldermask,Top", "Negative");
   add(FAB_NAMES.bottomMask, "Bottom solder mask", maskLayer(items, "bottom", frame), "Soldermask,Bot", "Negative");
-  add(FAB_NAMES.topSilk, "Top silkscreen", silk.layers.top, "Legend,Top");
-  add(FAB_NAMES.bottomSilk, "Bottom silkscreen", silk.layers.bottom, "Legend,Bot");
+  add(FAB_NAMES.topSilk, "Top silkscreen", silkLayer(silk.top, frame), "Legend,Top");
+  add(FAB_NAMES.bottomSilk, "Bottom silkscreen", silkLayer(silk.bottom, frame), "Legend,Bot");
   add(FAB_NAMES.outline, "Board outline", outlineLayer(frame), "Profile,NP");
 
   const {electrical: holes, mounting, warnings} = holesOf(project, board, parts);

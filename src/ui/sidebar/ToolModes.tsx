@@ -2,8 +2,10 @@ import {ToolMode, ToolState} from "../../state/ToolState";
 import {BoardState} from "../../state/BoardState";
 import {BuildState} from "../../state/BuildState";
 import {SeeThroughState} from "../../state/SeeThroughState";
+import {HidePartsState} from "../../state/HidePartsState";
 import {ViewState} from "../../state/ViewState";
 import {toggleSeeThroughAll} from "../../features/see-through";
+import {toggleHideParts} from "../../features/hide-parts";
 import {setActiveTool} from "../../features/active-tool";
 import {toggleViaTool} from "../../features/pcb";
 import {Icon, IconName} from "../components/Icon";
@@ -27,6 +29,8 @@ export function ToolModes() {
   const stripboard = useEditor(() => BoardState.hasStrips);
   const seeThrough = useEditor(() => SeeThroughState.all);
   const locked = useEditor(() => ViewState.solderSide || BuildState.on);
+  const partsHidden = useEditor(() => HidePartsState.active);
+  const pcb = useEditor(() => BoardState.isPcb && !BuildState.on);
   const twoSided = useEditor(() => BoardState.isPcb && BoardState.setup.pcb?.layers === 2);
   const viaArmed = useEditor(() => ToolState.active.kind === "via");
   const readOnly = useEditor(isReadOnly);
@@ -48,6 +52,11 @@ export function ToolModes() {
         title="See through chips and modules, to work on what's under them">
         <Icon name="see-through" className="tool-icon"/>
         <span>See through</span>
+      </button>
+      <button className={cx("tool-mode-btn", partsHidden && "active-mode")} aria-pressed={partsHidden} hidden={!pcb} onClick={toggleHideParts}
+        title="Hide the parts, to see only the etching">
+        <Icon name="hide-parts" className="tool-icon"/>
+        <span>Hide parts</span>
       </button>
     </div>
   );

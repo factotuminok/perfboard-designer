@@ -42,7 +42,7 @@ export function boardOverhang(project: ProjectFile, view: BoardView = PLAIN_VIEW
       p.cols * GRID_PITCH_PX + 2 * m.x, p.rows * GRID_PITCH_PX + 2 * m.y + 44);
   }
   const offBoard = offBoardRefs(project);
-  for (const part of boardParts(project)) {
+  for (const part of view.hideParts ? [] : boardParts(project)) {
     const extent = artistFor(part).extent(part.entry);
     if (!extent) continue;
     const room = offBoard.has(part.entry.ref) ? OFF_BOARD_ROOM : 0;

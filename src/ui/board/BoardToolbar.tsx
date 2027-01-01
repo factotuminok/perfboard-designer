@@ -10,6 +10,8 @@ import {BoardViewName, showBoardView, shownBoardView} from "../../features/board
 import {togglePartLabels} from "../../features/part-labels";
 import {toggleSeeThroughAll} from "../../features/see-through";
 import {SeeThroughState} from "../../state/SeeThroughState";
+import {toggleHideParts} from "../../features/hide-parts";
+import {HidePartsState} from "../../state/HidePartsState";
 import {toggleBuildMode} from "../../features/build-mode";
 import {BuildState} from "../../state/BuildState";
 import {BoardState} from "../../state/BoardState";
@@ -48,6 +50,9 @@ export function BoardToolbar() {
   const labels = useEditor(() => ViewState.showPartLabels);
   const seeThrough = useEditor(() => SeeThroughState.all);
   const building = useEditor(() => BuildState.on);
+  // Only a PCB's parts are hidden, to see its etching.
+  const pcb = useEditor(() => BoardState.isPcb);
+  const partsHidden = useEditor(() => HidePartsState.active);
   // A breadboard has no solder side, and no build guide.
   const breadboard = useEditor(() => BoardState.isBreadboard);
   const undoable = useEditor(canUndo);
@@ -94,6 +99,8 @@ export function BoardToolbar() {
           <BarButton id="toggleValuesBtn" icon="tag" title="Show part names and values" label="Labels" on={labels} onClick={togglePartLabels}/>
           <BarButton id="seeThroughBtn" icon="see-through" title="See through chips and modules, to work on what's under them: click one by its pins or edge, drag it by its edge (X)"
             label="See through" on={seeThrough} hidden={solderSide || building} onClick={toggleSeeThroughAll}/>
+          <BarButton id="hidePartsBtn" icon="hide-parts" title="Hide the parts, to see only the etching: the copper and the drill holes, which Download Image and Download SVG then save (H)"
+            label="Hide parts" on={partsHidden} hidden={!pcb || building} onClick={toggleHideParts}/>
           <BarButton id="canvasFullscreenTrigger" icon="focus" title="Focus on the board (F)" label={focusMode ? "Exit Focus" : "Focus"}
             on={focusMode} onClick={toggleFocusMode}/>
         </div>

@@ -6,6 +6,7 @@ import {Canvas} from "../state/Canvas";
 import {LineState} from "../state/LineState";
 import {BuildState} from "../state/BuildState";
 import {ViewState} from "../state/ViewState";
+import {HidePartsState} from "../state/HidePartsState";
 import {catchesClick} from "./part-see-through";
 import {HistoryState} from "../state/HistoryState";
 import {SelectionState} from "../state/SelectionState";
@@ -17,6 +18,7 @@ import {reportUsage} from "./analytics";
 import {partRefusal} from "./off-board";
 import {heldParts, projectRefsBesides} from "./layouts";
 import {applyPartFacts, partFacts} from "./part-facts";
+import {showParts} from "./hide-parts";
 import {isReadOnly} from "./read-only";
 
 // Stacking group of each kind within PartState.parts.
@@ -73,6 +75,7 @@ function requireParts(parts: Part[]): IChange | undefined {
 // when it's free (a part from the To place list keeps its schematic's).
 export function placePart(part: Part, ref?: string): boolean {
   if (isReadOnly() || partRefusal(part)) return false;
+  showParts();
   const twin = heldParts().find(other => other.instanceId === part.instanceId && other.kind === part.kind);
   if (twin) applyPartFacts(part, partFacts(twin));
   giveRef(part, twin?.ref ?? ref);
@@ -94,6 +97,7 @@ export function placePart(part: Part, ref?: string): boolean {
 export function placeNewParts(parts: Part[], refs: (string | undefined)[], more: IChange[] = [], first: IChange[] = []): {change?: IChange; placed: Part[]} {
   const placed: Part[] = [];
   if (isReadOnly()) return {placed};
+  if (parts.length) showParts();
   const changes: IChange[] = [...first];
   parts.forEach((part, i) => {
     if (partRefusal(part)) return;
@@ -122,6 +126,7 @@ const catalogId = (part: Part) => part.kind === "ic" ? part.definitionId ?? "cus
 // in the same step.
 export function placeItems(parts: Part[], lines: ILine[], more: IChange[] = []) {
   if (isReadOnly()) return;
+  if (parts.length) showParts();
   const changes: IChange[] = [];
   for (const part of parts) {
     giveRef(part);
@@ -159,6 +164,12 @@ export function isWithinReach(part: Part): boolean {
   return !ViewState.solderSide || BuildState.on || isOnCopperSide(part);
 }
 
+// Whether a part can be picked, selected or erased on the flat board: within reach, and not hidden (the board bar's
+// Hide parts, hide-parts.ts), when it's nowhere to be clicked.
+export function isPickable(part: Part): boolean {
+  return !HidePartsState.active && isWithinReach(part);
+}
+
 // Topmost placed part under a canvas point, optionally limited to the parts `accept` allows.
 // Searches in reverse draw order (see drawBoard: the surface-mount parts on the copper side first,
 // faded, then the under-board layer, then the layer over the wires, each in list order), so a click
@@ -169,12 +180,13 @@ export function isWithinReach(part: Part): boolean {
 // (isWithinReach).
 export function findPartAt(x: number, y: number, accept?: (part: Part) => boolean): Part | undefined {
   const seen = Canvas.pointerMapper?.seenPartAt(x, y);
-  return topPartAt(x, y, part => isWithinReach(part) && (!accept || accept(part)) && (!seen || part.ref === seen.ref));
+  return topPartAt(x, y, part => isPickable(part) && (!accept || accept(part)) && (!seen || part.ref === seen.ref));
 }
 
 // The flat board's own hit test, whatever a pointer on the 3D board sees there. A see-through part is
 // found only by its pins and edge (part-see-through.ts), so what's under it is found instead.
 export function topPartAt(x: number, y: number, accept?: (part: Part) => boolean): Part | undefined {
+  if (HidePartsState.active) return undefined;
   for (const layer of ["over-wires", "under-board", "solder-side"] as const) {
     for (let i = PartState.parts.length - 1; i >= 0; i--) {
       const part = PartState.parts[i];

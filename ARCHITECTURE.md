@@ -463,6 +463,23 @@ side on a sheet. Browser print must be at 100% (the dialog says so). `etch-calib
 this browser's localStorage (`etch_calibration`, never in the file) and `etchScales()` corrects the print: `barScale()`
 (`print-board.ts`) turns a measured bar into a scale, and `printScales({x, y})` corrects each axis.
 
+**Component placement** (`src/board-render/etch/placement-sheet.ts`, `src/features/project/print-placement.ts`,
+`src/ui/dialogs/PlacementPrintDialog.tsx`): File › Print Component Placement, shown with the etch pattern (the same PCB
+menu store, `usePlacementMenu()`), prints the legend of the PCB's component side as one true-size page: each part's
+outline, reference, pin 1 and polarity marks as black vector lines, the 0.2 mm board outline, the etch sheet's three
+registration marks, a "TOP (components)" label (lettered with `lettering()`, the etch label's routine, which falls back to
+"TOP" on a narrow board) and the two 100 mm calibration bars. The legend is never worked out twice: `silkGeometry()`
+(`fab/fab-files.ts`) returns each side's silkscreen as pure marks (`SilkMark`: lines in the silkscreen's pen, `SILK_PEN_MM`,
+and dots) and what it couldn't draw, and both the Gerber writer (`silkLayer()` replays the marks, so `F_Silkscreen.gto` and
+`B_Silkscreen.gbo` are byte for byte what they were) and the sheet read it; `tests/placement-print.test.mjs` pins the
+Gerber silkscreen's hashes. The sheet's layout, copies, paper and calibration are the etch pattern's (`planSheet()`,
+`calibrationBars()`, `etchScales()`, the saved `etch_calibration`: one measurement serves both prints). It is seen from above
+the component side, or with "Toner transfer (mirrored)" mirrored about the board's middle, to iron onto the board; its
+choices are this browser's (`placement_settings`). Parts the legend can't draw in full (an outline that doesn't fit the board
+is cut to what fits) come back as `PlacementSheet.warnings`, the Gerber export's words, listed in the dialog; the print still
+goes ahead. Copper isn't on this sheet (that is the etch pattern's). Reports the `placement_print` analytics event
+(`placement_mirrored` only).
+
 **Fabrication files** (`src/board-render/fab/`, `src/features/project/export-fab.ts`, `src/ui/dialogs/FabExportDialog.tsx`):
 File › Export Fabrication Files is shown while the project has a PCB with something on it. It makes one ZIP of RS-274X (X2)
 Gerber files and Excellon drills, in millimetres, as seen from the top, named as KiCad names them (`FAB_NAMES` in
@@ -811,6 +828,20 @@ at full strength (`PartArtist.drawGlassText`). The renderer draws them from
 `BoardView.seeThrough` (`drawGlass()` in `draw-board.ts`), the 3D board from the same list
 (`viewer-3d/glass.ts` swaps their materials; `BoardEditor3d.pick()` hits only pins and edges, and a
 model export is solid). Nothing goes into the file, undo or 2D downloads.
+
+**Hide parts.** An etched PCB can be looked at without its parts, to check and print its etching alone:
+`src/features/hide-parts.ts` has the switch (the toolbar's Hide parts or <kbd>H</kbd>, in the phone's More sheet; only
+on a PCB and never in build mode, which `HidePartsState.active` says), `HidePartsState` what it holds. Like See through
+it's a way of looking only: never in the file, undo or the browser's storage, and it goes off with a layout switch or
+another project. `BoardView.hideParts` (`editor-view.ts`; `exportView()` in `save-image.ts`, so Download Image and
+Download SVG save what's shown) makes `drawBoard()` leave out every part (artwork, shadows, labels, overlays, pin marks,
+symbols, empty headers, the solder on their leads) and the room they take past the board's edge, in the layout, the
+circuit view and the solder side alike. The copper is `pcbCopper()`'s and the drills `pcbDrills()`'s as ever, so a pad shows
+with its hole though no part draws it; wires, traces, vias, notes and the ratsnest stay. A part isn't found while hidden
+(`topPartAt()`, `findPartAt()`, `isPickable()`, which box select and Ctrl+A ask), so it's never picked, hovered, dragged or
+erased; arming a part to place, or placing, pasting or auto-placing one, shows them again (`showParts()`). The 3D board
+shows the project `withoutParts()`, its copper taken from the whole design. The PDF, the etch pattern and the fabrication
+files don't go by it.
 
 **Phone layout.** On a small or touch screen (one media query, shared by the end of `src/style.css`
 and `PHONE_QUERY` in `src/ui/hooks/use-media-query.ts`) the board fills the screen and a toolbar
@@ -1496,7 +1527,7 @@ MCP server.
   Projects dialog (`src/ui/dialogs/ProjectsDialog.tsx`, a `ProjectCard` per project, with a
   thumbnail from `project-thumbnail.ts`, section 10). A project file dropped anywhere on the page
   imports too (`src/ui/layout/ProjectFileDrop.tsx`), or into the 3D view when it's the one showing.
-- The File menu's etched-PCB entries (Print Etch Pattern, Export Fabrication Files (Gerber), Fabrication Preview) are in `src/ui/header/pcb-menu.ts`'s store, drawn by `PcbMenuItems` in `AppHeader.tsx`: each shows only once something has registered its handler (`registerPcbMenuHandler()`), so none show yet. Their analytics events, `etch_print` and `fab_export`, are in `analytics.ts`'s list, with nothing about the board in them.
+- The File menu's etched-PCB entries (Print Etch Pattern, Print Component Placement, Export Fabrication Files (Gerber), Fabrication Preview) are in `src/ui/header/pcb-menu.ts`'s store, drawn by `PcbMenuItems` in `AppHeader.tsx`: each shows only once something has registered its handler (`registerPcbMenuHandler()`), so none show yet. Their analytics events, `etch_print`, `placement_print` and `fab_export`, are in `analytics.ts`'s list, with nothing about the board in them.
 - A new project starts on the board its card sets up (`NewProjectCard`: name, then
   `src/ui/components/BoardSetupFields.tsx` for type, strips and size, beside a thumbnail of the
   empty board). `src/features/project/new-board.ts` holds that `NewBoard`: it starts as the one
@@ -2333,7 +2364,7 @@ src/board-render/                  PURE: no DOM, no editor state
   painter/fonts.ts                 font stacks, CSS font strings, text width estimates for SVG
   board-looks/                     boardLookFor(board, below) selects the surface and hole stamps
   board-looks/pcb-look.ts          pcbLook(board): the etched PCB's look, picked by boardLookFor()
-  etch/                            the etch pattern's renderer (etch-pattern.ts), re-exported by index.ts
+  etch/                            the etch pattern's renderer (etch-pattern.ts) and the component placement sheet (placement-sheet.ts), re-exported by index.ts
   fab/                             the fabrication files' output (fab-files.ts, gerber.ts, excellon.ts, the reader), re-exported by index.ts
   layers/holes.ts                  holes, solder in joint holes, notes, rings
   layers/wires.ts                  wires and solder paths, selection glow, over-edges, junction dots

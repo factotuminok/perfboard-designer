@@ -20,10 +20,11 @@ export function etchSheetsFor(project: ProjectFile, settings: EtchSettings, meas
   });
 }
 
-// The page the browser prints: each sheet on a page of its own, at the size of the paper and no margin.
-export function etchHtml(sheets: EtchSheet[]): string {
+// The page the browser prints: each sheet on a page of its own, at the size of the paper and no margin. (The
+// component placement print's too: print-placement.ts.)
+export function etchHtml(sheets: EtchSheet[], title = "Etch pattern"): string {
   const {width, height} = sheets[0].paper;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Etch pattern</title><style>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
     @page { size: ${width}mm ${height}mm; margin: 0; }
     html, body { margin: 0; padding: 0; background: #fff; }
     .sheet { width: ${width}mm; height: ${height}mm; overflow: hidden; break-after: page; }

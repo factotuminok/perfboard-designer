@@ -5,6 +5,7 @@ import {LineState} from "../../state/LineState";
 import {NetHighlightState} from "../../state/NetHighlightState";
 import {SelectionState} from "../../state/SelectionState";
 import {SeeThroughState} from "../../state/SeeThroughState";
+import {HidePartsState} from "../../state/HidePartsState";
 import {ToolState} from "../../state/ToolState";
 import {ViewState} from "../../state/ViewState";
 import type {ProjectFile} from "../../project-file/project-file";
@@ -62,6 +63,7 @@ export function editorView(project: ProjectFile, building?: BuildDrawing): Board
     partLabels: ViewState.showPartLabels,
     holeLabels: true,
     ...(BoardState.offBoardSpace ? {offBoardSpace: true} : {}),
+    ...(HidePartsState.active ? {hideParts: true} : {}),
     selected: selectedItems(),
     ...(isReadOnly() ? {handles: false as const} : {}),
     hovered: hoveredItems(),
