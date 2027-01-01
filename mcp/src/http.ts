@@ -21,6 +21,8 @@ import {httpProjectStorage, projectsBaseUrl} from "./stored-projects";
 
 const MIN_KEY_LENGTH = 32;
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
+// How long an oversized upload may keep sending after it was refused.
+const DRAIN_MS = 10_000;
 // Lets the requests in flight finish on SIGTERM, but not forever.
 const SHUTDOWN_GRACE_MS = 10_000;
 
@@ -111,9 +113,14 @@ async function handleMcp(request: IncomingMessage, response: ServerResponse): Pr
     body = await readBody(request);
   } catch (error) {
     if (error instanceof TooLarge) {
-      jsonRpcError(response, 413, -32600, `Request body over ${MAX_BODY_BYTES / 1024 / 1024} MiB.`, {Connection: "close"});
-      // The rest of the upload isn't wanted: end the connection once the answer is out.
-      response.once("finish", () => request.destroy());
+      jsonRpcError(response, 413, -32600, `Request body over ${MAX_BODY_BYTES / 1024 / 1024} MiB.`);
+      // The rest of the upload isn't wanted, but closing the connection while the client is still sending makes
+      // it see a reset instead of this answer (which is why this is no `Connection: close`): read and drop what's
+      // left, and give up on a client that keeps sending.
+      request.resume();
+      const giveUp = setTimeout(() => request.destroy(), DRAIN_MS);
+      giveUp.unref();
+      request.once("close", () => clearTimeout(giveUp));
       return;
     }
     throw error;

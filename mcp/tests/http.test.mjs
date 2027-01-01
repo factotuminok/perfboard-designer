@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
 import {existsSync} from "node:fs";
+import {connect} from "node:net";
 import {after, before, test} from "node:test";
 import {fileURLToPath} from "node:url";
 
@@ -125,6 +126,34 @@ test("a body over 4 MiB is refused", async () => {
   assert.equal(response.status, 413);
   const under = await post(bearer, JSON.stringify(rpc(1, "tools/list")) + " ".repeat(1024));
   assert.equal(under.status, 200);
+});
+
+// A client that is still sending when it's refused (chunked, so the limit can't be seen from a Content-Length)
+// has to get the 413, not a reset: the server drops the rest of the upload instead of closing the connection.
+test("a client still uploading past the limit is answered 413, not reset", async () => {
+  const {port, hostname} = new URL(base);
+  const chunk = Buffer.alloc(256 * 1024, 120);
+  const results = [];
+  for (let attempt = 0; attempt < 20; attempt++) {
+    results.push(await new Promise(resolve => {
+      const socket = connect(Number(port), hostname);
+      let received = "", reset = false;
+      socket.on("data", data => {
+        received += data;
+        if (received.includes(" 413 ")) socket.destroy();
+      });
+      socket.on("error", () => { reset = true; });
+      socket.on("close", () => resolve({answered: received.includes(" 413 "), reset}));
+      socket.write(`POST /mcp HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer ${KEY}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n`);
+      for (let sent = 0; sent < 24 * 1024 * 1024 && socket.writable; sent += chunk.length) {
+        socket.write(`${chunk.length.toString(16)}\r\n`);
+        socket.write(chunk);
+        socket.write("\r\n");
+      }
+      if (socket.writable) socket.write("0\r\n\r\n");
+    }));
+  }
+  assert.deepEqual(results.filter(result => !result.answered || result.reset), [], "every upload past the limit gets its 413");
 });
 
 test("a body that is not JSON is a parse error", async () => {
