@@ -1,8 +1,8 @@
-import {panelPlaceNamed, boardPins, breadboardPlaceNamed, breadboardStripAt, type GridPos, isOnBoard, type NamedPlace, pinName, type ProjectFile, isBreadboardBoard} from "./editor";
+import {panelPlaceNamed, boardPins, breadboardPlaceNamed, breadboardStripAt, copperOnBoard, type GridPos, isOnBoard, type NamedPlace, pinName, type ProjectFile, isBreadboardBoard} from "./editor";
 import {OpError} from "./edit-error";
 import type {EditOp, GivenOp, WireSelector} from "./edit-ops";
 import {findPin, pinsByRef} from "./expected-nets";
-import {holeKey, plural, sameHole, showPlace, toGridPos} from "./text";
+import {holeKey, offBoard, plural, sameHole, showHole, showPlace, toGridPos} from "./text";
 import {isDrilledBoard} from "./editor";
 
 // The holes edit_project's ops name. A breadboard's have names printed on it, which agents may give
@@ -43,6 +43,27 @@ export function holeGiven(project: ProjectFile, given: Given, what: string): Gri
   const place = placeNamed(project, given, what);
   if ("rail" in place) throw new OpError(`${what} "${given}" is a whole rail: say which of its holes, like "${given.trim()}${place.rail[0][0]}".`);
   return place.at;
+}
+
+// Copper coordinates use the PCB's half grid, never the space round the board.
+export function copperProblem({cols, rows}: {cols: number; rows: number}, at: unknown, what: string): string | undefined {
+  if (!Array.isArray(at) || at.length !== 2 || !at.every(value => typeof value === "number" && Number.isInteger(2 * value))) {
+    return `${what} must be a [column, row] pair in whole or half steps`;
+  }
+  return copperOnBoard({cols, rows}, at) ? undefined : `${what} ${showHole(at)} is ${offBoard(cols, rows)}`;
+}
+
+export function copperPointAt(project: ProjectFile, at: readonly number[], what: string): GridPos {
+  const problem = copperProblem(project.board, at, what);
+  if (problem) throw new OpError(`${problem}.`);
+  return toGridPos(at);
+}
+
+export function traceEndAt(project: ProjectFile, end: Given, what: string): GridPos {
+  if (typeof end !== "string") return copperPointAt(project, end, what);
+  const pin = findPin(end, pinsByRef(boardPins(project)));
+  if (typeof pin === "string") throw new OpError(`${what} ${pin}.`);
+  return copperPointAt(project, pin.at, `${what} ${pinName(pin)}`);
 }
 
 // The holes on a board where something is already: parts' pins and wires' ends.

@@ -1,6 +1,6 @@
 import {
   billOfMaterials, boardOverhang, boardSizeMm, boardSizePx, type BoardView, breadboardProject, breadboardSummary, buildSteps, computeNets, describeBuildSteps,
-  GRID_PITCH_PX, groupPartList, hasLayoutItems, initialLayout, isSolderPath, layoutProject, partIcons, partList, partPins, pinName,
+  GRID_PITCH_PX, groupPartList, hasLayoutItems, initialLayout, isSolderPath, isTrace, layoutProject, partIcons, partList, partPins, pinName,
   type ProjectFile, renderBoardSvg, solderJoints, supplyRails, wireColorText, wireList, wireListNote, wireListSum, wireTotalLength,
 } from "../editor";
 import {schematicSvg} from "../board-image";
@@ -17,7 +17,8 @@ export interface BoardDetails {
   board: string;
   // "61 × 46 mm".
   size?: string;
-  counts: {parts: number; wires: number; solderPaths: number; joints: number; nets: number};
+  // Jumper wires, solder paths and a PCB's etched traces are counted apart.
+  counts: {parts: number; wires: number; solderPaths: number; traces: number; joints: number; nets: number};
   parts: {name: string; kind?: string; value?: string; refs: string[]; icon?: string}[];
   // Where each part is on the picture from above, in % of it: x, y, width, height.
   boxes: Record<string, [number, number, number, number]>;
@@ -29,7 +30,8 @@ export interface BoardDetails {
   more?: Partial<Record<"parts" | "wires" | "nets" | "steps", number>>;
 }
 
-export const DETAILS_VERSION = 1;
+// 2: a PCB build's details and pictures are its own, and its traces are counted apart from wires.
+export const DETAILS_VERSION = 2;
 
 // Enough for any real board: past them a page is only slower, so the rest is counted, not listed.
 const MOST = {parts: 150, wires: 250, nets: 150, steps: 400};
@@ -50,7 +52,8 @@ export function boardDetails(file: ProjectFile, siteUrl: string): BoardDetails {
   const icons = partIcons(project);
   const wires = wireList(project);
   const groups = groupPartList(billOfMaterials(project));
-  const jumpers = project.wires.filter(wire => !isSolderPath(wire)).length;
+  const solderPaths = project.wires.filter(isSolderPath).length;
+  const traces = project.wires.filter(isTrace).length;
   const more: NonNullable<BoardDetails["more"]> = {};
   const some = <T>(list: T[], what: "parts" | "wires" | "nets"): T[] => {
     if (list.length > MOST[what]) more[what] = list.length - MOST[what];
@@ -65,7 +68,7 @@ export function boardDetails(file: ProjectFile, siteUrl: string): BoardDetails {
       : `${TYPE_NAMES[board.type]}, ${board.cols} × ${board.rows} holes`,
     ...(size ? {size: `${mm(size.width)} × ${mm(size.height)} mm`} : {}),
     counts: {
-      parts: rows.length, wires: jumpers, solderPaths: project.wires.length - jumpers,
+      parts: rows.length, wires: project.wires.length - solderPaths - traces, solderPaths, traces,
       joints: isBreadboardBoard(board) ? 0 : solderJoints(project).length, nets: nets.length,
     },
     parts: some(groups, "parts").map(group => {
@@ -161,11 +164,14 @@ export function boardPictures(file: ProjectFile): BoardPicture[] {
       width: width + over.left + over.right, height: height + over.top + over.bottom,
     };
   };
-  const onlyBreadboard = initialLayout(file) === "breadboard";
+  // The soldered views are of the build the details are of: a project whose only build is a PCB has an empty perfboard of its own.
+  const first = initialLayout(file);
+  const onlyBreadboard = first === "breadboard";
+  const soldered = layoutProject(file, first);
   const pictures: BoardPicture[] = onlyBreadboard ? [] : [
-    draw("top", file, TOP),
-    draw("circuit", file, {style: "circuit", ...TOP}),
-    draw("bottom", file, {solderSide: true, holeLabels: true}),
+    draw("top", soldered, TOP),
+    draw("circuit", soldered, {style: "circuit", ...TOP}),
+    draw("bottom", soldered, {solderSide: true, holeLabels: true}),
   ];
   const schematic = schematicSvg(file);
   if (schematic) pictures.push({kind: "schematic", ...schematic});

@@ -1,7 +1,8 @@
 import {
-  checkBoard, computeNets, isInWorkspace, isValidRef, type LayoutKind, offBoardSpace, PROJECT_FILE_VERSION, ProjectFile, ProjectFileError,
-  readProjectFile, validateRequirements,
+  checkBoard, computeNets, isInWorkspace, isPcbBoard, isValidRef, type LayoutKind, offBoardSpace, PROJECT_FILE_VERSION, ProjectFile, ProjectFileError,
+  readProjectFile, readTraceWidth, validateRequirements,
 } from "./editor";
+import {copperProblem} from "./op-holes";
 import {layoutFor, layoutView} from "./layout-source";
 import {WireIndex} from "./nets-report";
 import {problemMessage} from "./problem-messages";
@@ -112,9 +113,11 @@ export function validateProject(raw: unknown, expectNets?: string[][]): Validati
   }
   const entries = readEntriesAlone(data, project);
   const breadboard = project.breadboard && asEntry(data.breadboard);
+  const pcb = project.pcb && asEntry(data.pcb);
   const unreadable = [
     ...entries.unreadable,
     ...(breadboard ? readEntriesAlone({...data, ...breadboard, customIcs: []}, layoutView(project, "breadboard"), "breadboard.").unreadable : []),
+    ...(pcb ? readEntriesAlone({...data, ...pcb, customIcs: []}, layoutView(project, "pcb"), "pcb.").unreadable : []),
   ];
   report.problems.push(...unreadable);
   const unnamed = skipped - unreadable.length;
@@ -191,9 +194,19 @@ function readEntriesAlone(data: Entry, project: ProjectFile, within = ""): {unre
     if (!entry) return "it isn't an object";
     const missing = (field: string) => typeof entry[field] !== "string" || !(entry[field] as string).trim() ? `\`${field}\` is missing` : undefined;
     const count = (field: string) => Number.isInteger(entry[field]) && (entry[field] as number) >= 1 ? undefined : `\`${field}\` must be a whole number, 1 or more`;
+    // A PCB's copper lies on its half grid, never off the board.
+    const copper = (name: string, value: unknown) => copperProblem(project.board, value, `\`${name}\``);
     const reasons = {
       pads: () => [position("at", entry.at)],
       wires: () => {
+        if (entry.kind === "trace") {
+          if (!isPcbBoard(project.board)) return ["a trace is a PCB's copper, and this board isn't a PCB"];
+          return [
+            copper("from", entry.from), copper("to", entry.to), ...(Array.isArray(entry.via) ? entry.via.map((at, k) => copper(`via[${k}]`, at)) : []),
+            readTraceWidth(entry.widthMm) === undefined ? "`widthMm` must be the trace's width in mm, above 0 and up to 10" : undefined,
+            project.board.layers === 1 && entry.side !== "bottom" ? '`side` must be "bottom" on a one-sided PCB, which has no top copper' : undefined,
+          ];
+        }
         const jumper = entry.kind !== "solder";
         return [position("from", entry.from, jumper), position("to", entry.to, jumper), ...corners(entry.via, jumper)];
       },

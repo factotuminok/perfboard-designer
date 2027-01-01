@@ -8,6 +8,7 @@ import {registerBoardTools} from "./tools/board-tools";
 import {PUBLIC_EDITOR_URL, registerShareLinkTools} from "./tools/share-link-tools";
 import {registerShowBoardTool} from "./tools/show-board-tool";
 import {registerSchematicTools} from "./tools/schematic-tools";
+import {registerExportGerberTool} from "./tools/export-gerber-tool";
 import {registerSimulateTool, SIMULATION_WORK} from "./tools/simulate-tool";
 import {registerResources} from "./resources";
 import {ProjectStorage} from "./stored-projects";
@@ -35,6 +36,7 @@ export function createServer({editorUrl, imageUrl, storage, autoplaceEffort, sim
   registerAutorouteTool(server);
   registerBoardTools(server);
   registerSchematicTools(server);
+  registerExportGerberTool(server);
   if (simulation) registerSimulateTool(server, autoplaceEffort === "fast" ? SIMULATION_WORK.hosted : SIMULATION_WORK.usual);
   const editor = editorUrl?.trim() || PUBLIC_EDITOR_URL;
   registerShareLinkTools(server, editor, imageUrl, storage);

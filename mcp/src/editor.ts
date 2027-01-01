@@ -14,9 +14,12 @@ export {
 } from "../../src/project-file/project-file";
 export {DEFAULT_PERFBOARD_GRID} from "../../src/project-file/board-size";
 export {BOARD_COLORS, BOARD_PRESETS, DEFAULT_APPEARANCES, readAppearance, type BoardAppearance} from "../../src/project-file/board-appearance";
-export {holesAlong, isSolderPath, solderPathHoles, wireLegs, wirePoints} from "../../src/project-file/wire-path";
+export {holesAlong, isSolderPath, isTrace, solderPathHoles, wireLegs, wirePoints} from "../../src/project-file/wire-path";
+export {copperOnBoard} from "../../src/project-file/pcb/pcb-board";
+export {hasVia, toggledVia, topCopperLost, withPcbSetup} from "../../src/project-file/pcb/pcb-setup";
+export {mmToMil, readTraceWidth, type PcbRules} from "../../src/project-file/pcb/rules";
 export {NEW_WIRE_WIDTH, WIRE_GAUGES} from "../../src/project-file/wire-gauge";
-export {ProjectFileError, readCustomPart, readProjectFile} from "../../src/project-file/read-project-file";
+export {MAX_BOARD_SIDE, ProjectFileError, readCustomPart, readProjectFile} from "../../src/project-file/read-project-file";
 export {BoardRefs, isValidRef, type PartKind} from "../../src/project-file/part-refs";
 export {isModuleCategory, isModulePart} from "../../src/parts/ic-package";
 export {type Box, partPins, type PartPins, type PlacedPin} from "../../src/project-file/pin-positions";
@@ -33,9 +36,8 @@ export {
 } from "../../src/project-file/share-link";
 
 // The board renderer, for pictures of a board.
-export {boardOverhang, NO_OVERHANG, renderBoardSvg} from "../../src/board-render";
-// The etched PCB's look, etch pattern and fabrication files: PRs 2, 4 and 5 add their named exports here, from
-// "../../src/board-render" (the renderer is imported only through its index).
+export {boardOverhang, fabricationFiles, NO_OVERHANG, renderBoardSvg} from "../../src/board-render";
+export {zipped} from "../../src/project-file/zip";
 
 // The parts catalog, as the editor's Components panel lists it.
 export {COMPONENT_DEFINITIONS, type ComponentDefinition, getComponentDefinition} from "../../src/parts/component-definitions";

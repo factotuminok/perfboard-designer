@@ -22,7 +22,7 @@ export const pngReply = (png: Uint8Array, caption: string) => ({
 
 // Without Node's Buffer, which the Worker doesn't have; in chunks, as spreading a whole picture
 // into one call would overflow the stack.
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);

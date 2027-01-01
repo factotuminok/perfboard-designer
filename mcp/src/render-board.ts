@@ -1,10 +1,10 @@
 import {
   panelCuts, breadboardBlocks, breadboardColumnLabel, breadboardHoleName, breadboardShape, computeNets, cornerName, fittingText, GridPos, hasHole, holesAlong, isOnBoard,
-  isSolderPath, layoutProjectWires, Net, offBoardSpace, partPins, pinName, pluggedParts, ProjectFile, solderPathHoles, wireFittings, wireLegs, wirePoints,
+  isSolderPath, isTrace, layoutProjectWires, Net, offBoardSpace, partPins, pinName, pluggedParts, ProjectFile, solderPathHoles, wireFittings, wireLegs, wirePoints,
 } from "./editor";
 import {holeKey, joinList, showPlace} from "./text";
 import {boardSummary, breadboardLayoutText} from "./project-summary";
-import {isBreadboardBoard} from "./editor";
+import {isBreadboardBoard, isPcbBoard} from "./editor";
 
 // render_board's text drawing of a board: one cell per hole, so an agent can see where things are,
 // which holes are free and where wires run, without working it out from the file. A breadboard's holes
@@ -34,6 +34,7 @@ const KEYS = [
 ];
 const SOLDERED_KEYS = ["* 3+ things joined", "= solder path (joins every hole it covers)", "x strip cut"];
 const OFF_BOARD_KEY = ", _ place off the board (no hole)";
+const PCB_KEYS = ["t trace end (etched copper, listed below)", "v via", "* 3+ things joined"];
 
 // Where the drawing goes by default: the board, and as much of the space it keeps round it for parts
 // off it as anything placed there reaches (a row or column more, to see the gap).
@@ -93,7 +94,7 @@ export function renderBoard(project: ProjectFile, area?: Area): string {
     set(at, before && before !== "@" && before !== mark ? "+" : mark);
   };
   project.wires.forEach(wire => {
-    if (isSolderPath(wire)) return;
+    if (isSolderPath(wire) || isTrace(wire)) return;
     for (const leg of wireLegs(wire)) {
       const mark = runMark([leg.to[0] - leg.from[0], leg.to[1] - leg.from[1]]);
       for (const {at} of holesAlong(leg)) overRun(at, mark);
@@ -104,7 +105,12 @@ export function renderBoard(project: ProjectFile, area?: Area): string {
   // On the copper side, under any body, and joined to every hole it covers.
   for (const wire of project.wires) if (isSolderPath(wire)) solderPathHoles(wire).forEach(at => set(at, "="));
   panelCuts(board).forEach(at => set(at, "x"));
-  for (const wire of project.wires) if (!isSolderPath(wire)) [wire.from, wire.to].forEach(at => set(at, "o"));
+  for (const wire of project.wires) if (!isSolderPath(wire) && !isTrace(wire)) [wire.from, wire.to].forEach(at => set(at, "o"));
+  // Etched copper is drawn as its ends (a trace runs between holes too, on the half grid: the wire list below) and its vias.
+  if (isPcbBoard(board)) {
+    for (const wire of project.wires) if (isTrace(wire)) [wire.from, wire.to].filter(at => at.every(Number.isInteger)).forEach(at => set(at, "t"));
+    board.vias.filter(at => at.every(Number.isInteger)).forEach(at => set(at, "v"));
+  }
   layout.junctions.forEach(at => set(at, "*"));
   // A part plugged into female headers stands on them, its pins over theirs; a surface-mount part's
   // pad is under the board, so a pin through its hole shows over it.
@@ -131,7 +137,12 @@ export function renderBoard(project: ProjectFile, area?: Area): string {
   const reachesOff = left < 0 || top < 0 || right >= board.cols || bottom >= board.rows;
   const out = isBreadboardBoard(board)
     ? [`${board.arrangement ? "" : "A "}${boardSummary(board)}. ${breadboardLayoutText(board)}`, `Key: ${KEYS.join(", ")}.`, "", ...lines]
-    : [
+    : isPcbBoard(board) ? [
+      `${boardSummary(board)}. Holes are [column, row] from 0; copper also runs between holes, on half steps, and a via joins its two sides${whole ? "" : `; showing columns ${left}-${right}, rows ${top}-${bottom}`}.`,
+      `Key: ${[...KEYS, ...PCB_KEYS].join(", ")}.`,
+      "",
+      ...lines,
+    ] : [
       `${board.panels ? boardSummary(board) : board.cols + "×" + board.rows + " " + board.type}${strips}${offSpace}. Holes are [column, row] from 0${whole ? "" : `; showing columns ${left}-${right}, rows ${top}-${bottom}`}.`,
       `Key: ${[...KEYS, ...SOLDERED_KEYS].join(", ")}${reachesOff ? OFF_BOARD_KEY : ""}.`,
       "",
@@ -178,14 +189,21 @@ export function renderBoard(project: ProjectFile, area?: Area): string {
   const shownWires = project.wires.map((wire, i) => ({wire, i})).filter(({wire}) =>
     wirePoints(wire).some(inArea) || wireLegs(wire).some(leg => holesAlong(leg).some(({at}) => inArea(at))));
   if (shownWires.length) {
-    out.push("", "Wires (index: ends, net):");
+    out.push("", isPcbBoard(board) ? "Wires and traces (index: ends, net; a trace runs on the half grid between its ends):" : "Wires (index: ends, net):");
     const fittings = wireFittings(project);
     for (const {wire, i} of shownWires) {
       const bends = wire.via?.length ? ` bending at ${wire.via.map(at => showPlace(board, at)).join(", ")}` : "";
+      if (isTrace(wire)) {
+        out.push(`${i}: ${wire.side === "bottom" ? "bottom" : "top"} trace ${showPlace(board, wire.from)}-${showPlace(board, wire.to)}${bends}, ${wire.widthMm ?? (isPcbBoard(board) ? board.rules.trace : 0)} mm wide, ${netText(netOf.get(i))}`);
+        continue;
+      }
       // A lead to a part off the board, fastened to a connector rather than soldered.
       const fastened = [fittings[i]?.from, fittings[i]?.to].flatMap(fitting => fitting ? [`, ${fittingText(fitting)}`] : []).join("");
       out.push(`${i}: ${isSolderPath(wire) ? "solder path " : wire.side === "bottom" ? "solder side " : ""}${showPlace(board, wire.from)}${isBreadboardBoard(board) ? " to " : "-"}${showPlace(board, wire.to)}${bends}, ${netText(netOf.get(i))}${fastened}`);
     }
+  }
+  if (isPcbBoard(board) && board.vias.length) {
+    out.push("", `Vias (join the two copper sides): ${board.vias.filter(inArea).map(at => showPlace(board, at)).join(", ") || "none in view"}`);
   }
   return out.join("\n");
 }

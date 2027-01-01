@@ -1,7 +1,7 @@
 import * as z from "zod";
 import {appearanceInput} from "./board-appearance";
 import {holeInput as hole, type HoleName} from "./project-source";
-import {MAX_BREADBOARDS, MAX_BREADBOARD_GAP, WIRE_GAUGES} from "./editor";
+import {MAX_BOARD_SIDE, MAX_BREADBOARDS, MAX_BREADBOARD_GAP, WIRE_GAUGES} from "./editor";
 
 // The ops edit_project takes, as the schema agents see. Applied by edit-project.ts.
 
@@ -49,6 +49,8 @@ const buildItem = z.union([
   z.object({chip: z.string().describe('A chip by its ref, e.g. "U1": plugging it into its socket. Or a part plugged into female headers: plugging it in.')}),
   z.object({wire: z.array(hole).length(2).describe("A wire or solder path, by its two end holes (either way round).")}),
   z.object({cut: hole.describe("A stripboard's cut, by its hole.")}),
+  z.object({etch: z.literal(true).describe("A PCB's etching and drilling (only on an unplated PCB, whose holes you drill yourself): put it before anything goes on the board.")}),
+  z.object({via: z.array(z.number()).length(2).describe("A PCB via's wire piece, by the via's [column, row] on the half grid (only on an unplated PCB).")}),
 ]);
 
 // A pin in a schematic's net, by its part's ref.
@@ -113,6 +115,21 @@ const headerSide = z.enum(["top", "bottom"]).optional()
 // Where several breadboards stand, for set_breadboard and new_project.
 export const breadboardArrangement = z.array(z.string()).min(1).max(MAX_BREADBOARDS).optional();
 export const breadboardGap = z.number().int().min(0).max(MAX_BREADBOARD_GAP).optional();
+
+const pcbSize = z.number().int().min(1).max(MAX_BOARD_SIDE).optional();
+export const pcbSetupFields = {
+  layers: z.union([z.literal(1), z.literal(2)]).optional().describe("Copper sides: 1 (bottom only) or 2 (top and bottom, default for a new PCB)."),
+  rules: z.strictObject({
+    trace: z.number().optional(),
+    narrowTrace: z.number().optional(),
+    clearance: z.number().optional(),
+    padDiameter: z.number().optional(),
+    drill: z.number().optional(),
+  }).optional().describe("Design rules in millimetres; only the named rules change. Trace widths and clearance are at least 8 mil (0.2032 mm)."),
+  plated: z.boolean().optional().describe("Plated through-holes (true for plated fabrication; false, the default, for a home etch)."),
+};
+const copperPoint = z.array(z.number()).length(2).describe("A PCB grid point [column, row] from 0, in whole or half steps.");
+const traceEnd = z.union([copperPoint, z.string()]).describe('A PCB grid point [column, row] in whole or half steps, or a pin such as "U1.8".');
 
 export const editOp = z.discriminatedUnion("op", [
   z.object({
@@ -184,6 +201,26 @@ export const editOp = z.discriminatedUnion("op", [
     wires: z.array(wireSelector).min(1).describe("Indexes are as they stand before this op, so list several in one op."),
   }),
   z.strictObject({
+    op: z.literal("set_pcb"),
+    cols: pcbSize.describe("PCB grid columns."),
+    rows: pcbSize.describe("PCB grid rows."),
+    ...pcbSetupFields,
+  }),
+  z.strictObject({
+    op: z.literal("add_trace"),
+    from: traceEnd,
+    to: traceEnd,
+    via: z.array(copperPoint).optional().describe("Trace bends, in order. These are not vias; use add_via to join the two copper sides."),
+    side: z.enum(["top", "bottom"]).optional().describe("Defaults to top on a two-sided PCB, bottom on a single-sided PCB."),
+    widthMm: z.number().positive().optional().describe("Trace width in millimetres. Defaults to the PCB's signal trace width."),
+  }),
+  z.strictObject({
+    op: z.literal("remove_trace"),
+    wire: z.number().int().min(0).describe("Index of the trace in the PCB layout's wires array."),
+  }),
+  z.strictObject({op: z.literal("add_via"), at: copperPoint}),
+  z.strictObject({op: z.literal("remove_via"), at: copperPoint}),
+  z.strictObject({
     op: z.literal("set_panel"),
     action: z.enum(["add", "update", "remove"]).describe("Add a soldered board to the right by default, change one, or remove an empty one. The original board becomes A. Address local printed holes as A:A1, B:C5, or use global [column,row]. Use jumpers between boards."),
     id: z.string().regex(/^[A-Z]$/).optional().describe("Stable board letter. Required except when adding (first free letter)."),
@@ -238,7 +275,7 @@ export const editOp = z.discriminatedUnion("op", [
       title: z.string().optional().describe('The step\'s name, e.g. "Power supply". Left out, it\'s named after what\'s in it.'),
       note: z.string().optional().describe('What to mind while doing it, for whoever builds the board, e.g. "Bend R3\'s leads first".'),
       items: z.array(buildItem).describe("What goes on the board in this step, in order."),
-    })).describe("The board's own build order (format version 12): the steps the editor's build mode, the shared board's page and the project PDF walk the builder through, in order. Anything on the board the steps don't name goes where the automatic order puts it (get_build_steps shows it: the lowest parts first). [] goes back to the automatic order."),
+    })).describe("The board's own build order (format version 12; a PCB's, with layout \"pcb\", may also name {etch: true} and {via: [col, row]} on an unplated board): the steps the editor's build mode, the shared board's page and the project PDF walk the builder through, in order. Anything on the board the steps don't name goes where the automatic order puts it (get_build_steps shows it: the lowest parts first). [] goes back to the automatic order."),
   }),
   z.object({
     op: z.literal("set_schematic"),

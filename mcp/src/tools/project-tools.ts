@@ -3,7 +3,7 @@ import * as z from "zod";
 import {BREADBOARD_SIZES, DEFAULT_APPEARANCES, DEFAULT_PERFBOARD_GRID, fileVersionFor, ProjectFile} from "../editor";
 import {appearanceInput, resolveAppearance} from "../board-appearance";
 import {EXAMPLE_IDS, EXAMPLES, exampleProject} from "../examples";
-import {breadboardArrangement, breadboardGap, circuitFields, editOp} from "../edit-ops";
+import {breadboardArrangement, breadboardGap, circuitFields, editOp, pcbSetupFields} from "../edit-ops";
 import {applyEdits, isEditError, pinsOf} from "../edit-project";
 import {heldProject, holdProject, previewLink, saveHeldProject, unknownProjectId} from "../project-handles";
 import {expectNetsInput, keepExpectNets, keptProject, projectIdInput, projectInput, projectSource, readBack} from "../project-source";
@@ -23,29 +23,34 @@ export function registerProjectTools(server: McpServer) {
     inputSchema: {
       cols: z.number().int().min(1).max(500).optional().describe(`Holes across. Defaults to ${DEFAULT_PERFBOARD_GRID.cols} for perfboard or ${DEFAULT_STRIPBOARD_GRID.cols} for stripboard.`),
       rows: z.number().int().min(1).max(500).optional().describe(`Holes down. Defaults to ${DEFAULT_PERFBOARD_GRID.rows} for perfboard or ${DEFAULT_STRIPBOARD_GRID.rows} for stripboard.`),
-      type: z.enum(["perfboard", "stripboard", "breadboard"]).optional().describe("perfboard (default): a separate pad per hole. stripboard: copper strips joining every hole along each row (or column). breadboard: solderless breadboards to plug parts into, one or several (the project's own board stays a blank perfboard, to solder it on later)."),
+      type: z.enum(["perfboard", "stripboard", "breadboard", "pcb"]).optional().describe("perfboard (default): a separate pad per hole. stripboard: copper strips joining every hole along each row (or column). breadboard: solderless breadboards to plug parts into, one or several (the project's own board stays a blank perfboard, to solder it on later). pcb: an etched circuit board with copper traces on a hole grid, one or two sided (cols and rows are its size in holes; the project's own board stays a blank perfboard, to solder it on later)."),
       size: z.enum(BREADBOARD_SIZES).optional().describe('Breadboards: "half" (400 holes, 30 columns, default), "full" (830 holes, 63 columns) or "mini" (170 holes, 17 columns, no power rails).'),
       arrangement: breadboardArrangement.describe('Several breadboards, a string per row of them: ["AB"] has B to the right of A, ["A","B"] below it. As edit_project\'s set_breadboard takes it.'),
       gap: breadboardGap.describe("Empty rows between a breadboard and the one below it: 2 (default) for a 0.9\" wide dev board to go across the two, 3 for a 1.0\" one."),
       strips: z.enum(["horizontal", "vertical"]).optional().describe("A stripboard's strips: along rows (horizontal, default) or columns."),
+      ...pcbSetupFields,
       appearance: appearanceInput,
       name: z.string().optional().describe("The project's name, used by make_share_link."),
       example: z.enum(EXAMPLE_IDS).optional().describe(`Start from an example instead of a blank board: ${Object.entries(EXAMPLES).map(([id, e]) => `"${id}" (${e.title})`).join(", ")}.`),
     },
     annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false},
-  }, async ({cols, rows, type, size, arrangement, gap, strips, name, example, appearance}) => {
+  }, async ({cols, rows, type, size, arrangement, gap, strips, layers, rules, plated, name, example, appearance}) => {
     let project: ProjectFile;
+    const pcb = type === "pcb";
     if (example) {
-      if (cols || rows || type || strips || size || arrangement || gap !== undefined) {
-        return failure("An example comes with its board: leave out cols, rows, type, size, arrangement, gap and strips, and change it with edit_project's set_board.");
+      if (cols || rows || type || strips || size || arrangement || gap !== undefined || layers !== undefined || rules || plated !== undefined) {
+        return failure("An example comes with its board: leave out cols, rows, type, size, arrangement, gap, strips, layers, rules and plated, and change it with edit_project's set_board.");
       }
       project = exampleProject(example)!;
     } else {
       if (strips && type !== "stripboard") return failure("`strips` is for a stripboard: add type \"stripboard\".");
       if ((size || arrangement || gap !== undefined) && !isBreadboardType(type)) return failure("`size`, `arrangement` and `gap` are for breadboards: add type \"breadboard\".");
       if (isBreadboardType(type) && (cols || rows || appearance)) return failure("Breadboards come in sizes: give `size` and `arrangement` instead of cols, rows and appearance.");
+      if (!pcb && (layers !== undefined || rules || plated !== undefined)) return failure("`layers`, `rules` and `plated` are for a PCB: add type \"pcb\".");
+      if (pcb && appearance) return failure("A PCB has the look of a printed circuit board: leave out `appearance`.");
       const grid = type === "stripboard" ? DEFAULT_STRIPBOARD_GRID : DEFAULT_PERFBOARD_GRID;
-      project = blankProject(cols ?? grid.cols, rows ?? grid.rows, type === "stripboard" ? strips ?? "horizontal" : undefined);
+      // A PCB's size is its own, the project's board staying a blank perfboard beside it.
+      project = blankProject(pcb ? grid.cols : cols ?? grid.cols, pcb ? grid.rows : rows ?? grid.rows, type === "stripboard" ? strips ?? "horizontal" : undefined);
     }
     let places: string[] = [];
     try {
@@ -53,6 +58,11 @@ export function registerProjectTools(server: McpServer) {
       if (isBreadboardType(type)) {
         const {project: view, changes} = applyEdits(layoutView(project, "breadboard"), [{op: "set_breadboard", size, arrangement, gap}]);
         project = withLayoutView(project, "breadboard", view);
+        places = changes;
+      }
+      if (pcb) {
+        const {project: view, changes} = applyEdits(layoutView(project, "pcb"), [{op: "set_pcb", cols, rows, layers, rules, plated}]);
+        project = withLayoutView(project, "pcb", view);
         places = changes;
       }
     } catch (error) {
@@ -89,7 +99,7 @@ export function registerProjectTools(server: McpServer) {
 
   server.registerTool("edit_project", {
     title: "Edit project",
-    description: "Apply ops in order, all or none. update_part edits refs and values even before placement. Edit the schematic incrementally with add_symbol, update_symbol (position, rotation, mirror, lock), remove_symbols, connect, disconnect, rename_net, set_unused, set_schematic_text or auto_layout. set_schematic draws a complete circuit or derives one from the board or requirements. Replacing a drawing requires replace: true. remove_schematic keeps the required connections. Board ops include add_part (place a symbol by ref), update_part, update_footprint, remove_parts, add_wire, update_wire, remove_wires, set_board, set_panel (add, update or remove soldered boards, holes like B:A1, jumpers between boards), add_cuts, remove_cuts, set_pad, set_description and set_build_order. With layout \"breadboard\" (or set_breadboard among the ops) the board ops build it on the project's breadboards instead: set_breadboard sizes and arranges them; holes go by the names printed on them (\"A:e5\", \"A:top +12\"); no solder paths, cuts or build order; a hole takes one lead or wire end, and a wire to a pin by name goes in an empty hole of its strip. Returns changes and the board check as validate_project does. A board with parts still to place can report errors even after the edit succeeds. Use get_project for the file and render_board to see the result.",
+    description: "Apply ops in order, all or none. update_part edits refs and values even before placement. Edit the schematic incrementally with add_symbol, update_symbol (position, rotation, mirror, lock), remove_symbols, connect, disconnect, rename_net, set_unused, set_schematic_text or auto_layout. set_schematic draws a complete circuit or derives one from the board or requirements. Replacing a drawing requires replace: true. remove_schematic keeps the required connections. Board ops include add_part (place a symbol by ref), update_part, update_footprint, remove_parts, add_wire, update_wire, remove_wires, set_board, set_panel (add, update or remove soldered boards, holes like B:A1, jumpers between boards), add_cuts, remove_cuts, set_pad, set_description and set_build_order. With layout \"breadboard\" (or set_breadboard among the ops) the board ops build it on the project's breadboards instead: set_breadboard sizes and arranges them; holes go by the names printed on them (\"A:e5\", \"A:top +12\"); no solder paths, cuts or build order; a hole takes one lead or wire end, and a wire to a pin by name goes in an empty hole of its strip. With layout \"pcb\" (or set_pcb, add_trace, remove_trace, add_via or remove_via among the ops) the board is the etched PCB: set_pcb sets its size, copper sides (layers 1 or 2), design rules in mm and plating, refusing a change that would discard copper or size that wouldn't hold what's on it; add_trace draws copper between two points on the half grid ([col, row] in whole or half steps) or pins (\"U1.8\"), bending at `via` points, on `side` top or bottom (bottom by default on a one-sided PCB, top on a two-sided one) and `widthMm`; remove_trace takes one out by its index in wires; add_via and remove_via join the two copper sides at a place (two-sided only); add_wire makes a jumper link, never a solder path or cut. A build order with layout \"pcb\" may name {etch: true} and {via: [col, row]}. Returns changes and the board check as validate_project does. A board with parts still to place can report errors even after the edit succeeds. Use get_project for the file and render_board to see the result.",
     inputSchema: {
       projectId: projectIdInput,
       project: projectInput.describe("A whole project file to start from instead of a projectId: it's kept here and the reply gives its new projectId."),
@@ -106,7 +116,7 @@ export function registerProjectTools(server: McpServer) {
     const {held} = kept;
     const meant = given ?? layoutOfOps(ops);
     if (meant === "both") {
-      return failure("These ops are for both builds: set_breadboard is the breadboard's; set_board, set_panel, cuts, a build order and solder paths are the soldered board's. Do each in an edit of its own. No change was made.");
+      return failure("These ops are for more than one build: set_breadboard is the breadboard's; set_pcb, traces, vias and a build order naming etching or vias are the PCB's; set_board, set_panel, cuts, a build order and solder paths are the soldered board's. Do each in an edit of its own. No change was made.");
     }
     const layout = layoutFor(held.project, meant);
 

@@ -10,9 +10,9 @@ import {registerBoardTools} from "./tools/board-tools";
 import {registerSchematicTools} from "./tools/schematic-tools";
 import {registerShareLinkTools, PUBLIC_EDITOR_URL} from "./tools/share-link-tools";
 import {heldProject, holdProject} from "./project-handles";
-import {drawnView, layoutOfOps, layoutView} from "./layout-source";
+import {drawnView, layoutFor, layoutOfOps, layoutView} from "./layout-source";
 import {editOp, type GivenOp} from "./edit-ops";
-import {partList, type ProjectFile, readShareFragment, relayoutSchematic, requirementsFollowSchematic} from "./editor";
+import {type LayoutKind, partList, type ProjectFile, readShareFragment, relayoutSchematic, requirementsFollowSchematic} from "./editor";
 
 type Result = {isError?: boolean; content: {text?: string}[]};
 type Args = Record<string, unknown>;
@@ -32,8 +32,9 @@ registerBoardTools(local);
 registerSchematicTools(local);
 registerShareLinkTools(local, PUBLIC_EDITOR_URL);
 
-async function execute({project, steps, breadboard, link, name, expectNets}: {
-  project: ProjectFile; steps: Step[]; breadboard: boolean; link?: string; name?: string; expectNets?: string[][];
+// `layout` is the build in front, which tools work on unless their ops say another; the result says the one it ended on.
+async function execute({project, steps, layout, link, name, expectNets}: {
+  project: ProjectFile; steps: Step[]; layout: LayoutKind; link?: string; name?: string; expectNets?: string[][];
 }) {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 8) throw new Error("Invalid tool plan.");
   const ops = steps[0].args.ops;
@@ -50,13 +51,13 @@ async function execute({project, steps, breadboard, link, name, expectNets}: {
     }
     const schematic = relayoutSchematic(sheet, {positions, preservePositions: true, connections: "prefer-wires"});
     if (schematic === sheet) throw new Error("Could not reconnect these positions safely.");
-    return {project: {...project, schematic}, changed: true, schematicOnly: false, reports: [], breadboard, name, expectNets};
+    return {project: {...project, schematic}, changed: true, schematicOnly: false, reports: [], layout, name, expectNets};
   }
   let held = await holdProject(project, {name, expectNets});
   const reports: {tool: string; text: string}[] = [];
   let share: string | undefined;
   let picture: ProjectFile | undefined;
-  let view: string | undefined;
+  let view: "schematic" | LayoutKind | undefined;
   let changed = false;
   let schematicOnly = false;
   for (const {tool, args} of steps) {
@@ -79,24 +80,24 @@ async function execute({project, steps, breadboard, link, name, expectNets}: {
       if (["edit_project", "autoplace", "autoroute", "get_nets", "get_pin_positions", "validate_project", "render_board", "show_board"].includes(tool)
         && params.view === undefined) {
         const meant = tool === "edit_project" && Array.isArray(params.ops) ? layoutOfOps(params.ops as GivenOp[]) : undefined;
-        params.layout ??= (meant === "both" ? undefined : meant) ?? (breadboard ? "breadboard" : "board");
+        params.layout ??= (meant === "both" ? undefined : meant) ?? layout;
       }
     }
     // Images use the browser's renderer, including for the MCP Apps show_board view.
     if (tool === "show_board" || (tool === "render_board" && (params.format === "png" ||
       (!params.format && !params.area) || params.view === "schematic"))) {
       const drawn = drawnView(held.project, params.view as Parameters<typeof drawnView>[1], params.layout as Parameters<typeof drawnView>[2]);
-      if (typeof drawn !== "string" || !["board","breadboard","schematic"].includes(drawn)) throw new Error("Unknown view.");
+      if (typeof drawn !== "string" || !["board","breadboard","pcb","schematic"].includes(drawn)) throw new Error("Unknown view.");
       view = drawn;
       if (view === "schematic" && !held.project.schematic) throw new Error("No schematic yet. Ask to draw one from the board.");
-      picture = structuredClone(layoutView(held.project, view === "breadboard" ? "breadboard" : "board"));
+      picture = structuredClone(layoutView(held.project, view === "schematic" ? "board" : view));
       continue;
     }
     // get_project normally exports the entire file and a handle. Only expose circuit facts
     // in the assistant. Include intended nets even on a schematic with no physical parts.
     if (tool === "get_project") {
       if (Object.keys(args).length) throw new Error("get_project takes no arguments.");
-      const active = layoutView(held.project, breadboard ? "breadboard" : "board");
+      const active = layoutView(held.project, layout);
       const {type, cols, rows} = active.board;
       const panels = active.board.panels?.map(p => ({
         id: p.id, name: p.name, type: p.type, x: p.x, y: p.y, cols: p.cols, rows: p.rows, holeNames: p.holeNames,
@@ -124,10 +125,10 @@ async function execute({project, steps, breadboard, link, name, expectNets}: {
       const next = await heldProject(JSON.parse(text).projectId);
       if (!next) throw new Error("Project unavailable.");
       held = next;
-      breadboard = false;
+      layout = layoutFor(held.project);
     }
     if (starts || revision !== held.revision || conversion) {
-      schematicOnly = !changed && conversion && (params.layout === "breadboard") === breadboard;
+      schematicOnly = !changed && conversion && params.layout === layout;
       changed = true;
       picture = undefined;
       view = undefined;
@@ -141,7 +142,7 @@ async function execute({project, steps, breadboard, link, name, expectNets}: {
     }
   }
   return {reports, share, picture, view, changed, schematicOnly,
-    project: held.project, name: held.name, expectNets: held.expectNets, breadboard};
+    project: held.project, name: held.name, expectNets: held.expectNets, layout};
 }
 
 self.onmessage = ({data}) => {
