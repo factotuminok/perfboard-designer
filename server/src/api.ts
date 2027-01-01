@@ -1,72 +1,56 @@
+import type { Auth } from "./auth/routes.ts";
+import {
+  admit,
+  ApiResponse,
+  BodyTimeoutError,
+  BodyTooLargeError,
+  failure,
+  invalidRequest,
+  isJsonType,
+  isObject,
+  isResponse,
+  json,
+  JSON_TYPE,
+  MAX_BODY_BYTES,
+  notFound,
+  parseBody,
+  unsupportedMediaType,
+  type ApiRequest,
+  type Route,
+  type RouteContext,
+} from "./http.ts";
+import { BusyError, GoneError, Slots } from "./slots.ts";
 import type {
+  Limits,
   ProjectHead,
+  Projects,
   ProjectStore,
   StoredRevision,
   WriteResult,
 } from "./store.ts";
 
-/**
- * The largest request body the API takes, 6 MiB: a project the browser can keep in its own
- * storage is smaller, and every byte of a body costs several in memory while it is read.
- */
-export const MAX_BODY_BYTES = 6 * 1024 * 1024;
+export { BodyTooLargeError, MAX_BODY_BYTES, type ApiRequest, type ApiResponse };
+
 const MAX_NAME_LENGTH = 200;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const COUNT_PATTERN = /^(0|[1-9][0-9]{0,14})$/;
-
-/** Thrown by an `ApiRequest.body()` that met more than `MAX_BODY_BYTES`. */
-export class BodyTooLargeError extends Error {
-  constructor() {
-    super("request body too large");
-  }
-}
-
-/** A request as the API needs it: no socket, so tests call `handle()` directly. */
-export interface ApiRequest {
-  method: string;
-  /** The request target: path and query. */
-  url: string;
-  contentType: string | undefined;
-  /** Reads the body; only called for a request that takes one. */
-  body(): Promise<Uint8Array>;
-}
-
-export interface ApiResponse {
-  status: number;
-  contentType: string;
-  /** The whole body, already serialized (a project's JSON text goes through as stored). */
-  body: string;
-  headers?: Record<string, string>;
-}
+/** Save bodies being read at once, which bounds the memory they take; and of those, per user. */
+const READS_AT_ONCE = 8;
+const READS_PER_USER = 2;
+/** The same for projects being sent, each held in memory until its reader has taken it. */
+const DOWNLOADS_AT_ONCE = 8;
+const DOWNLOADS_PER_USER = 2;
+/**
+ * How many may wait for either turn: each holds one of the server's connections, so without a
+ * bound one person could take them all. The editor asks for one thing at a time.
+ */
+const WAITING = { maxWaiting: 64, maxWaitingPerKey: 8 };
 
 export interface ApiOptions {
   /** A path the API is served under, such as "/api", for a proxy that doesn't strip it. */
   basePath?: string;
-}
-
-const JSON_TYPE = "application/json; charset=utf-8";
-
-function json(
-  status: number,
-  value: unknown,
-  headers?: Record<string, string>
-): ApiResponse {
-  return {
-    status,
-    contentType: JSON_TYPE,
-    body: JSON.stringify(value),
-    headers,
-  };
-}
-
-function failure(
-  status: number,
-  error: string,
-  message: string,
-  more?: object,
-  headers?: Record<string, string>
-) {
-  return json(status, { error, message, ...more }, headers);
+  /** Accounts; without them everyone shares one list of projects. */
+  auth?: Auth;
 }
 
 /** `{...fields, "project": <stored JSON text>}` without parsing the project again. */
@@ -76,15 +60,12 @@ function withProject(
   project: string
 ): ApiResponse {
   const head = JSON.stringify(fields);
-  return {
+  return new ApiResponse(
     status,
-    contentType: JSON_TYPE,
-    body: `${head.slice(0, -1)},"project":${project}}`,
-  };
+    JSON_TYPE,
+    `${head.slice(0, -1)},"project":${project}}`
+  );
 }
-
-const notFound = () =>
-  failure(404, "not-found", "There is nothing at this address.");
 
 function projectResponse(head: ProjectHead): ApiResponse {
   const { id, name, revision, updatedAt } = head;
@@ -118,10 +99,6 @@ function conflict(
   );
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 interface SaveRequest {
   name: string;
   /** The project as stored: its JSON text, the parsed tree already dropped. */
@@ -134,14 +111,11 @@ interface SaveRequest {
  * the parsed tree are all out of reach once this returns, leaving only the text to store.
  */
 function readSave(bytes: Uint8Array): SaveRequest | ApiResponse {
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    return failure(400, "invalid-json", "The body isn't valid UTF-8 JSON.");
-  }
+  const parsed = parseBody(bytes);
+  if (isResponse(parsed)) return parsed;
+  const { value } = parsed;
   if (!isObject(value))
-    return failure(400, "invalid-request", "The body must be a JSON object.");
+    return invalidRequest("The body must be a JSON object.");
   const { name, project, baseRevision } = value;
   const trimmed = typeof name === "string" ? name.trim() : "";
   if (trimmed === "" || trimmed.length > MAX_NAME_LENGTH) {
@@ -172,12 +146,6 @@ function readSave(bytes: Uint8Array): SaveRequest | ApiResponse {
   return { name: trimmed, projectJson: JSON.stringify(project), baseRevision };
 }
 
-const isResponse = (value: object): value is ApiResponse => "status" in value;
-
-function isJsonType(contentType: string | undefined): boolean {
-  return contentType?.split(";")[0].trim().toLowerCase() === "application/json";
-}
-
 function methodNotAllowed(allowed: string[]): ApiResponse {
   return failure(
     405,
@@ -190,102 +158,261 @@ function methodNotAllowed(allowed: string[]): ApiResponse {
   );
 }
 
-/** The API over a store: `handle()` turns one request into one response. */
-export interface Api {
-  handle(request: ApiRequest): Promise<ApiResponse>;
-}
+const invalidBaseRevision = () =>
+  failure(
+    400,
+    "invalid-base-revision",
+    "baseRevision must be a whole number, 0 or more."
+  );
 
-export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
-  const basePath = (options.basePath ?? "").replace(/\/+$/, "");
+const size = (bytes: number) =>
+  bytes < 1024 * 1024
+    ? `${bytes} bytes`
+    : `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MiB`;
 
-  // Writes go one at a time, each reading its body only once the one before has been saved, so
-  // the memory a write takes (the body, its text, the parsed tree) is never paid twice at once.
-  let lastWrite: Promise<unknown> = Promise.resolve();
-  function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
-    const done = lastWrite.then(work);
-    lastWrite = done.catch(() => undefined);
-    return done;
-  }
-
-  function projectRoute(
-    method: string,
-    id: string,
-    request: ApiRequest,
-    query: string
-  ): Promise<ApiResponse> | ApiResponse {
-    if (method === "GET") {
-      const head = store.get(id);
-      return head ? projectResponse(head) : notFound();
-    }
-    if (method === "PUT") return save(id, request);
-    if (method === "DELETE") {
-      const param = new URLSearchParams(query).get("baseRevision");
-      if (param === null || !COUNT_PATTERN.test(param)) {
-        return failure(
-          400,
-          "invalid-base-revision",
-          "baseRevision must be a whole number, 0 or more."
-        );
-      }
-      const result = store.remove(id, Number(param));
-      if (result.kind === "conflict") return conflict(result);
-      if (result.kind === "not-found") return notFound();
-      return json(200, {
-        revision: result.revision,
-        updatedAt: result.updatedAt,
-      });
-    }
-    return methodNotAllowed(["GET", "PUT", "DELETE"]);
-  }
-
-  async function save(id: string, request: ApiRequest): Promise<ApiResponse> {
-    if (!isJsonType(request.contentType)) {
-      return failure(
-        415,
-        "unsupported-media-type",
-        "Send the body as Content-Type: application/json."
-      );
-    }
-    const result = await oneAtATime(async () => {
-      const parsed = readSave(await request.body());
-      if (isResponse(parsed)) return parsed;
-      return store.put(
-        id,
-        parsed.name,
-        parsed.projectJson,
-        parsed.baseRevision
-      );
-    });
-    if (isResponse(result)) return result;
-    if (result.kind === "conflict") return conflict(result);
-    if (result.kind === "not-found") {
+function saveResponse(
+  id: string,
+  result: WriteResult,
+  limits: Limits | undefined
+): ApiResponse {
+  switch (result.kind) {
+    case "conflict":
+      return conflict(result);
+    case "not-found":
       return failure(
         404,
         "not-found",
         "No project has this id, so it can only be created with baseRevision 0."
       );
+    case "id-taken":
+      return failure(
+        403,
+        "id-taken",
+        "This id is taken. Save the project under another."
+      );
+    case "project-limit":
+      return failure(
+        413,
+        "project-limit",
+        `You have reached the limit of ${
+          limits!.projects
+        } projects on this server.`
+      );
+    case "storage-full":
+      return failure(
+        413,
+        "storage-full",
+        `Your projects would take more than your limit of ${size(
+          limits!.bytes
+        )} on this server.`
+      );
+    default:
+      return json(200, {
+        id,
+        revision: result.revision,
+        updatedAt: result.updatedAt,
+      });
+  }
+}
+
+/** A handler for one project, reached only with an id of the right form. */
+function forProject(
+  handle: (
+    context: RouteContext,
+    projects: Projects,
+    id: string
+  ) => ApiResponse | Promise<ApiResponse>
+) {
+  return (context: RouteContext, projects: Projects) =>
+    ID_PATTERN.test(context.params.id)
+      ? handle(context, projects, context.params.id)
+      : failure(
+          400,
+          "invalid-id",
+          "A project id is 1 to 64 letters, digits, - or _."
+        );
+}
+
+/** The API over a store: `handle()` turns one request into one response. */
+export interface Api {
+  handle(request: ApiRequest): Promise<ApiResponse>;
+  /** Every route there is, and who may use it. */
+  routes: readonly Route[];
+}
+
+export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
+  const basePath = (options.basePath ?? "").replace(/\/+$/, "");
+  const { auth } = options;
+
+  // A save's body is read as it arrives, a few at a time, so a slow connection holds up nobody
+  // else. Parsing and writing it is synchronous, so that part happens one save at a time.
+  const reads = new Slots({
+    total: READS_AT_ONCE,
+    perKey: READS_PER_USER,
+    // Without accounts any number of saves wait, as they always have.
+    ...(auth && WAITING),
+  });
+  const downloads = new Slots({
+    total: DOWNLOADS_AT_ONCE,
+    perKey: DOWNLOADS_PER_USER,
+    ...WAITING,
+  });
+
+  /**
+   * A response holding a whole project, or the list of them. With accounts, it is only read from
+   * the store once there is a turn for it, and the turn lasts until the response has gone.
+   */
+  async function download(
+    request: ApiRequest,
+    respond: () => ApiResponse
+  ): Promise<ApiResponse> {
+    if (!auth) return respond();
+    const release = await downloads.acquire(request.user, request.gone);
+    try {
+      // The account may have been signed out or blocked while it waited.
+      const still = admit(auth.session(request), false);
+      const response = isResponse(still) ? still : respond();
+      response.sent = release;
+      return response;
+    } catch (error) {
+      release();
+      throw error;
     }
-    return json(200, {
-      id,
-      revision: result.revision,
-      updatedAt: result.updatedAt,
-    });
   }
 
-  function revisionsRoute(
-    id: string,
-    revision: string | undefined
-  ): ApiResponse {
-    if (revision === undefined) {
-      const revisions = store.revisions(id);
-      return revisions ? json(200, { revisions }) : notFound();
+  async function save(
+    request: ApiRequest,
+    projects: Projects,
+    id: string
+  ): Promise<ApiResponse> {
+    if (!isJsonType(request.contentType)) return unsupportedMediaType();
+    // The router has checked that `user` is whom the session is for.
+    const release = await reads.acquire(
+      auth ? request.user : undefined,
+      request.gone
+    );
+    try {
+      const bytes = await request.body(MAX_BODY_BYTES);
+      if (auth) {
+        // Signed out, blocked or removed while the body came in: nothing is written.
+        const still = admit(auth.session(request), false);
+        if (isResponse(still)) return still;
+      }
+      const parsed = readSave(bytes);
+      if (isResponse(parsed)) return parsed;
+      const { name, projectJson, baseRevision } = parsed;
+      return saveResponse(
+        id,
+        projects.put(id, name, projectJson, baseRevision),
+        auth?.limits
+      );
+    } finally {
+      release();
     }
-    if (!COUNT_PATTERN.test(revision)) return notFound();
-    const stored = store.revision(id, Number(revision));
-    return stored ? revisionResponse(stored) : notFound();
   }
 
-  async function route(request: ApiRequest): Promise<ApiResponse> {
+  const routes: Route[] = [
+    {
+      method: "GET",
+      path: "/healthz",
+      access: "open",
+      handle: () => new ApiResponse(200, "text/plain; charset=utf-8", "ok"),
+    },
+    ...(auth?.routes ?? [
+      {
+        method: "GET",
+        path: "/me",
+        access: "open" as const,
+        handle: () => json(200, { auth: false }),
+      },
+    ]),
+    {
+      method: "GET",
+      path: "/projects",
+      access: "projects",
+      handle: ({ request }, projects) =>
+        download(request, () => json(200, { projects: projects.list() })),
+    },
+    {
+      method: "GET",
+      path: "/projects/:id",
+      access: "projects",
+      handle: forProject(({ request }, projects, id) =>
+        download(request, () => {
+          const head = projects.get(id);
+          return head ? projectResponse(head) : notFound();
+        })
+      ),
+    },
+    {
+      method: "PUT",
+      path: "/projects/:id",
+      access: "projects",
+      handle: forProject(({ request }, projects, id) =>
+        save(request, projects, id)
+      ),
+    },
+    {
+      method: "DELETE",
+      path: "/projects/:id",
+      access: "projects",
+      handle: forProject(({ query }, projects, id) => {
+        const param = new URLSearchParams(query).get("baseRevision");
+        if (param === null || !COUNT_PATTERN.test(param))
+          return invalidBaseRevision();
+        const result = projects.remove(id, Number(param));
+        if (result.kind === "conflict") return conflict(result);
+        if (result.kind !== "deleted") return notFound();
+        return json(200, {
+          revision: result.revision,
+          updatedAt: result.updatedAt,
+        });
+      }),
+    },
+    {
+      method: "GET",
+      path: "/projects/:id/revisions",
+      access: "projects",
+      handle: forProject((_, projects, id) => {
+        const revisions = projects.revisions(id);
+        return revisions ? json(200, { revisions }) : notFound();
+      }),
+    },
+    {
+      method: "GET",
+      path: "/projects/:id/revisions/:n",
+      access: "projects",
+      handle: forProject(({ request, params }, projects, id) => {
+        if (!COUNT_PATTERN.test(params.n)) return notFound();
+        return download(request, () => {
+          const stored = projects.revision(id, Number(params.n));
+          return stored ? revisionResponse(stored) : notFound();
+        });
+      }),
+    },
+  ];
+  const table = routes.map((route) => ({
+    route,
+    parts: route.path.split("/"),
+  }));
+
+  /** The routes at a path, whatever their method, with what its `:names` stand for. */
+  function match(path: string) {
+    const segments = path.split("/");
+    const params: Record<string, string> = {};
+    const found = table.filter(
+      ({ parts }) =>
+        parts.length === segments.length &&
+        parts.every((part, index) => {
+          if (!part.startsWith(":")) return part === segments[index];
+          params[part.slice(1)] = segments[index];
+          return segments[index] !== "";
+        })
+    );
+    return { found: found.map(({ route }) => route), params };
+  }
+
+  async function dispatch(request: ApiRequest): Promise<ApiResponse> {
     const { method } = request;
     const queryStart = request.url.indexOf("?");
     let path = queryStart < 0 ? request.url : request.url.slice(0, queryStart);
@@ -295,57 +422,82 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
         return notFound();
       path = path.slice(basePath.length) || "/";
     }
-    const segments = path.split("/");
-    if (segments[0] !== "") return notFound();
-    const [, first, id, third, fourth] = segments;
-
-    if (segments.length === 2 && first === "healthz") {
-      if (method !== "GET") return methodNotAllowed(["GET"]);
-      return {
-        status: 200,
-        contentType: "text/plain; charset=utf-8",
-        body: "ok",
-      };
-    }
-    if (first !== "projects") return notFound();
-
-    if (segments.length === 2) {
-      return method === "GET"
-        ? json(200, { projects: store.list() })
-        : methodNotAllowed(["GET"]);
-    }
-    const isRevisions =
-      third === "revisions" && (segments.length === 4 || segments.length === 5);
-    if (!id || !(segments.length === 3 || isRevisions)) return notFound();
-    if (isRevisions && fourth === "") return notFound();
-    if (segments.length === 3) {
-      if (method !== "GET" && method !== "PUT" && method !== "DELETE")
-        return methodNotAllowed(["GET", "PUT", "DELETE"]);
-    } else if (method !== "GET") {
-      return methodNotAllowed(["GET"]);
-    }
-    if (!ID_PATTERN.test(id)) {
+    // A browser names the page a write comes from, so another site's can't use the cookie.
+    if (
+      auth &&
+      method !== "GET" &&
+      method !== "HEAD" &&
+      request.origin !== auth.origin
+    )
       return failure(
-        400,
-        "invalid-id",
-        "A project id is 1 to 64 letters, digits, - or _."
+        403,
+        "bad-origin",
+        "This request didn't come from the editor's own address."
       );
+    const { found, params } = match(path);
+    if (found.length === 0) return notFound();
+    const route = found.find((candidate) => candidate.method === method);
+    if (!route) return methodNotAllowed(found.map((other) => other.method));
+    const context = { request, params, query };
+    if (route.access === "open") return route.handle(context);
+    if (route.access === "projects") {
+      // Without accounts everyone's projects are one list.
+      if (!auth) return route.handle(context, store);
+      const session = admit(auth.session(request), false);
+      if (isResponse(session)) return session;
+      // Two tabs share one cookie: a page must say whom it thinks it is saving for.
+      if (request.user === undefined)
+        return failure(
+          400,
+          "user-required",
+          "Send X-Perfboard-User with your user id."
+        );
+      if (request.user !== session.user.id)
+        return failure(
+          409,
+          "other-user",
+          "Somebody else is signed in on this browser now. Reload the page."
+        );
+      return route.handle(context, store.ownedBy(session.user.id, auth.limits));
     }
-    return segments.length === 3
-      ? projectRoute(method, id, request, query)
-      : revisionsRoute(id, fourth);
+    // These routes are only in the table with accounts.
+    const session = admit(auth!.session(request), route.access === "admin");
+    return isResponse(session) ? session : route.handle(context, session);
   }
 
   return {
+    routes,
     async handle(request) {
       try {
-        return await route(request);
+        return await dispatch(request);
       } catch (error) {
         if (error instanceof BodyTooLargeError) {
           return failure(
             413,
             "payload-too-large",
-            `The body is over ${MAX_BODY_BYTES} bytes.`
+            `The body is over ${error.limit} bytes.`
+          );
+        }
+        if (error instanceof BodyTimeoutError) {
+          // The rest of the body may never come, so the connection goes with the answer.
+          return failure(
+            408,
+            "timeout",
+            "The request body took too long to arrive.",
+            undefined,
+            { Connection: "close" }
+          );
+        }
+        // Nobody is left to read it; it only keeps the log from calling this a failure.
+        if (error instanceof GoneError)
+          return failure(499, "gone", "The sender went away.");
+        if (error instanceof BusyError) {
+          return failure(
+            503,
+            "busy",
+            "The server is busy. Try again in a moment.",
+            undefined,
+            { "Retry-After": "5" }
           );
         }
         throw error;

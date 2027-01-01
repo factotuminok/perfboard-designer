@@ -30,7 +30,7 @@ describe("the database", () => {
       assert.equal(
         raw.prepare("SELECT value FROM meta WHERE key = 'user_version'").get()
           .value,
-        "1"
+        "2"
       );
       assert.equal(
         raw.prepare("PRAGMA journal_mode").get().journal_mode,

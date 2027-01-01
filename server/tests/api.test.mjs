@@ -882,7 +882,7 @@ describe("the API without a socket", () => {
   });
 });
 
-describe("writes one at a time", () => {
+describe("saves whose bodies are still arriving", () => {
   const put = (id, body) => ({
     method: "PUT",
     url: `/projects/${id}`,
@@ -897,30 +897,51 @@ describe("writes one at a time", () => {
     for (let n = 0; n < 5; n++) await new Promise((r) => setImmediate(r));
   };
 
-  test("a write reads its body only once the one before has been saved", async () => {
+  test("a slow body doesn't hold up another save, and each is written against what is there by then", async () => {
     const store = new ProjectStore({ file: ":memory:" });
     const api = createApi(store);
-    const events = [];
     const gate = Promise.withResolvers();
-    const first = api.handle(
+    const slow = api.handle(
       put("a", async () => {
-        events.push("read a");
         await gate.promise;
         return bytes("a");
       })
     );
-    const second = api.handle(
-      put("b", async () => {
-        events.push(`read b (a saved: ${store.get("a") !== undefined})`);
-        return bytes("b");
-      })
+    const other = await api.handle(put("b", async () => bytes("b")));
+    assert.equal(other.status, 200);
+    // The same project, arriving whole while the slow one is still on its way.
+    const quick = await api.handle(put("a", async () => bytes("a")));
+    assert.equal(quick.status, 200);
+    gate.resolve();
+    assert.equal((await slow).status, 409);
+    assert.equal(store.get("a").revision, 1);
+    store.close();
+  });
+
+  test("no more than eight bodies are read at once", async () => {
+    const store = new ProjectStore({ file: ":memory:" });
+    const api = createApi(store);
+    const gates = [];
+    const saves = Array.from({ length: 10 }, (_, n) =>
+      api.handle(
+        put(`p${n}`, async () => {
+          const gate = Promise.withResolvers();
+          gates.push(() => gate.resolve(bytes(`p${n}`)));
+          return gate.promise;
+        })
+      )
     );
     await turns();
-    assert.deepEqual(events, ["read a"]);
-    gate.resolve();
-    assert.equal((await first).status, 200);
-    assert.equal((await second).status, 200);
-    assert.deepEqual(events, ["read a", "read b (a saved: true)"]);
+    assert.equal(gates.length, 8);
+    gates[0]();
+    await turns();
+    assert.equal(gates.length, 9);
+    for (let n = 1; n < 10; n++) {
+      gates[n]();
+      await turns();
+    }
+    for (const saved of await Promise.all(saves))
+      assert.equal(saved.status, 200);
     store.close();
   });
 
