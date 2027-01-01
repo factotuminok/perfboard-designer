@@ -280,7 +280,7 @@ maker likes.
   where a part held over it goes in: the nearest place where each pin has a free hole on a strip of
   its own, so a chip clicks into place across the channel; with something in its way everywhere near, the
   place it would go but for that. `board-holes.ts` (`hasHole()`, `boardHoles()`) says where any board has
-  holes. The builds are a list, `src/project-file/layout-list.ts`: each names the project field that holds its layout, the board type that layout's board has to be, its name and its label (a name or label comes from that entry, never from the kind string), and its empty layout and whether an empty one is kept. `inEditor: false` hides a build the editor can't show yet, and `editorLayout()` opens a project on the board when its populated build is one of those. `src/project-file/layouts.ts` makes a project's builds layouts: `layoutProject(project,
+  holes. The builds are a list, `src/project-file/layout-list.ts`: each names the project field that holds its layout, the board type that layout's board has to be, its name and its label (a name or label comes from that entry, never from the kind string), and its empty layout and whether an empty one is kept. `layoutHasBuildPlan()` says which builds have a build order of their own (the board's is the file's `build`, the PCB's its layout's, which `layoutBuildPlan()` reads), and `BuildState.plans` holds each by its kind. `src/project-file/layouts.ts` makes a project's builds layouts: `layoutProject(project,
   "breadboard")` is the breadboard as a project file of its own (its board a `SavedBreadboard`, its
   wires and parts in the file's places, the project's circuit with it, no build order), `withLayout()`
   puts a changed one back, `withTwinsInStep()` gives the other build's twins (the same `instanceId`)
@@ -390,6 +390,85 @@ maker likes.
   `arrangement`, `gap`: left out, the gap suits the project's dev boards). `new_project` with type
   "breadboard" starts on them. What to know of several, and which two a dev board goes across, is
   `project-summary.ts`'s, for the replies and `render_board`, whose `area` may be one board's letter.
+
+**Etched PCB** (version 22's optional `pcb`, never raising a file's version): the circuit etched as a copper circuit
+board, a third build beside the board and the breadboard. `layoutProject(project, "pcb")` is a project file of its own
+whose board is `type: "pcb"` (`SavedPcb`). Only such a file makes a file 22: `fileVersionFor()` returns 22 for a file whose own board is a PCB, and leaves a `pcb` build out of its loops on purpose, since older readers skip it, so a project holding one keeps the version its other content needs. A project's own board is never a PCB in the editor or its saved file. A file whose own board is one (a layout's file, `layoutProject(project, "pcb")`, which the MCP server and the `view/` page also accept) opens with that PCB moved into its `pcb` build on load, over a blank perfboard of the same size (`withOwnPcbAsBuild()`, `pcb/own-pcb.ts`, called from `load-project.ts`). The board has a
+perfboard's grid, hole names, size and `appearance.mounting` (mounting holes, never plated), plus its own `layers` (1 or 2;
+absent means 2, and 1 is the solder side only), `rules` in mm (`src/project-file/pcb/rules.ts`: `PCB_DEFAULTS` is a
+65 mil pad, 16 mil trace, 10 mil narrow trace and clearance, 0.8 mm drill; `readPcbRules()` raises a trace or clearance
+under 8 mil to 8 mil, gives a rule out of range or not a number its default, and gives a drill not smaller than its pad
+the default drill), `plated` (absent or not true means bare holes) and `vias` (half-grid positions, each once).
+`pcbBoard(setup)` (`pcb/pcb-board.ts`) makes a new PCB entry. Its wires are traces, `kind: "trace"` (`isTrace()`),
+with `widthMm` in mm, `side` (absent means the top; a bottom trace always states `"bottom"`), and ends and corners on
+the half grid (1.27 mm), as a via's position is. A solder path needs whole holes, and a PCB has none. Copper is never
+saved: it follows from the file. `src/project-file/board-kinds.ts` is the one place a board's `type` is compared with
+"pcb" (`isPcbBoard()`; `isDrilledBoard()` is every board but a breadboard, and a PCB is drilled only where a pin, a link's end or a via is), and `SolderedBoardType` excludes it.
+
+**PCB copper** (`pcb/pcb-copper.ts`, `pcb/copper.ts`): `pcbCopper(project)` is the one place a PCB's copper is. Each
+trace is a stroke of its width on its side; each via is a round pad on both sides, dropped off the board by
+`copperOnBoard()`; each pad is a through-hole pin's round pad on both sides (a fixed-pin part's pin 1 square when it has
+more than two pins), a surface-mount chip's rectangle on the solder side only (`smd-packages.ts`'s terminal size), or a
+jumper's end, a round pad on both sides. A one-layer board has copper on its solder side only. Copper is shapes in
+millimetres (`copperDistance()`, `nearbyPairs()`, `TOUCH_MM` for what touches), and `copperJoins()` gives the nets:
+what touches on one side is one net, a pad or a via being one node on both sides. Nothing of it is saved.
+`pcbDrills(project)` (`pcb/pcb-drills.ts`) is the one drill list for the etch pattern, the fabrication files, the 3D
+board and the build: mounting holes, a part's own mounting hole, through-hole pins, wire ends and, on a two-layer
+board, vias (`pcbViaPieces()` gives the vias of a home-etched board, unplated, that need a wire piece of their own).
+
+**PCB checks** (`pcb/pcb-checks.ts`, run by `checkPcb()` inside `checkBoard()`): `trace-clearance` is an error, where copper
+of two nets on one side lies closer than the board's clearance (a gap of exactly the clearance is fine). On a board whose
+holes aren't plated, `top-trace-unsolderable` is a warning, where a top trace meets a pin nobody can solder from the top
+(`reason`: `chip`, always; `part`, a fixed-pin part without `topSolder`; `covered`, another part's body over the hole).
+`trace-under-part` is a warning when the part's body is metal (`metalBody`, a crystal's can or a TO-220's tab) and a note
+otherwise, never counted on a net the part has a pin on. `topSolder: true` says a part stands on its leads, so an iron
+reaches every pin's top pad ring (TO-92, TO-220, LEDs, crystals); a standard part with flexible leads is never flagged.
+Traces are kept out of everything that treats a wire as a jumper between two holes: the jumper checks, the wire lengths
+and cut list, the build order's steps, the wire crossings and the 3D wires; a jumper's end in a hole a trace touches isn't
+loose. The reader drops a solder path on a PCB, reads an explicit `side: "top"` as absent, drops a top trace on a one-layer
+board, and drops a trace anywhere but a version 22 PCB.
+
+**Etched PCB in the editor**: the Via tool (`features/tools/via-tool.ts`, the rail's Via) puts or takes out a via;
+`t` draws traces on the other copper side (`toggleTraceSide()`, a PCB of two sides only); the trace width is the signal
+or the narrow width (`setTraceWidthChoice()`, `setSelectedTraceNarrow()`); a selected trace moves to the other side
+(`moveSelectedTraceToSide()`). `src/features/pcb.ts` holds these and the setup (`setPcbLayers()`, `setPcbRule()`,
+`setPcbPlated()`), each one undoable step through `pcb-change.ts`'s `changePcbSetup()` and `route-change.ts`'s
+`viaSetChange()` and `routeBatch()`; `trace-pads.ts` finds the pad or via under a hole. The Board section's PCB controls
+(`src/ui/pcb/PcbSection.tsx`, `EmptyPcbHint.tsx`) set the copper sides, the new-trace side and width, the design rules
+in mil, plated through-holes and the hole names. Simulate is off with a PCB in front: `canSimulateHere()`
+(`src/features/simulation/simulate-mode.ts`) is false for a PCB's build unless the schematic is in front.
+
+**Etch pattern** (`src/board-render/etch/etch-pattern.ts`, `src/features/project/print-etch.ts`, `src/ui/dialogs/EtchPrintDialog.tsx`):
+File › Print Etch Pattern, shown while the project has a PCB with something on it, prints the copper of each side as
+true-size pages for a home etch. Its methods are toner, photo-positive and photo-negative (`EtchMethod`); its sides are
+the bottom, the top or both (`EtchSheetKind`, where "both" puts the top mirrored beside the bottom, for folding onto one
+sheet when it fits). Bottom copper is drawn as it is; top copper is mirrored about the board's middle. A sheet holds one
+side's copper outline (pads, traces and vias unioned), a clear 0.4 mm drill dot for each drilled pad, via and mounting hole
+(a mounting hole also gets a 1.2 mm copper spot), the 0.2 mm board outline, three registration marks, a BOTTOM or TOP label in
+the stroke font (drawn with `etchPen()`, the narrowest trace and at least 0.25 mm), and two 100 mm calibration bars, one per
+axis (`ETCH_BAR_MM`), each with a tick every 10 mm. `etchSheets()` gives the sheets for the chosen settings on A4 or Letter
+(`PAPERS`, `regionalPaper()`), one per side, or one folded sheet. The dialog's Copies setting puts that many copies of each
+side on a sheet. Browser print must be at 100% (the dialog says so). `etch-calibration.ts` keeps what the bars measured in
+this browser's localStorage (`etch_calibration`, never in the file) and `etchScales()` corrects the print: `barScale()`
+(`print-board.ts`) turns a measured bar into a scale, and `printScales({x, y})` corrects each axis.
+
+**Fabrication files** (`src/board-render/fab/`, `src/features/project/export-fab.ts`, `src/ui/dialogs/FabExportDialog.tsx`):
+File › Export Fabrication Files is shown while the project has a PCB with something on it. It makes one ZIP of RS-274X (X2)
+Gerber files and Excellon drills, in millimetres, as seen from the top, named as KiCad names them (`FAB_NAMES` in
+`fab-files.ts`): `F_Cu.gtl`, `B_Cu.gbl`, `F_Mask.gts`, `B_Mask.gbs`, `F_Silkscreen.gto`, `B_Silkscreen.gbo`, `Edge_Cuts.gm1`,
+`PTH.drl` and `NPTH.drl`. A one-layer board gets PTH.drl only when no hole is plated, and NPTH.drl only when none is unplated.
+The dialog's Plated setting (on by default) sends every pin and via hole to PTH.drl; with it off, every hole goes to NPTH.drl,
+and the dialog warns that a board house won't plate them. `downloadFabricationFiles(pcb, plated)` makes the ZIP; `fabricationErrors()`
+counts the board's error-level checks, which the dialog reports before the download. File › Fabrication Preview (`src/ui/fab/FabPreviewDialog.tsx`, with
+`src/features/fab/`) is always in the File menu: it reads the files back (`loadFabricationReader()`, lazily loaded) and draws
+each layer, with a problem list and a layer list, for checking before ordering. The analytics events `etch_print`
+(`etch_method`, `etch_sides`) and `fab_export` (`fab_plated`) are in `analytics.ts`'s list, with nothing about the board in them.
+
+**MCP export**: `export_gerber` (`mcp/src/tools/export-gerber-tool.ts`) returns the PCB's Gerber and Excellon files in one base64
+ZIP (`perfboard-gerber.zip`), as the editor's export does, and changes nothing on the board. Its `plated: false` gives unplated drills.
+
+**Not yet**: the PCB's checks aren't in the board-check fixtures (`demo/fixtures/`). Its look is `pcbLook(board)`
+(`board-looks/pcb-look.ts`, picked by `boardLookFor()`).
 
 > **Extend: another breadboard, or another way of laying several.** A size is a line in breadboard.ts's
 > `SHAPES`. Where a board stands is `breadboardBlocks()`'s and `breadboardAt()`'s alone: another way (a
@@ -1244,6 +1323,10 @@ the board (`-space` to `cols + space - 1`). The rules, all in `src/project-file/
   the board stays, what's off it keeps its distance from the edges it's past (a part moves as one;
   a wire's point with the pin it's on). The editor's `resizeBoard()` and the MCP's `set_board`
   both use it.
+- A resize never reroutes a copper route: its points are moved as the resize moves them, and a trace
+  or solder path that would lose any point is dropped after the editor asks (the question counts it
+  among the wires, and a PCB's vias past the new edge among the vias, `resize-grid.ts`). The MCP's
+  `set_board` refuses such a resize instead (`fitResize()`, `mcp/src/edit-project.ts`).
 - `hasOffBoardItems()` raises a file to version 13 (older readers would drop those entries); an
   empty space alone doesn't.
 
@@ -1631,14 +1714,14 @@ they never disagree.
   backwards, and pins and wires connected to nothing, show in the folds they had before.
 - The MCP server checks only what needs the file as written on top (entries the reader left out,
   version fields, refs it renamed) and the agent's `expectNets`.
-- `demo/fixtures/board-checks-perfboard.json` and `demo/fixtures/board-checks-stripboard.json` show every
-  check: one deliberate mistake of each kind, errors, warnings and notes, each labelled by a note on
+- `demo/fixtures/board-checks-perfboard.json`, `board-checks-stripboard.json` and `board-checks-pcb.json` (the
+  PCB's three checks) show every check: one deliberate mistake of each kind, errors, warnings and notes, each labelled by a note on
   the hole beside it and listed in the board's description; the stripboard one has the mistakes only
   a stripboard can make (a part shorted by a strip, pins and wire ends in cut holes, a strip joining
   a chip's pins). A few errors only a file written by hand can hold (an unknown part, a pin off the
   board, a part across its edge, a wire of no length), as the editor and the MCP server won't make
   them. Open one by link (docs/testing-with-agents.md) or drop it on the editor; when a check is
-  added or changed, change these boards with it. The etched PCB's three checks aren't in them yet.
+  added or changed, change these boards with it.
 
 > **Extend: add a board check.** A kind with its level in `BoardProblem` and a check in
 > `board-checks.ts` (and its places in `problemPlaces()`), then its words for people in
@@ -2029,7 +2112,7 @@ Print the steps prints them alone), the nets
 (`computeNets()`), the checks (`shortedRails()`,
 `polarityWarnings()`, `requiredNetReports()`, unconnected pins, wires connecting no pins) and
 true-size pages with a 50 mm check bar (`print-board.ts`). A page can't stop a print dialog shrinking
-it, so the dialog takes what the bar measured (`pdf_bar_measured`), and `printScale()` makes everything
+it, so the dialog takes what the bar measured (`pdf_bar_measured`), and `barScale()` (`print-board.ts`) makes everything
 drawn 1:1 (true-size pages, cutting guides, the bar) that much bigger. For a black and white printer
 (`PrintInk` "mono", `pdf_ink`) the pictures are drawn with `BoardView.ink` "mono"
 (`src/board-render/ink.ts`, the board by `board-looks/ink-look.ts`): white, empty holes open rings, every line pure black
@@ -2041,7 +2124,7 @@ and breadboards keep theirs. All printed pages share one look,
 ### Simulation
 
 Running the circuit, from a project file alone: what the board's wiring (or the breadboard's, or the
-schematic's) makes of its parts. Nothing of it is saved in the file, and nothing else depends on it. A PCB isn't simulated yet: `simulationSourceFor()` gives it no source.
+schematic's) makes of its parts. Nothing of it is saved in the file, and nothing else depends on it. A PCB isn't simulated: `canSimulateHere()` (`simulate-mode.ts`) is false for a PCB's build unless the schematic is in front.
 
 | Folder | Role |
 | --- | --- |
@@ -2214,9 +2297,9 @@ src/board-render/                  PURE: no DOM, no editor state
   painter/svg-painter.ts           SvgPainter: writes SVG as a string, runs anywhere
   painter/fonts.ts                 font stacks, CSS font strings, text width estimates for SVG
   board-looks/                     boardLookFor(board, below) selects the surface and hole stamps
-  board-looks/pcb-look.ts          empty for now: where the etched PCB's look goes
-  etch/                            empty for now: the etch pattern's renderer, re-exported by index.ts
-  fab/                             empty for now: the fabrication files' output, re-exported by index.ts
+  board-looks/pcb-look.ts          pcbLook(board): the etched PCB's look, picked by boardLookFor()
+  etch/                            the etch pattern's renderer (etch-pattern.ts), re-exported by index.ts
+  fab/                             the fabrication files' output (fab-files.ts, gerber.ts, excellon.ts, the reader), re-exported by index.ts
   layers/holes.ts                  holes, solder in joint holes, notes, rings
   layers/wires.ts                  wires and solder paths, selection glow, over-edges, junction dots
   layers/part-labels.ts            refs and values, kept on the board

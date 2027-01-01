@@ -1,0 +1,34 @@
+{
+  "version": 22,
+  "board": {"type": "pcb", "cols": 16, "rows": 13, "layers": 2, "plated": false, "vias": [], "appearance": {"color": "#126346", "finish": "tin", "sides": "double", "pads": "round", "silk": "white", "autoMargins": true, "mounting": false, "rounded": false}, "rules": {"trace": 0.4064, "narrowTrace": 0.254, "clearance": 0.254, "padDiameter": 1.651, "drill": 0.8}},
+  "description": "A board of deliberate mistakes that only an etched PCB can make, to see how the Nets panel, the project PDF's Checks and the MCP server's validate_project report them: a two-sided board whose holes are left bare (a home etch's), with nothing else wrong with it. A note on the hole beside each says what it is. The perfboard and stripboard twins, board-checks-perfboard.json and board-checks-stripboard.json, show the checks every board has.\n\n# Errors\n\n- **Copper too close:** the trace from R2's right lead to R3's, bent out toward R1, passes a half hole from R1's pad on the way, so it is 0.241 mm from it where this board's clearance is 0.254 mm (10 mil). Etched, they could bridge.\n\n# Warnings\n\n- **Top trace can't be soldered:** the trace on the component side that leaves BZ1's + pin lands on a pin its part sits on, and the holes aren't plated to carry a joint through, so nobody can solder it from the top. Move the trace to the solder side, as the one to BZ1's − pin is, or plate the holes.\n\n# Notes\n\n- **Trace under a part:** the top trace from R6's right lead to R7 runs under BZ1's body. It's on no net BZ1 has a pin on. Fine where that's meant; here it isn't.",
+  "pads": [
+    {"at": [5, 3], "note": "Copper too close"},
+    {"at": [11, 6], "note": "Top trace can't be soldered"},
+    {"at": [9, 5], "note": "Note: trace under a part"}
+  ],
+  "wires": [
+    {"from": [5, 1], "to": [5, 3], "kind": "trace", "widthMm": 0.4064},
+    {"from": [8, 1], "to": [8, 3], "kind": "trace", "widthMm": 0.4064},
+    {"from": [1, 2], "to": [1, 4], "kind": "trace", "widthMm": 0.4064},
+    {"from": [4, 2], "to": [4, 4], "via": [[4.5, 2.5], [4.5, 3.5]], "kind": "trace", "widthMm": 0.4064},
+    {"from": [11, 6], "to": [11, 10], "kind": "trace", "widthMm": 0.4064},
+    {"from": [14, 10], "to": [13, 6], "via": [[14, 6]], "kind": "trace", "widthMm": 0.4064, "side": "bottom"},
+    {"from": [9, 5], "to": [15, 5], "kind": "trace", "widthMm": 0.4064},
+    {"from": [6, 5], "to": [15, 8], "via": [[6, 12], [15, 12]], "kind": "trace", "widthMm": 0.4064, "side": "bottom"}
+  ],
+  "placedIcs": [],
+  "placedStandardComponents": [
+    {"ref": "R1", "definitionId": "resistor", "from": [5, 3], "to": [8, 3], "value": "1kΩ"},
+    {"ref": "R2", "definitionId": "resistor", "from": [1, 2], "to": [4, 2], "value": "1kΩ"},
+    {"ref": "R3", "definitionId": "resistor", "from": [4, 4], "to": [1, 4], "value": "1kΩ"},
+    {"ref": "R4", "definitionId": "resistor", "from": [5, 1], "to": [8, 1], "value": "1kΩ"},
+    {"ref": "R5", "definitionId": "resistor", "from": [11, 10], "to": [14, 10], "value": "1kΩ"},
+    {"ref": "R6", "definitionId": "resistor", "from": [6, 5], "to": [9, 5], "value": "1kΩ"},
+    {"ref": "R7", "definitionId": "resistor", "from": [15, 5], "to": [15, 8], "value": "1kΩ"}
+  ],
+  "placedAdvancedComponents": [
+    {"ref": "BZ1", "definitionId": "buzzer", "at": [11, 6], "rotation": 0, "rows": 1, "cols": 1}
+  ],
+  "customIcs": []
+}

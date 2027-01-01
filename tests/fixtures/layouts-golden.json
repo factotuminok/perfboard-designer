@@ -512,6 +512,63 @@
    }
   }
  },
+ "pcb-555-blinker.json": {
+  "fileVersion": 9,
+  "hasBreadboard": true,
+  "initial": [
+   "board",
+   "breadboard"
+  ],
+  "projectParts": "680bcc98c9b719580a8f22ccfcae08550962f1637e4d01d30273c9ace345800f",
+  "board": {
+   "version": 9,
+   "boardType": "perfboard",
+   "parts": 11,
+   "wires": 14,
+   "digest": "95e95bd7137c1a52041b551009f7b2349e031d3836191da90f76ec0d89dd19b9"
+  },
+  "breadboard": {
+   "version": 16,
+   "boardType": "breadboard",
+   "parts": 11,
+   "wires": 15,
+   "digest": "7897700136952375b48fc6d8b013c2ddc6eebb99d87c86c2ad5d6972b07bd193"
+  },
+  "twins": {
+   "board": {
+    "unchanged": {
+     "version": 9,
+     "boardType": "perfboard",
+     "parts": 11,
+     "wires": 14,
+     "digest": "95e95bd7137c1a52041b551009f7b2349e031d3836191da90f76ec0d89dd19b9"
+    },
+    "changed": {
+     "version": 9,
+     "boardType": "perfboard",
+     "parts": 11,
+     "wires": 14,
+     "digest": "21e8198db2763b3736552098c8e6076757ffda4f2ee0f04e6324a5c6fa5dcd4b"
+    }
+   },
+   "breadboard": {
+    "unchanged": {
+     "version": 9,
+     "boardType": "perfboard",
+     "parts": 11,
+     "wires": 14,
+     "digest": "95e95bd7137c1a52041b551009f7b2349e031d3836191da90f76ec0d89dd19b9"
+    },
+    "changed": {
+     "version": 9,
+     "boardType": "perfboard",
+     "parts": 11,
+     "wires": 14,
+     "digest": "21e8198db2763b3736552098c8e6076757ffda4f2ee0f04e6324a5c6fa5dcd4b"
+    }
+   }
+  }
+ },
  "perfboard-555-blinker.json": {
   "fileVersion": 9,
   "hasBreadboard": true,

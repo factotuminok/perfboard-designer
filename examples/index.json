@@ -1,6 +1,7 @@
 [
   {"file": "perfboard-555-blinker.json", "group": "Start here", "name": "555 blinker", "about": "A timer chip flashes an LED about once a second. The one the Learn guides build, step by step."},
   {"file": "stripboard-555-blinker.json", "group": "Start here", "name": "555 blinker on stripboard", "about": "The same circuit on copper strips. Look at the solder side to find the six cuts."},
+  {"file": "pcb-555-blinker.json", "group": "Start here", "name": "555 blinker as a PCB", "about": "The same circuit as a one-sided PCB to etch at home, with the schematic, perfboard and breadboard beside it. Print its etch pattern or export its Gerber files."},
   {"file": "police-lights.json", "group": "Easy", "name": "Police lights", "about": "Two transistors take turns lighting a red and a blue LED. Turn RV1 to flash them faster."},
   {"file": "night-light.json", "group": "Easy", "name": "Night light", "about": "Three LEDs come on as it gets dark. Dim the light on the sensor, and set how dark with RV1."},
   {"file": "rgb-mixer.json", "group": "Easy", "name": "RGB mixer", "about": "Three knobs mix any colour in one LED."},

@@ -54,14 +54,20 @@ The examples, as the editor reads them (nets join two or more pins, as the Nets 
 | `perfboard-555-blinker.json` | perfboard 20×15 | 11 | 14 | 8 | 0 |
 | `perfboard-555-blinker.json` | half-size breadboard | 11 | 15 | 8 | 0 |
 | `stripboard-555-blinker.json` | stripboard 20×15 | 11 | 6 | 8 | 0 |
+| `pcb-555-blinker.json` | perfboard 20×15 | 11 | 14 | 8 | 0 |
+| `pcb-555-blinker.json` | half-size breadboard | 11 | 15 | 8 | 0 |
+| `pcb-555-blinker.json` | PCB 15×11, one side, bare holes | 11 | 10 traces | 8 | 0 |
 
-The two `demo/fixtures/board-checks-*.json` boards are made of deliberate mistakes, one of each kind the board
-checks find (`src/project-file/board-checks.ts`): opened, the Nets panel shows 39 problems (6 of
+The three `demo/fixtures/board-checks-*.json` boards are made of deliberate mistakes, one of each kind the board
+checks find (`src/project-file/board-checks.ts`): opened, the Nets panel shows 39 problems (5 of
 them errors), 10 notes under Worth a look, 1 part in backwards, 13 pins not connected and 1 wire
-connecting no pins on the perfboard one, and 4 problems and 1 note on the stripboard one. The MCP
-server's `validate_project` reports the same, worded for agents.
+connecting no pins on the perfboard one, 4 problems and 1 note on the stripboard one, and on the
+PCB one 2 problems (an error and a warning) and 1 note. The MCP
+server's `validate_project` reports the same, worded for agents. `tests/board-checks-fixtures.test.mjs` holds
+these counts.
 
-The perfboard blinker's nets: GND (C1.- C2.2 C3.- C4.1 D1.K J1.2 U1.1), VCC (C3.+ C4.2 D2.K R1.1
+The PCB example's nets are the perfboard's (`tests/pcb-example.test.mjs` compares them), and it has no problem and
+no note. The perfboard blinker's nets: GND (C1.- C2.2 C3.- C4.1 D1.K J1.2 U1.1), VCC (C3.+ C4.2 D2.K R1.1
 U1.4 U1.8), TRIG/THRESH (C1.+ R2.2 U1.2 U1.6), CTRL (C2.1 U1.5), DISCH (R1.2 R2.1 U1.7), OUT
 (R3.1 U1.3), D1.A–R3.2 and D2.A–J1.1; the stripboard blinker has the same ones. If one of these numbers changes, something changed how boards are read or connected.
 
@@ -247,6 +253,30 @@ that end up under a dev board.
   At 320, 360 and 390 CSS pixels, check Help, the project name and the three workspace labels.
   Fit a Full board, check column 63 is visible, then select a hole and use **Zoom**.
 
+### PCB checks
+
+- Open `examples/pcb-555-blinker.json` (`#example=pcb-555-blinker`) and click **PCB**, the fourth button in the header
+  (`workspace().building` is `"pcb"`). Read `nets()`: 8, each with two or more pins, none alone; `requirements().status`
+  is `"match"`; the Nets panel shows no problem and no note. Click Breadboard and Perfboard in turn: `nets()` is what the
+  table says for each, and `project().version` stays 9 (the file's `pcb` entry never raises it).
+- On a copy with `pcb`, `schematic` and `requirements` removed, open PCB: the empty board offers **Build the perfboard's circuit here**. Use it, then
+  **Auto-place** and **Autoroute** in the Nets panel (leave the settings as they are): 11 parts placed, 8 nets routed,
+  `nets()` 8 and no error or warning. Ctrl+Z takes back the autoroute and the placement, each in one step.
+- In **Setup** under **PCB**, choose **Two sides**, then **One side** again: going back is asked first only when top copper
+  or vias would go, never for this example. Change the clearance to 12 mil, undo once and redo.
+- Open `demo/fixtures/board-checks-pcb.json`: the Nets panel shows 2 problems (an error and a warning) and 1 thing worth a
+  look. Click each to light it on the board: the two holes' notes, Copper too close and Top trace can't be soldered, and the
+  trace under BZ1. Turn on **Plated through-holes**: the warning goes. Undo brings it back.
+- **File › Print Etch Pattern…** on the example: the dialog offers Toner transfer, Photo positive and Photo negative, and a
+  page for the bottom (the top has no copper on a board of one side). Each page has its BOTTOM label, three registration marks
+  and two 100 mm bars. Check printing at Actual size.
+- **File › Export Fabrication Files (Gerber)…** on the example: with Not plated the ZIP holds `B_Cu.gbl`, `B_Mask.gbs`,
+  `F_Silkscreen.gto`, `B_Silkscreen.gbo`, `Edge_Cuts.gm1` and `NPTH.drl`; with Plated, `PTH.drl` in place of `NPTH.drl`. No
+  export warning. Open the ZIP in **File › Fabrication Preview…** (its import): six layers and no issue listed.
+- The regression above is pure code too: `tests/pcb-example.test.mjs` (the example's checks, version and fabrication
+  files), `tests/board-checks-fixtures.test.mjs` (the fixtures' counts and the three PCB checks), `tests/fab-export.test.mjs`
+  and `tests/fab-preview.test.mjs`.
+
 ### Microcontroller checks
 
 - Place a Nano without wires, open **Code** and run **Blink**. Change the delay and run again.
@@ -315,7 +345,7 @@ At W26 the two horizontal ends should meet at the same height while the green wi
 | `build()` | Build mode: `on`, `editing` (the order being changed), `step` (the one showing, from 0) and `steps`, each with its `title`, `copperSide` and `items` (`key`, `name` such as `"R1"` or `"E8 to F8"`, a wire's `length` such as `"cut 28 mm, strip 4 mm at each end"`, `done`). |
 | `dialog()` | The question or notice showing (`kind` `"text"`, `"confirm"` or `"notice"`, `title`, `message`), or `null`. |
 | `requirements()` | The required connections, or `null` without any: `status` (`"match"`, `"incomplete"`, `"mismatch"` or `"disabled"`), the `problems` listed above the nets, each net's `name`, `pins` (as the board names them, `"C1.+"`, `"U1.8 VCC"`) and whether it's `wired`, the parts still `toPlace` (by ref, in the To place list's order) and the one being `placing`. |
-| `workspace()` | Which side shows: `layout` (`"board"`, `"schematic"` or `"split"`, both side by side), `focus` (the side in front, which takes the keys) and `building`, the build the board's side shows (`"board"` or `"breadboard"`). `parts()`, `nets()`, `requirements()` and `describe()` read that build; `project()` is the whole file, its breadboard in `breadboard`. |
+| `workspace()` | Which side shows: `layout` (`"board"`, `"schematic"` or `"split"`, both side by side), `focus` (the side in front, which takes the keys) and `building`, the build the board's side shows (`"board"`, `"breadboard"` or `"pcb"`). `parts()`, `nets()`, `requirements()` and `describe()` read that build; `project()` is the whole file, its breadboard in `breadboard` and its PCB in `pcb`. |
 | `schematic()` | The schematic, or `null` without one: its `symbols` (`id`, `ref`, `part`, `at`, `rotation`, `mirror`, `pins` with where each ends), `wires`, `labels`, `nets` (pins as `"R1.2"`), its `problems` as the panel lists them, the `tool` armed, what's `selected`, the symbol being `editing` and whether it's `outOfStep` with the requirements. |
 | `panelHoleToScreen("B:A1")` | Page pixels `{x, y}` for the printed hole A1 on soldered board B, or `null` if unavailable. The same address follows the hole as you move or rotate B. |
 | `holeToScreen(col, row)` | `{x, y}` in page pixels: where to click or tap to hit that hole, mirrored in the solder side view (on the 3D board, the hole on its face toward the camera). |

@@ -146,6 +146,7 @@
           <li><a href="#schematic">Draw the schematic</a></li>
           <li><a href="#breadboard">Try it on a breadboard</a></li>
           <li><a href="#several-breadboards">Several breadboards</a></li>
+          <li><a href="#pcb">Design a PCB to etch</a></li>
           <li><a href="#simulate">Run the circuit</a></li>
           <li><a href="audio-processing/">Audio processing</a></li>
           <li><a href="#requirements">Required connections</a> and <a href="#kicad">importing from KiCad</a></li>
@@ -198,7 +199,7 @@
           <p>The editor has four areas:</p>
           <ul>
             <li><strong>Header:</strong> the <strong>File</strong> menu (new, open, import, save, share, download, make a video), the <strong>View</strong> menu (fullscreen, the 3D board and the full-window 3D viewer, show or hide the side panels), the name of the open project (click it to see all your projects), and the <strong>Share</strong> and <strong>3D view</strong> buttons.</li>
-            <li>The <strong>tool rail</strong> on the left has Select, Erase, Note, Wire, Solder and, on stripboard, Cut. Choose <strong>Part</strong> or press <kbd>A</kbd> to add a part. <strong>Setup</strong> opens the wire and board settings. To keep the panel open, choose <strong>View → Pin Tools Sidebar</strong>.</li>
+            <li>The <strong>tool rail</strong> on the left has Select, Erase, Note, Wire, Solder (Trace on a PCB, with Via beside it on a two-sided one) and, on stripboard, Cut. Choose <strong>Part</strong> or press <kbd>A</kbd> to add a part. <strong>Setup</strong> opens the wire and board settings. To keep the panel open, choose <strong>View → Pin Tools Sidebar</strong>.</li>
             <li><strong>Board:</strong> the hole grid you design on. The toolbar shows icons alone when space is tight. Hover over one for its name. While placing a part, the toolbar shows a <strong>✕</strong> to cancel, and a rotate button for parts that turn. Then come <strong>Undo</strong> and <strong>Redo</strong>, zoom and <strong>Fit</strong>, the views (<strong>Layout</strong>, the normal view you design in, <strong>Circuit view</strong>, <strong>Solder side</strong> and <strong>3D</strong>: one at a time, so <strong>Layout</strong> always takes you back), <strong>Labels</strong>, <strong>See through</strong> and <strong>Focus</strong>. When something is selected, a bar along the bottom of the board shows what you can do to it. Point at a pin or connected hole to see its net and how many pins it joins in the bar under the board. An unconnected pin is marked as such. Hole notes and part values still appear there.</li>
             <li><strong>Right sidebar:</strong> the live <strong>Nets</strong> panel and the list of keyboard shortcuts.</li>
           </ul>
@@ -709,6 +710,7 @@
             <li>To select several parts and wires, tap <strong>Select more</strong> in that bar, then tap each one you want (tap one again to take it out). Tap <strong>Select more</strong> again when you're done. Drag any of them with one finger and they all move.</li>
             <li>Drag with one finger to pan. In Select mode, drag a part's body to move it, or a selected wire's handles to <a href="#wires">bend it</a>, straight away or after holding your finger still (double-tap a bend to take it out).</li>
             <li>To draw a wire, press and hold a hole or a pin and choose <strong>Start Wire Here</strong>, then tap the holes it bends at and the one it goes to. Or keep your finger down after the menu appears and drag to that hole: the wire bends once, as an L, and a tap with a second finger flips it. Tapping a hole also gives a <strong>Wire</strong> button in the bar along the bottom.</li>
+            <li>On a <a href="#pcb">PCB</a> that button is <strong>Trace</strong>, and <strong>Via</strong> is under <strong>More</strong>.</li>
             <li>To draw a <a href="#solder-paths">solder path</a>, tap <strong>Solder</strong> in the bottom toolbar, then tap the holes it runs through; tap the last one again to end it. Pressing and holding a hole also offers <strong>Start Solder Path Here</strong>, and a selected hole has a <strong>Solder</strong> button.</li>
             <li>Pinch with two fingers to zoom, and drag with two fingers to pan with any tool.</li>
             <li><strong>More</strong> slides up the other tools (Eraser, Note, Cut), the board type and size, and the wire colors and gauges.</li>
@@ -919,9 +921,9 @@
             placed, dashed lines show what's left to wire, and every connection is checked as you wire it.
             It's optional, and it's saved in the project with the board.</p>
           <p>Switch between them at the top of the editor: <strong>Schematic</strong>,
-            <strong><a href="#breadboard">Breadboard</a></strong> and <strong>Perfboard</strong> (or
-            Stripboard), and on a wide screen <strong>Side by side</strong>, the schematic beside the
-            breadboard or the board, where a part you pick on one is picked on the other too.</p>
+            <strong><a href="#breadboard">Breadboard</a></strong>, <strong>Perfboard</strong> (or
+            Stripboard) and <strong><a href="#pcb">PCB</a></strong>, and on a wide screen <strong>Side by side</strong>, the schematic beside the
+            breadboard, the board or the PCB, where a part you pick on one is picked on the other too.</p>
           <h3 id="schematic-start">Start one</h3>
           <ul>
             <li><strong>Start drawing</strong>: press <kbd>A</kbd> to pick a part and click to
@@ -1025,7 +1027,7 @@
               from strip to strip and the supply along the rails.</li>
             <li><strong>Start anywhere</strong>: an empty breadboard offers <strong>Build the
               perfboard's circuit here</strong>, which brings its parts and connections over, and an
-              empty perfboard offers the breadboard's. The schematic can be drawn from either:
+              empty perfboard offers the breadboard's. With a <a href="#pcb">PCB</a> too, a small choice says which build's circuit to bring. The schematic can be drawn from either:
               <strong>Draw it from the breadboard</strong>. The schematic's panel shows how far each
               build has got.</li>
             <li><strong>Checks made for breadboards</strong>: a part with both leads in one strip
@@ -1080,6 +1082,49 @@
             <li><strong>Take one away</strong> with the ✕ on its tile in the map; pointing at it outlines
               the board it means. The editor asks first if anything is on that board or wired to it. The
               others stay where they are. <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings it all back.</li>
+          </ul>
+        </section>
+        <section id="pcb">
+          <h2>Design a PCB to etch</h2>
+          <p><strong>PCB</strong> at the top of the editor (the fourth button, after Schematic, Breadboard and the
+            perfboard or stripboard) shows the project's PCB: the same circuit and the same parts, laid out as
+            copper traces between pads instead of solder and wire. A part's ref, value or colour changed
+            on one build changes on the others, and every build is checked against the same schematic. On a
+            narrow screen the four buttons show icons alone.</p>
+          <ul>
+            <li><strong>Start</strong>: an empty PCB offers <strong>Build the perfboard's circuit here</strong> (a small
+              choice says which build's circuit when there are several), or the parts of the schematic to place, or
+              starting from scratch. Pads are drawn only where a pin, the end of a jumper link or a
+              via is, so an empty PCB is bare board with a faint dot at each place of the grid.</li>
+            <li><strong>Draw traces</strong> with the <strong>Trace</strong> tool (<kbd>S</kbd>; on a PCB the solder
+              path tool draws copper), or drag from pad to pad. Click a pad to end a trace there and go on from
+              it; click between pads to bend. Everything snaps to the 0.05″ half grid, so a trace may run between
+              two pads a hole apart. Click the last point again, or press <kbd>Enter</kbd>, to end on bare board, and <kbd>Esc</kbd> takes back a bend.
+              A selected trace has handles to bend it, like a wire, and <strong>Narrow</strong> or <strong>Widen</strong>
+              switches it between the signal width and the narrow one that fits between pads.</li>
+            <li><strong>Two sides</strong>: <kbd>T</kbd> (or the <strong>New traces</strong> choice in the PCB section) switches the tool between the
+              bottom and the top copper, drawn in two colours. The <strong>Via</strong> tool puts a hole that joins
+              the two sides wherever you click, and takes one out when you click it again (so does Erase).
+              A board of <strong>One side</strong> has the bottom copper only, so no vias and no top traces; going
+              to it asks before taking any away.</li>
+            <li><strong>The PCB section</strong> under <strong>Setup</strong> sets the copper sides, the board's size,
+              the design rules in mil (a signal trace 16, a narrow trace 10, the clearance between copper of
+              different nets 10, the pad and the drill; none under 8 mil, the least a home etch holds) and
+              <strong>Plated through-holes</strong>. Leave plating off for a home etch: a top trace then can't
+              reach a pin that a chip, header or module sits on, and the Nets panel warns where one does. Turn it
+              on for a board house's plated holes. Each change is one step <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back.</li>
+            <li><strong>Autoroute</strong> uses the PCB's trace widths and clearance. In its settings you can
+              allow narrow traces between pads, disable vias on a double-sided board, or allow insulated jumper
+              links on top to cross the copper.</li>
+            <li><strong>Checks</strong>: a trace or pad closer than the clearance to another net's copper is an
+              error that lights up when you click it in the Nets panel; the ratsnest's dashed line for a connection
+              goes when a trace joins it.</li>
+            <li><strong>Short nets are easy to miss</strong>: two traces on the same side that cross, with no required
+              connection between their pins, join into one net. The board doesn't warn about that short, so check the
+              ratsnest and the Nets panel for an unexpected join.</li>
+            <li>The <a href="#3d-view">3D board</a>, <a href="#build-mode">build mode</a>, the
+              <a href="#solder-side">solder side view</a> and Make Video work on a PCB too. <a href="#simulate">Simulate</a>
+              doesn't: it runs the perfboard or the stripboard, or the schematic.</li>
           </ul>
         </section>
         <section id="simulate">
@@ -1554,6 +1599,51 @@
             <strong>Black &amp; white</strong>: the board is drawn white, with its wires black, its solder
             grey, larger labels and thick lines that print well on any printer, so what you're building stands out, and it takes less ink. The circuit view keeps its colours. Your choices are remembered for next time.
           </p>
+          <h3 id="print-etch">Print Etch Pattern (home etch)</h3>
+          <p>
+            <strong>File › Print Etch Pattern…</strong>, shown once the project has a PCB with something on it, prints the
+            copper as true-size, black-only pages to etch a board at home. Pick how you
+            etch: <strong>Toner transfer</strong> and <strong>Photo positive</strong> print the copper black;
+            <strong>Photo negative</strong> prints a black field with the copper clear (nothing else changes: same places,
+            same way round). Then pick the sides: the <strong>bottom</strong> is printed as the Layout view shows it from
+            above and goes face down on the copper side; the <strong>top</strong> is printed mirrored, to go face down on its
+            own side. <strong>Both</strong> gives a page for each, or, with <strong>Both on one sheet</strong>, the two side
+            by side to fold down the middle if they fit. <strong>Copies</strong> puts several of each side on the sheet, as many as fit.
+          </p>
+          <p>
+            Each board has a 0.4 mm drill-centre dot (clear for toner and photo positive, black for photo negative),
+            its outline, three registration marks outside it, and a BOTTOM or TOP label.
+            Align the sides by holding the marks up to a light, not by matching the paper edges.
+            Each sheet has two 100 mm bars, one across and
+            one down. In the browser's print dialog choose <strong>Actual size</strong> or <strong>100%</strong> (never Fit to
+            page) and no margins, print, and measure each bar with a ruler. Enter what they measured in the dialog: the next
+            print is made that much bigger or smaller on each axis, so it comes out true. What you measured is kept in this browser
+            only, never in the project. Check a first print against a real board before you etch.
+          </p>
+          <h3 id="export-fab">Fabrication files (Gerber and Excellon)</h3>
+          <p>
+            <strong>File › Export Fabrication Files (Gerber)…</strong>, shown once the project has a PCB with
+            something on it, downloads the PCB as one ZIP for a board house. It holds the top and bottom copper
+            (<code>F_Cu.gtl</code>, <code>B_Cu.gbl</code>), the solder mask (<code>F_Mask.gts</code>,
+            <code>B_Mask.gbs</code>: the pads are open, the vias covered), the silkscreen (<code>F_Silkscreen.gto</code>,
+            <code>B_Silkscreen.gbo</code>: part references, outlines and polarity or pin-1 marks), the board's outline
+            (<code>Edge_Cuts.gm1</code>) and the drill files (<code>PTH.drl</code> for plated holes,
+            <code>NPTH.drl</code> for the rest, the mounting holes always). The files are named as KiCad names them,
+            Gerber X2 and metric Excellon, in millimetres, as seen from the top, so any Gerber viewer or fab opens them.
+          </p>
+          <p>
+            The dialog defaults to <strong>Plated</strong> for a board house and shows any export warnings and board
+            errors. With <strong>Not plated</strong>
+            every pin and via hole goes in <code>NPTH.drl</code> and the dialog warns you: that's for a board you drill
+            yourself. A board of one copper layer has no top copper or top mask file. Look the files over in a Gerber viewer
+            before you order.
+          </p>
+          <h3 id="fab-preview">Fabrication Preview</h3>
+          <p>
+            <strong>File › Fabrication Preview…</strong> opens the same Gerber and Excellon files as a board house would
+            see them, layer by layer, on the PCB, so you can check what's going to be made before you export it. It's
+            always in the File menu's PCB entries; it does nothing to the project.
+          </p>
           <h3 id="component-list">Component list</h3>
           <p>
             <strong>File › Component List…</strong> shows every part on the board in a table: its
@@ -1654,7 +1744,8 @@
                 <tr><td><kbd>A</kbd></td><td>Add a part to the active drawing</td></tr>
                 <tr><td><kbd>/</kbd></td><td>Search the parts catalog</td></tr>
                 <tr><td><kbd>W</kbd></td><td>Turn the wire tool on or off</td></tr>
-                <tr><td><kbd>S</kbd></td><td>Turn the solder path tool on or off</td></tr>
+                <tr><td><kbd>S</kbd></td><td>Turn the solder path tool on or off (the trace tool on a PCB)</td></tr>
+                <tr><td><kbd>T</kbd></td><td>On a two-sided PCB, draw traces on the other copper side</td></tr>
                 <tr><td><kbd>E</kbd></td><td>Pick the eraser tool</td></tr>
                 <tr><td><kbd>N</kbd></td><td>Pick the note tool</td></tr>
                 <tr><td><kbd>K</kbd></td><td>Pick the cut tool (stripboard only)</td></tr>
