@@ -1,4 +1,4 @@
-import {initialLayout, layoutsOf, projectParts} from "../../project-file/layouts";
+import {editorLayout, layoutsOf, projectParts} from "../../project-file/layouts";
 import {placedPartPlan} from "../../project-file/part-plans";
 import {programsByPart} from "../../project-file/programs";
 import {redrawCanvas} from "../draw-canvas";
@@ -34,7 +34,7 @@ export function loadProject(raw: unknown): {skipped: number} {
   ProgramState.programs = programsByPart(project);
   schematicOpened(project.schematic);
   // Prefer the populated layout when the project only has one build.
-  const layout = initialLayout(project, rememberedLayout());
+  const layout = editorLayout(project, rememberedLayout());
   openLayouts(layoutsFromProject(project), layout);
 
   // A file's custom ICs join the catalog (and are kept, like ones made here) rather than replacing it,

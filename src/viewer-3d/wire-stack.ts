@@ -3,7 +3,7 @@ import {GridPos, gridToPx} from "../project-file/grid";
 import {DEFAULT_WIRE_WIDTH} from "../project-file/wire-gauge";
 import type {ProjectFile, SavedWire} from "../project-file/project-file";
 import {partPins} from "../project-file/pin-positions";
-import {isBottomWire, isSolderPath, solderPathHoles, wirePoints} from "../project-file/wire-path";
+import {isBottomWire, isSolderPath, isTrace, solderPathHoles, wirePoints} from "../project-file/wire-path";
 import {isLead, WireEndFittings, WireFitting, wireFittings} from "../project-file/wire-fittings";
 import {BOARD_BOTTOM_Y, BoardFrame, OFF_BOARD_LIFT, OFF_BOARD_PIN_JOINT_Y} from "./scene-kit";
 import {isOnBoard} from "../project-file/off-board";
@@ -287,7 +287,8 @@ export function stackWires(project: ProjectFile, frame: BoardFrame): StackedWire
   // A surface-mount part's pads are on the copper side: a wire on top has nothing to clear there.
   const through = holesOf(parts.filter(part => part.side !== "bottom"));
   const fittings = wireFittings(project);
-  const jumpers = project.wires.map((wire, index) => ({wire, index})).filter(({wire}) => !isSolderPath(wire));
+  // A trace is flat copper, not a wire to lay: it has no tube.
+  const jumpers = project.wires.map((wire, index) => ({wire, index})).filter(({wire}) => !isSolderPath(wire) && !isTrace(wire));
   // The holes holding a wire's end: which wire, and which end.
   const endsAt = new Map<string, {index: number; end: "from" | "to"}[]>();
   for (const {wire, index} of jumpers) {

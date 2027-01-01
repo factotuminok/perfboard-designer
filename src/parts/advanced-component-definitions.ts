@@ -106,6 +106,15 @@ export interface AdvancedComponentDefinition {
   buildStage?: BuildStage;
   // A connector, which a lead from a part off the board is fastened to rather than soldered: how.
   connector?: ConnectorKind;
+  // On an etched PCB (src/project-file/pcb/): true where an iron can reach the top pad ring of every pin,
+  // because the part stands on its leads (a TO-92 or TO-220, an LED or a crystal on formed leads). Without it
+  // the part is taken to sit on its pads (a header's or terminal's housing, a relay, a switch, a jack, a
+  // display, a module), so a top trace on one of its pins needs plated holes (the `top-trace-unsolderable`
+  // check). Opt-in, because a body on the pads is the usual case for a fixed-pin part.
+  topSolder?: true;
+  // On an etched PCB: its body is metal (a crystal's can, a TO-220's tab), so a trace under it can short
+  // against it: a warning, not a note (the `trace-under-part` check).
+  metalBody?: true;
   // A daughterboard usually fitted with male headers, including displays and USB breakouts.
   breakout?: boolean;
   // Single header row on the top or bottom edge. The main feature seen
@@ -133,6 +142,7 @@ const INLINE_3_PINS: PinOffset[] = [{dx: 0, dy: 0}, {dx: 1, dy: 0}, {dx: 2, dy: 
 const TO92 = {
   ...moduleBoard(-0.1, -0.976, 2.1, 0.69),
   pinLabelOffset: {dx: 0, dy: -1.22},
+  topSolder: true as const,
 };
 // Some parts (full-size potentiometers, MOSFETs) space their 3 legs one hole apart, so on
 // the perfboard grid they land on holes 1/3/5 - holes 2/4 sit under the body but aren't
@@ -150,6 +160,8 @@ const PHONE_JACK_OPENING: PartFront = {side: "left", what: "plug opening"};
 const TO220 = {
   ...moduleBoard(-0.969, -1.24, 2.969, 0.492),
   pinLabelOffset: {dx: 0, dy: -1.48},
+  metalBody: true as const,
+  topSolder: true as const,
 };
 // An upright panel pot with 5 mm between its pins, lying with its shaft along the board: Alps's RK163,
 // 17.9 mm wide, 6.7 mm behind its pins and 3.8 mm in front, then the M7 bushing to 8.8 mm. The shaft
@@ -544,49 +556,49 @@ export const ADVANCED_COMPONENT_DEFINITIONS: AdvancedComponentDefinition[] = [
     keywords: ["light", "red green blue", "5mm", "indicator", "cc"],
     iconFile: "rgb-led.svg",
     pinOffsets: RGB_LED_PINS, pinLabels: ["R", "K", "G", "B"],
-    bodyOutline: RGB_LED_OUTLINE, iconFillsBody: true, pinLabelOffset: {dx: 0, dy: -1.45}
+    bodyOutline: RGB_LED_OUTLINE, iconFillsBody: true, pinLabelOffset: {dx: 0, dy: -1.45}, topSolder: true
   },
   {
     id: "rgb-led-anode", refPrefix: "D", category: "semiconductors.diodes", buildStage: "medium", name: "RGB LED (Common Anode, formed 2.54 mm)", fallbackLabel: "RGB+",
     keywords: ["light", "red green blue", "5mm", "indicator", "ca"],
     iconFile: "rgb-led.svg",
     pinOffsets: RGB_LED_PINS, pinLabels: ["R", "A", "G", "B"],
-    bodyOutline: RGB_LED_OUTLINE, iconFillsBody: true, pinLabelOffset: {dx: 0, dy: -1.45}
+    bodyOutline: RGB_LED_OUTLINE, iconFillsBody: true, pinLabelOffset: {dx: 0, dy: -1.45}, topSolder: true
   },
   {
     id: "crystal-hc49", refPrefix: "Y", category: "passives.timing", name: "Quartz Crystal (HC-49/US, formed 5.08 mm)", fallbackLabel: "XTAL", symbol: "crystal",
     keywords: ["crystal", "quartz", "oscillator", "clock", "frequency", "mhz"],
     pinOffsets: [{dx: 0, dy: 0}, {dx: 2, dy: 0}],
     bodyOutline: rectangularOutline(-1.234, -0.915, 3.234, 0.915), iconFillsBody: true,
-    pinLabelOffset: {dx: 0, dy: -1.22}, freeFormValue: true
+    pinLabelOffset: {dx: 0, dy: -1.22}, freeFormValue: true, metalBody: true, topSolder: true
   },
   {
     id: "ceramic-resonator", refPrefix: "Y", category: "passives.timing", name: "Ceramic Resonator (CSTLS, formed 2.54 mm)", fallbackLabel: "RES",
     keywords: ["clock", "oscillator", "frequency", "murata", "cstls4m00g53", "mhz"],
     pinOffsets: INLINE_3_PINS, pinLabels: ["OUT", "GND", "IN"],
     bodyOutline: rectangularOutline(-0.575, -0.591, 2.575, 0.591), iconFillsBody: true,
-    pinLabelOffset: {dx: 0, dy: -0.9}, freeFormValue: true
+    pinLabelOffset: {dx: 0, dy: -0.9}, freeFormValue: true, topSolder: true
   },
   {
     id: "ldr", refPrefix: "R", category: "passives.resistors", buildStage: "small", name: "Photoresistor (PDV-P8103, formed 5.08 mm)", fallbackLabel: "LDR", symbol: "photoresistor",
     keywords: ["ldr", "light dependent resistor", "photocell", "sensor", "cds"],
     pinOffsets: [{dx: 0, dy: 0}, {dx: 2, dy: 0}],
     bodyOutline: rectangularOutline(-0.004, -1.004, 2.004, 1.004), iconFillsBody: true,
-    pinLabelOffset: {dx: 0, dy: -1.3}, unit: "Ω", freeFormValue: true
+    pinLabelOffset: {dx: 0, dy: -1.3}, unit: "Ω", freeFormValue: true, topSolder: true
   },
   {
     id: "thermistor", refPrefix: "RT", category: "passives.resistors", name: "NTC Thermistor (NTCLE100E3, 2.54 mm)", fallbackLabel: "NTC", symbol: "thermistor",
     keywords: ["temperature", "sensor", "negative temperature coefficient", "thermal", "vishay"],
     pinOffsets: [{dx: 0, dy: 0}, {dx: 1, dy: 0}],
     bodyOutline: rectangularOutline(-0.248, -0.591, 1.248, 0.591), iconFillsBody: true,
-    pinLabelOffset: {dx: 0, dy: -0.9}, unit: "Ω", freeFormValue: true
+    pinLabelOffset: {dx: 0, dy: -0.9}, unit: "Ω", freeFormValue: true, topSolder: true
   },
   {
     id: "film-capacitor", refPrefix: "C", category: "passives.capacitors", name: "Film Capacitor (MKS 2, formed 5.08 mm)", fallbackLabel: "FILM", symbol: "capacitor",
     keywords: ["polyester", "pet", "box", "nonpolar", "wima", "capacitor"],
     pinOffsets: [{dx: 0, dy: 0}, {dx: 2, dy: 0}],
     bodyOutline: rectangularOutline(-0.417, -0.492, 2.417, 0.492), iconFillsBody: true,
-    pinLabelOffset: {dx: 0, dy: -0.8}, unit: "F"
+    pinLabelOffset: {dx: 0, dy: -0.8}, unit: "F", topSolder: true
   },
   // The housing hides both pin rows, so the numbers sit on the pins themselves.
   ...[2, 4, 8].map((positions): AdvancedComponentDefinition => ({
@@ -886,7 +898,7 @@ export const ADVANCED_COMPONENT_DEFINITIONS: AdvancedComponentDefinition[] = [
     keywords: ["neopixel", "ws2812", "ws2812b", "pl9823", "smart led", "digital led", "5mm"],
     iconFile: "rgb-led.svg",
     pinOffsets: RGB_LED_PINS, pinLabels: ["DOUT", "VDD", "GND", "DIN"],
-    bodyOutline: RGB_LED_OUTLINE, iconFillsBody: true, pinLabelOffset: {dx: 0, dy: -1.45}
+    bodyOutline: RGB_LED_OUTLINE, iconFillsBody: true, pinLabelOffset: {dx: 0, dy: -1.45}, topSolder: true
   },
   {
     // DIP-4 bridge (DF10M, DB107): rows 7.62 mm apart and pins 5.08 mm along them, + and − in one row.
@@ -1296,7 +1308,7 @@ export const ADVANCED_COMPONENT_DEFINITIONS: AdvancedComponentDefinition[] = [
     keywords: ["bd139", "bd140", "bd135", "bd136", "mje340", "to-126", "npn", "pnp", "driver", "audio"],
     pinOffsets: INLINE_3_PINS, pinLabels: ["E", "C", "B"],
     bodyOutline: rectangularOutline(-0.575, -0.63, 2.575, 0.63), iconFillsBody: true,
-    pinLabelOffset: {dx: 0, dy: -0.95}
+    pinLabelOffset: {dx: 0, dy: -0.95}, topSolder: true
   },
   // Fixed regulators in TO-220, for a board's main rail and for op amps' split supplies. The
   // negative ones have their own pin order, not the 78xx's.

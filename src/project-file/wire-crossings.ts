@@ -1,7 +1,7 @@
 import {GridPos} from "./grid";
 import {ProjectFile} from "./project-file";
 import {partPins} from "./pin-positions";
-import {holesAlong, isBottomWire, isSolderPath, legsMeet, WireLeg, wireLegs, WireRoute} from "./wire-path";
+import {holesAlong, isBottomWire, isSolderPath, isTrace, legsMeet, WireLeg, wireLegs, WireRoute} from "./wire-path";
 import {isLead, wireFittings} from "./wire-fittings";
 
 // Where wires pass over things without joining them, and where things do join: what the 2D and
@@ -80,7 +80,8 @@ export function layoutWires(wires: WireEnds[], pinHoles: GridPos[], leads?: Lead
   const pins = new Set(pinHoles.map(key));
   const pads = new Set(padHoles.map(key));
   const ends = new Map<string, number>();
-  const jumper = (i: number) => !isSolderPath(wires[i]);
+  // A trace is copper on the board: nothing goes over or under it, and it's no hole's occupant.
+  const jumper = (i: number) => !isSolderPath(wires[i]) && !isTrace(wires[i]);
   wires.forEach((wire, i) => {
     if (!jumper(i)) return;
     for (const end of ["from", "to"] as const) {

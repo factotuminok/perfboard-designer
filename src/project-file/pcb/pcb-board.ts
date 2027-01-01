@@ -17,6 +17,11 @@ export function pcbBoard(setup: Partial<Omit<SavedPcb, "type" | "rules">> & {rul
   };
 }
 
+// Whether a place (half steps too) is on the board: copper is never off it, as the reader says.
+export function copperOnBoard({cols, rows}: {cols: number; rows: number}, at: readonly number[]): boolean {
+  return at[0] >= 0 && at[1] >= 0 && at[0] <= cols - 1 && at[1] <= rows - 1;
+}
+
 // The same value with every object's keys in one order, so two of them compare as text.
 const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted)
   : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1).map(([k, v]) => [k, sorted(v)]))

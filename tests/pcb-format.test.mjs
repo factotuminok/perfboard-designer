@@ -8,7 +8,7 @@ after(() => vite.close());
 const load = name => vite.ssrLoadModule(`/src/project-file/${name}.ts`);
 const {fileVersionFor, PROJECT_FILE_VERSION, projectIcEntries} = await load("project-file");
 const {readProjectFile} = await load("read-project-file");
-const {emptyPcb, hasLayout, keepsLayout, LAYOUT_KINDS, layoutInEditor, layoutEntries, layoutNameFor, layoutProject, layoutsOf, projectParts, withLayout} = await load("layouts");
+const {editorLayout, initialLayout, emptyPcb, hasLayout, keepsLayout, LAYOUT_KINDS, layoutInEditor, layoutEntries, layoutNameFor, layoutProject, layoutsOf, projectParts, withLayout} = await load("layouts");
 const {isBreadboardBoard, isDrilledBoard, isPcbBoard, isSolderedBoard} = await load("board-kinds");
 const {mmToMil, milToMm, MIN_CLEARANCE_MM, MIN_TRACE_MM, PCB_DEFAULTS, readPcbRules, readTraceWidth} = await load("pcb/rules");
 const {isNewPcb, pcbBoard} = await load("pcb/pcb-board");
@@ -21,6 +21,9 @@ const {panelCuts} = await load("panels");
 const {hasHole, boardHoles} = await load("board-holes");
 const {boardAppearance, readAppearance} = await load("board-appearance");
 const {NEW_WIRE_WIDTH} = await load("wire-gauge");
+const {resizedPlaces} = await load("off-board");
+const {copperOnBoard} = await load("pcb/pcb-board");
+const {pcbCopper} = await load("pcb/pcb-copper");
 
 const blank = extra => ({
   version: 3, board: {type: "perfboard", cols: 12, rows: 8}, pads: [], wires: [], placedIcs: [], placedStandardComponents: [], placedAdvancedComponents: [],
@@ -87,7 +90,7 @@ test("An older reader skips `pcb`: unknown top-level keys are tolerated, and pcb
 // ---- Layout file ----
 
 test("A layout's file with a PCB for its board and version 22 reads as a PCB; a full project's own board of that type reads as a perfboard", () => {
-  const project = readPcb(pcbLayout({board: {layers: 1, plated: true}, wires: [trace([1, 1], [3, 1])]})).project;
+  const project = readPcb(pcbLayout({board: {layers: 1, plated: true}, wires: [trace([1, 1], [3, 1], {side: "bottom"})]})).project;
   const file = JSON.parse(JSON.stringify(layoutProject(project, "pcb")));
   const read = readProjectFile(file);
   assert.equal(read.project.board.type, "pcb");
@@ -377,6 +380,36 @@ test("A PCB resizes like a perfboard: the new grid keeps what it held, and the o
   assert.equal(NEW_WIRE_WIDTH.pcb, NEW_WIRE_WIDTH.perfboard);
 });
 
+test("A board of one layer has no top copper: the reader skips and counts a trace with no side or a top one", () => {
+  const wires = [trace([1, 1], [3, 1]), trace([1, 2], [3, 2], {side: "top"}), trace([1, 3], [3, 3], {side: "bottom"})];
+  const one = readPcb(pcbLayout({board: {layers: 1}, wires}));
+  assert.deepEqual(one.project.pcb.wires.map(wire => wire.side), ["bottom"]);
+  assert.equal(one.skipped, 2);
+  const two = readPcb(pcbLayout({board: {layers: 2}, wires}));
+  assert.equal(two.project.pcb.wires.length, 3);
+  assert.equal(two.skipped, 0);
+});
+
+test("Resizing a PCB's layout keeps its traces and parts that fit, shifts nothing on the board, and drops what falls off", () => {
+  const r = (ref, from, to) => ({ref, definitionId: "resistor", from, to});
+  const project = readPcb(pcbLayout({
+    board: {cols: 12, rows: 8, vias: [[2.5, 2], [9.5, 6]]},
+    wires: [trace([1, 1], [4.5, 1], {via: [[2.5, 1.5]]}), trace([8, 5], [10.5, 5]), trace([1, 6], [3, 6])],
+    placedStandardComponents: [r("R1", [1, 3], [3, 3]), r("R2", [9, 6], [10, 6])],
+  })).project;
+  const file = layoutProject(project, "pcb");
+  const places = resizedPlaces(file, 8, 6, 0);
+  assert.deepEqual([...places.parts], [["R1", [0, 0]]], "R2 is off the smaller board and goes");
+  assert.deepEqual(places.wires, [[[1, 1], [2.5, 1.5], [4.5, 1]], undefined, undefined]);
+  // A via past the new edge is no copper, and the reader drops it on reading the smaller board.
+  const small = {...file, board: {...file.board, cols: 8, rows: 6}};
+  assert.equal(copperOnBoard(small.board, [2.5, 2]), true);
+  assert.equal(copperOnBoard(small.board, [7, 5]), true);
+  assert.equal(copperOnBoard(small.board, [7.5, 5]), false);
+  assert.equal(copperOnBoard(small.board, [9.5, 6]), false);
+  assert.deepEqual([...new Set(pcbCopper(small).filter(item => "via" in item.place).map(item => item.place.via))], [0]);
+});
+
 // ---- Lint ----
 
 test("Lint refuses a bare comparison of a board's type with \"breadboard\" or \"pcb\" outside the predicates' own module", async () => {
@@ -387,10 +420,25 @@ test("Lint refuses a bare comparison of a board's type with \"breadboard\" or \"
     'export const b = (board: {type: string}) => "pcb" === board.type;',
     'export const c = (type: string) => type === "breadboard";',
     'export const d = (board: {type: string}) => { switch (board.type) { case "pcb": return 1; default: return 2; } };',
+    'export const g = (board?: {type: string}) => board?.type === "breadboard";',
+    'export const h = (board: {type: string}) => (board.type as string) === "pcb";',
+    'export const i = (board: {type: string}) => ["breadboard", "pcb"].includes(board.type);',
   ];
   for (const code of bare) assert.equal((await lint(code, "src/project-file/grid.ts")).length, 1, code);
   // Other comparisons, and other kinds of "kind", are fine; so is the module that asks.
   assert.equal((await lint('export const e = (board: {type: string}) => board.type === "perfboard";', "src/project-file/grid.ts")).length, 0);
   assert.equal((await lint('export const f = (kind: string) => kind === "breadboard";', "src/project-file/grid.ts")).length, 0);
   assert.equal((await lint(bare[0], "src/project-file/board-kinds.ts")).length, 0);
+});
+
+test("The editor opens a project whose only populated build is the PCB on the board, as it can't show the PCB yet", () => {
+  const r = (ref, from, to) => ({ref, definitionId: "resistor", from, to});
+  const onlyPcb = readPcb(pcbLayout({placedStandardComponents: [r("R1", [1, 1], [3, 1])]})).project;
+  assert.equal(initialLayout(onlyPcb), "pcb");
+  assert.equal(editorLayout(onlyPcb), "board");
+  assert.equal(editorLayout(onlyPcb, "pcb"), "board");
+  const both = {...onlyPcb, placedStandardComponents: [r("R1", [1, 1], [3, 1])]};
+  assert.equal(editorLayout(both), "board");
+  assert.equal(editorLayout(blank()), "board");
+  assert.equal(editorLayout(readProjectFile(blank({breadboard: {board: {type: "breadboard", size: "half"}, placedStandardComponents: [r("R1", [1, 14], [3, 14])]}})).project), "breadboard");
 });

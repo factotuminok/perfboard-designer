@@ -1,7 +1,7 @@
 import {GridPos, HOLE_PITCH_MM} from "./grid";
 import type {ProjectFile, SavedWire} from "./project-file";
 import {isOnBoard} from "./off-board";
-import {isBottomWire, isSolderPath, solderPathHoles, wireLegs} from "./wire-path";
+import {isBottomWire, isSolderPath, isTrace, solderPathHoles, wireLegs} from "./wire-path";
 import {betweenBoards, isLead, WireFitting, wireFittings} from "./wire-fittings";
 import {layoutProjectWires} from "./wire-crossings";
 import {wireGauge} from "./wire-gauge";
@@ -104,13 +104,14 @@ export function routeLength(wire: SavedWire): number {
   return wireLegs(wire).reduce((sum, leg) => sum + Math.hypot(leg.to[0] - leg.from[0], leg.to[1] - leg.from[1]), 0) * HOLE_PITCH_MM;
 }
 
-// Each wire's length, by its index in the project's wires: undefined for a solder bridge.
+// Each wire's length, by its index in the project's wires: undefined for a solder bridge, and for a trace,
+// which is etched, not cut.
 export function wireLengths(project: ProjectFile): (WireLength | undefined)[] {
   const {board} = project;
   const fittings = project.wires.some(wire => isLead(wire, board)) ? wireFittings(project) : [];
   const humps = humpCounts(project);
   return project.wires.map((wire, index): WireLength | undefined => {
-    if (isSolderBridge(wire)) return undefined;
+    if (isSolderBridge(wire) || isTrace(wire)) return undefined;
     const lead = isLead(wire, board);
     const kind: WireKind = isSolderPath(wire) ? "bare" : lead ? "lead" : isBottomWire(wire) ? "copper-link" : "link";
     const gauge = kind === "bare" ? undefined : wireGauge(wire.width);

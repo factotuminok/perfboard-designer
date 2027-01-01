@@ -12,8 +12,10 @@ import type {SolderedBoardType} from "./project-file";
 // - isPcbBoard: the etched PCB.
 // - isSolderedBoard: a perfboard or a stripboard (SolderedBoardType), the boards a project's own board is:
 //   where strip direction, cuts, panels and the look of a perfboard or stripboard belong.
-// - isDrilledBoard: every board but the breadboard: one with a drilled hole in every place of its grid
-//   (perfboard, stripboard and PCB), named, sized and soldered alike.
+// - isDrilledBoard: every board but the breadboard: a perfboard, a stripboard or a PCB, which are named, sized
+//   and soldered by hand alike. A perfboard and a stripboard have a drilled hole in every place of their grid; a
+//   PCB is drilled only where a pin, a link's end or a via is (its pads, pcb/pcb-copper.ts): the places of its grid
+//   are where one may go, so never drill boardHoles() of it.
 // Each has a twin for a bare type (`isBreadboardType(type)`), for code that holds only that.
 
 type Typed = {type: string};

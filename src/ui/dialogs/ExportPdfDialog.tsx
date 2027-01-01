@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {LayoutState} from "../../state/LayoutState";
-import {initialLayout, layoutProject} from "../../project-file/layouts";
+import {editorLayout, layoutProject} from "../../project-file/layouts";
 import {ProjectState} from "../../state/ProjectState";
 import {getSaveJson} from "../../features/project/save-project";
 import {exportProjectPdf, PDF_SECTIONS, pdfSections, PdfSection} from "../../features/project/project-document";
@@ -58,7 +58,7 @@ export function ExportPdfDialog({onClose}: {onClose: () => void}) {
   const [bar, setBar] = useState(storedBar);
   const [busy, setBusy] = useState(false);
   const [project] = useState(getSaveJson);
-  const layout = initialLayout(project, LayoutState.active);
+  const layout = editorLayout(project, LayoutState.active);
   const offered = pdfSections(project, layout);
 
   const printsTrueScale = offered.some(section => chosen.has(section.id) && TRUE_SCALE_SECTIONS.includes(section.id));

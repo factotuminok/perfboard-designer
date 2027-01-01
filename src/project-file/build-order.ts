@@ -6,7 +6,7 @@ import {Mounting, ProjectFile, SavedBuildItem, SavedBuildPlan, SavedBuildStep, S
 import {partPins, PartPins, PlacedPin} from "./pin-positions";
 import {boardPins, computeNets, Netlist, NetPin, pinName} from "./nets";
 import {supplyRails} from "./rails";
-import {holesAlong, isBottomWire, isSolderPath, legsMeet, solderPathHoles, WireLeg, wireLegs} from "./wire-path";
+import {holesAlong, isBottomWire, isSolderPath, isTrace, legsMeet, solderPathHoles, WireLeg, wireLegs} from "./wire-path";
 import {partList, PartListRow} from "./part-list";
 import {getComponentDefinition} from "../parts/component-definitions";
 import {advancedDefinitionFor} from "../parts/custom-parts";
@@ -131,6 +131,8 @@ export function boardBuildItems(project: ProjectFile): BuildItem[] {
 
   const seenEnds = new Map<string, number>();
   project.wires.forEach((wire, index) => {
+    // A trace is etched with the board, so it's no step of building it.
+    if (isTrace(wire)) return;
     const ends = wireEnds(wire);
     const repeat = seenEnds.get(ends) ?? 0;
     seenEnds.set(ends, repeat + 1);

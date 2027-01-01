@@ -16,6 +16,7 @@ import {boardSnapshot} from "./save-project";
 import {BoardState} from "../../state/BoardState";
 import {reportUsage} from "../analytics";
 import {breadboardHole, BreadboardSetup} from "../../project-file/breadboard";
+import {copperOnBoard} from "../../project-file/pcb/pcb-board";
 
 // The board's size in holes, as the Board section shows it.
 export function boardSize(): {cols: number; rows: number} {
@@ -113,9 +114,11 @@ export async function resizeBoard(cols: number, rows: number, space = BoardState
       return route ? [{...wire, from: route[0], to: route[route.length - 1], via: route.slice(1, -1)}] : [];
     }),
   });
+  // A PCB's vias past the new edge go with it, as the reader would drop them.
+  const {pcb} = BoardState.setup;
+  layout.setup = pcb ? {...BoardState.setup, pcb: {...pcb, vias: pcb.vias.filter(at => copperOnBoard(board, at))}} : BoardState.setup;
   // Cuts on a board temporarily shown as perfboard are absent from its file.
   // Keep them and the last strip direction if it is switched back to stripboard.
-  layout.setup = BoardState.setup;
   if (board.type === "perfboard") {
     const cuts = new Set(DotState.dots.filter(dot => dot.cut).map(dot => dotPositionKey(dot.x, dot.y)));
     for (const dot of layout.dots) if (!dot.offBoard && cuts.has(dotPositionKey(dot.x, dot.y))) dot.cut = true;

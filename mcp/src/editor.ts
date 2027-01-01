@@ -34,6 +34,8 @@ export {
 
 // The board renderer, for pictures of a board.
 export {boardOverhang, NO_OVERHANG, renderBoardSvg} from "../../src/board-render";
+// The etched PCB's look, etch pattern and fabrication files: PRs 2, 4 and 5 add their named exports here, from
+// "../../src/board-render" (the renderer is imported only through its index).
 
 // The parts catalog, as the editor's Components panel lists it.
 export {COMPONENT_DEFINITIONS, type ComponentDefinition, getComponentDefinition} from "../../src/parts/component-definitions";

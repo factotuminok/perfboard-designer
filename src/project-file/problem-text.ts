@@ -5,7 +5,8 @@ import {pinId} from "./nets";
 import {placeName} from "./off-board";
 import {stripsAt} from "./panels";
 import {ProjectFile} from "./project-file";
-import {isSolderPath} from "./wire-path";
+import {isSolderPath, isTrace} from "./wire-path";
+import type {CopperPlace} from "./pcb/pcb-copper";
 import {isBreadboardBoard} from "./board-kinds";
 
 // The board's problems in people's words (board-checks.ts finds them): holes by the names printed
@@ -27,11 +28,16 @@ const sentence = (clause: string) => `${clause.charAt(0).toUpperCase()}${clause.
 
 export function problemText(problem: BoardProblem, project: ProjectFile): ProblemText {
   const hole = (at: readonly number[]) => placeName(project.board, [at[0], at[1]] as GridPos);
+  // A trace's ends may lie between holes: by the one before them.
+  const spot = (at: readonly number[]) => at.every(Number.isInteger) ? hole(at) : `near ${hole([Math.floor(at[0]), Math.floor(at[1])])}`;
   const wire = (i: number) => {
     const {from, to} = project.wires[i];
-    return `the ${isSolderPath(project.wires[i]) ? "solder path" : "wire"} from ${hole(from)} to ${hole(to)}`;
+    return `the ${isSolderPath(project.wires[i]) ? "solder path" : isTrace(project.wires[i]) ? "trace" : "wire"} from ${spot(from)} to ${spot(to)}`;
   };
   const Wire = (i: number) => sentence(wire(i)).slice(0, -1);
+  // A piece of copper as a problem names it.
+  const copper = (place: CopperPlace) =>
+    "wire" in place ? wire(place.wire) : "via" in place ? `the via at ${spot(place.at)}` : "ref" in place ? `${place.ref} pin ${place.pin}` : `the pad at ${spot(place.at)}`;
   switch (problem.kind) {
   case "esp32-header-width":
     return {
@@ -237,6 +243,32 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
       title: `${andList(problem.rails)} are joined`,
       detail: "The supply is shorted. Find the wire, strip or joint that joins them.",
       refs: [],
+    };
+  case "trace-clearance": {
+    const [a, b] = [problem.a, problem.b];
+    return {
+      title: `Copper too close on the ${problem.side === "top" ? "component" : "solder"} side`,
+      detail: `${sentence(copper(a)).slice(0, -1)} is ${problem.gap} mm from ${copper(b)}, and the board's clearance is ${problem.clearance} mm: they could bridge in the etch. Move one away, or route round.`,
+      refs: [a, b].flatMap(place => "ref" in place ? [place.ref] : []),
+    };
+  }
+  case "top-trace-unsolderable":
+    return {
+      title: `A top trace meets ${problem.ref} pin ${problem.pin}, which can't be soldered from the top`,
+      detail: problem.reason === "chip"
+        ? `${problem.ref} is a chip: its body or socket covers the pad on top, and the holes aren't plated to carry the joint through. Solder the chip in directly, use a turned-pin socket, or take the trace to the bottom through a via.`
+        : problem.reason === "part"
+        ? `${problem.ref} sits on its pins, so there's no getting at this one from above, and the holes aren't plated to carry the joint through. Move the trace to the solder side, or plate the board's holes.`
+        : `${problem.by}'s body covers the hole, so there's no getting at the pin from above, and the holes aren't plated to carry the joint through. Move the trace to the solder side, or plate the board's holes.`,
+      refs: [problem.ref, ...(problem.by ? [problem.by] : [])],
+    };
+  case "trace-under-part":
+    return {
+      title: `${Wire(problem.wire)} runs under ${problem.ref}`,
+      detail: problem.metal
+        ? `${problem.ref} has a metal body that could short against the copper under it. Route the trace round it.`
+        : `It's on no net ${problem.ref} has a pin on. Fine if you meant it; else route it round.`,
+      refs: [problem.ref],
     };
   case "backwards": {
     const {warning} = problem;

@@ -156,6 +156,14 @@ export function problemMessage(problem: BoardProblem, project: ProjectFile, wire
     const what = [...problem.refs, ...problem.wires.map(wire)];
     return `Hole ${hole(problem.at)} holds ${joinList(what)}, but a breadboard's hole takes one lead or wire end: move the wire${problem.wires.length === 1 ? "" : "s"} to empty holes of the same strip, which joins them.`;
   }
+  case "trace-clearance": {
+    const place = (p: typeof problem.a) => "wire" in p ? wire(p.wire) : "via" in p ? `the via at ${hole(p.at)}` : "ref" in p ? `${p.ref} pin ${p.pin}` : `the pad at ${hole(p.at)}`;
+    return `${place(problem.a)} and ${place(problem.b)} are ${problem.gap} mm apart on the ${problem.side} side, closer than the board's ${problem.clearance} mm clearance: move one away or route round.`;
+  }
+  case "top-trace-unsolderable":
+    return `${wire(problem.wire)} (top side) meets ${problem.ref} pin ${problem.pin} at ${hole(problem.at)}, which can't be soldered from the top (${problem.reason === "chip" ? `${problem.ref} is a chip, whose body or socket covers the top pad` : problem.reason === "part" ? `${problem.ref} sits on its pins` : `${problem.by}'s body covers the hole`}) and the board's holes aren't plated: ${problem.reason === "chip" ? "solder the chip in directly, use a turned-pin socket, or take the trace to side \"bottom\" through a via" : "put the trace on side \"bottom\", or set plated"}.`;
+  case "trace-under-part":
+    return `${wire(problem.wire)} runs under ${problem.ref}${problem.metal ? `, whose body is metal and could short against it: route round it.` : ", on no net it has a pin on. Fine if meant; else route round it."}`;
   case "rail-marked-other":
     return `${problem.supply} is on ${problem.rail}, whose line marks it for ${problem.rail.includes("+") ? "the positive supply" : "ground"}. It works, but swap the supply's wires so the rails match their lines.`;
   }

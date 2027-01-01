@@ -2,7 +2,7 @@ import {renderSchematicSvg} from "../../board-render";
 import {showWorkspace} from "../../features/schematic/workspace";
 import {WorkspaceState} from "../../state/WorkspaceState";
 import {breadboardSummary} from "../../project-file/breadboard";
-import {hasLayoutItems, initialLayout, LayoutEntries, layoutProject} from "../../project-file/layouts";
+import {editorLayout, hasLayoutItems, LayoutEntries, layoutProject} from "../../project-file/layouts";
 import {useEffect, useRef} from "react";
 import {ProjectFile} from "../../project-file/project-file";
 import {readProjectFile} from "../../project-file/read-project-file";
@@ -69,7 +69,7 @@ function schematicOnly(file: ProjectFile) {
 function ProjectSummary({file}: {file?: ProjectFile}) {
   if (!file) return <span className="project-meta">Can't be read by this version</span>;
   if (schematicOnly(file)) return <span className="project-meta">Schematic · {plural(file.schematic?.symbols.length ?? 0, "symbol")}</span>;
-  const first = initialLayout(file);
+  const first = editorLayout(file);
   return <>
     <span className="project-meta">{describe(layoutProject(file, first))}</span>
     {first === "board" && file.breadboard && hasLayoutItems(file.breadboard) &&
@@ -193,7 +193,7 @@ function CardMenuItem({icon, label, className, muted, onClick}: {icon: string; l
 export function ProjectThumbnail({file}: {file: ProjectFile}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (canvas.current) drawProjectThumbnail(canvas.current, layoutProject(file, initialLayout(file)));
+    if (canvas.current) drawProjectThumbnail(canvas.current, layoutProject(file, editorLayout(file)));
   }, [file]);
   if (file.schematic && schematicOnly(file)) {
     const svg = renderSchematicSvg(file.schematic, {view: {theme: "dark"}});

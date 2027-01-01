@@ -146,12 +146,20 @@ const BROWSER_GLOBALS = [
 // breadboard). A bare comparison of a type with "breadboard" or "pcb" anywhere else takes one of the other
 // kinds into a branch it wasn't written for, without a word.
 const BOARD_KIND = "/^(breadboard|pcb)$/";
-const BOARD_TYPE = ["[left.property.name=/^(type|boardType)$/]", "[left.name=/^(type|boardType)$/]"];
-const BOARD_TYPE_RIGHT = ["[right.property.name=/^(type|boardType)$/]", "[right.name=/^(type|boardType)$/]"];
+const TYPE_NAME = "/^(type|boardType)$/";
+// `b.type`, `type`, `b?.type` and a cast of any of them (`b.type as string`).
+const typeSide = side => [
+  `[${side}.property.name=${TYPE_NAME}]`, `[${side}.name=${TYPE_NAME}]`,
+  `[${side}.expression.property.name=${TYPE_NAME}]`, `[${side}.expression.name=${TYPE_NAME}]`,
+];
+const BOARD_TYPE = typeSide("left");
+const BOARD_TYPE_RIGHT = typeSide("right");
 const BOARD_KIND_MESSAGE = "Don't compare a board's type with \"breadboard\" or \"pcb\": ask isBreadboardBoard(), isPcbBoard(), isSolderedBoard() or isDrilledBoard() (src/project-file/board-kinds.ts).";
 const BOARD_KIND_SYNTAX = [
   ...BOARD_TYPE.map(side => `BinaryExpression[operator=/^(===|!==|==|!=)$/][right.value=${BOARD_KIND}]:matches(${side})`),
   ...BOARD_TYPE_RIGHT.map(side => `BinaryExpression[operator=/^(===|!==|==|!=)$/][left.value=${BOARD_KIND}]:matches(${side})`),
+  // ["breadboard"].includes(b.type)
+  ...typeSide("arguments.0").map(arg => `CallExpression[callee.property.name="includes"][callee.object.type="ArrayExpression"]:has(ArrayExpression > Literal[value=${BOARD_KIND}])${arg}`),
   `SwitchStatement:matches([discriminant.property.name=/^(type|boardType)$/], [discriminant.name=/^(type|boardType)$/]) > SwitchCase[test.value=${BOARD_KIND}]`,
 ].map(selector => ({selector, message: BOARD_KIND_MESSAGE}));
 

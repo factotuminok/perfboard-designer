@@ -1,7 +1,7 @@
 import {fileVersionFor, ProjectFile} from "./project-file";
 import {placedEntries, type PlacedEntry} from "./part-plans";
 import {
-  hasLayout, hasLayoutItems, LAYOUT_KINDS, type LayoutEntries, layoutBoardType, layoutEntries, layoutField, layoutFields, type LayoutKind, layoutNameFor,
+  hasLayout, hasLayoutItems, LAYOUT_KINDS, type LayoutEntries, layoutBoardType, layoutEntries, layoutField, layoutFields, layoutInEditor, type LayoutKind, layoutNameFor,
 } from "./layout-list";
 
 // A project's circuit is built in several ways, its builds: soldered on its board (a perfboard or a
@@ -33,6 +33,13 @@ export function initialLayout(project: ProjectFile, preferred: LayoutKind = "boa
   if (populated.length) return populated.length > 1 && populated.includes(preferred) ? preferred : populated[0];
   // Nothing built yet: a build that was opened (a breadboard's size set) over the board.
   return LAYOUT_KINDS.find(kind => kind !== "board" && hasLayout(project, kind)) ?? "board";
+}
+
+// The build the editor opens a project on: initialLayout(), but the board where that's a build the editor
+// can't show yet (a PCB that is the only one with anything on it, until the editor has its button).
+export function editorLayout(project: ProjectFile, preferred?: LayoutKind): LayoutKind {
+  const kind = initialLayout(project, preferred);
+  return layoutInEditor(kind) ? kind : "board";
 }
 
 // A layout as a project file of its own: its board, notes, wires and parts in the file's places,

@@ -3,7 +3,7 @@ import type {NetColoring, SvgIcons} from "../../board-render";
 import {descriptionHtml} from "../../project-file/description";
 import {boardSizeMm} from "../../project-file/board-size";
 import {breadboardSummary} from "../../project-file/breadboard";
-import {breadboardProject, hasLayoutItems, initialLayout, layoutEntries, LayoutKind, layoutProject} from "../../project-file/layouts";
+import {breadboardProject, editorLayout, hasLayoutItems, layoutEntries, LayoutKind, layoutProject} from "../../project-file/layouts";
 import {computeNets, isPowerNet, Net, Netlist, pinName} from "../../project-file/nets";
 import {groupPartList, billOfMaterials} from "../../project-file/part-list";
 import {BoardProblem, checkBoard} from "../../project-file/board-checks";
@@ -250,7 +250,7 @@ export function pdfSections(file: ProjectFile, layout: LayoutKind) {
     && (layout === "board" || (id !== "board" && id !== "build" && id !== "true-size")));
 }
 
-export function projectDocument({project: file, layout = initialLayout(file), name, sections, paper, scale = 1, ink = "color", iconFor}: ProjectPdf, icons: SvgIcons): string {
+export function projectDocument({project: file, layout = editorLayout(file), name, sections, paper, scale = 1, ink = "color", iconFor}: ProjectPdf, icons: SvgIcons): string {
   const project = layoutProject(file, layout);
   const wanted = new Set(pdfSections(file, layout).map(section => section.id).filter(id => sections.includes(id)));
   const netlist = computeNets(project);

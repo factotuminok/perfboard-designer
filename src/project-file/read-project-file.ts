@@ -513,6 +513,8 @@ function readLayout(r: Reader, data: Entry, version: GridVersion, board: SavedBo
   const pads = r.pads(data.pads, entry => ({at: r.gridPos(entry.at), note: text(entry.note)}));
 
   const pcb = isPcbBoard(board) && version >= 22;
+  // A board of one layer has copper on its solder side only: a top trace (`side` absent) is nowhere.
+  const oneLayer = isPcbBoard(board) && board.layers === 1;
   const wires = r.list<SavedWire>(data.wires, entry => {
     // A trace is copper, and a PCB's alone: anywhere else it's a wire no board of this kind has.
     if (entry.kind === "trace" && !pcb) return undefined;
@@ -520,7 +522,7 @@ function readLayout(r: Reader, data: Entry, version: GridVersion, board: SavedBo
       const from = r.copper(entry.from);
       const to = r.copper(entry.to);
       const widthMm = readTraceWidth(entry.widthMm);
-      if (!from || !to || widthMm === undefined) return undefined;
+      if (!from || !to || widthMm === undefined || (oneLayer && entry.side !== "bottom")) return undefined;
       const via = r.corners(entry.via, from, value => r.copper(value));
       if (!via) return undefined;
       const last = via[via.length - 1];
