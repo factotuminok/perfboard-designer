@@ -1,6 +1,6 @@
 import {boardMountings} from "../project-file/mounting";
 import {Box3, Group, Material, Mesh, Object3D, Vector3} from "three";
-import {type BoardPart, boardParts, onCopperSide} from "../board-render";
+import {type BoardPart, boardParts, onCopperSide, pcbLegend, type SilkGeometry} from "../board-render";
 import {GRID_PITCH_PX, GridPos, gridToPx} from "../project-file/grid";
 import type {ProjectFile, SavedBoard} from "../project-file/project-file";
 import {isBreadboardBoard, isPcbBoard} from "../project-file/board-kinds";
@@ -21,6 +21,7 @@ import {stackWires} from "./wire-stack";
 import {disposeObject} from "./dispose";
 import {turnToGlass} from "./glass";
 import {mergeMeshes} from "./merge-meshes";
+import {buildPcbLegend} from "./pcb-legend";
 import {buildPcbCopper, buildPcbViaWire, pcbDrillContours, type PcbDrill} from "./pcb-copper";
 
 // The board as a three.js scene, kept up to date with a project file piece by piece, so the 3D
@@ -134,6 +135,9 @@ export class BoardModel {
   private pcbDrillKey = "";
   private pcbDrills: PcbDrill[] = [];
   private copper?: Group;
+  // The component legend printed on a PCB, and the silkscreen (board-render's pcbLegend(), kept while it's unchanged) it's built from.
+  private legend?: Group;
+  private legendOf?: SilkGeometry;
   private traces = new Map<number, PickTarget>();
   private viaKey = "";
   private vias = new Map<string, Mesh>();
@@ -174,7 +178,7 @@ export class BoardModel {
   }
 
   /** Brings the scene up to date. A PCB in build mode has the full etched design under its staged parts. */
-  update(project: ProjectFile, seeThrough: readonly string[] = [], pcbDesign = project, fittedVias?: readonly GridPos[]): boolean {
+  update(project: ProjectFile, seeThrough: readonly string[] = [], pcbDesign = project, fittedVias?: readonly GridPos[], legend = false): boolean {
     let changed = false;
     const frame = new BoardFrame(project.board);
     if (frame.sizeKey !== this.frame.sizeKey) {
@@ -184,7 +188,7 @@ export class BoardModel {
       this.kit = new SceneKit(this.frame);
       changed = true;
     }
-    if (this.updatePcb(pcbDesign, fittedVias)) changed = true;
+    if (this.updatePcb(pcbDesign, fittedVias, legend)) changed = true;
     const {board} = project;
     const boardKey = isPcbBoard(board)
       ? `${JSON.stringify({...board, rules: undefined, vias: undefined})}|${this.pcbDrillKey}` : JSON.stringify(board);
@@ -204,7 +208,7 @@ export class BoardModel {
     return changed;
   }
 
-  private updatePcb(project: ProjectFile, fittedVias?: readonly GridPos[]): boolean {
+  private updatePcb(project: ProjectFile, fittedVias?: readonly GridPos[], legend = false): boolean {
     const {board} = project;
     const pcb = isPcbBoard(board);
     const pcbKey = pcb ? JSON.stringify([
@@ -226,6 +230,15 @@ export class BoardModel {
           this.traces.set(index, {object, bounds: new Box3().setFromObject(object), item: {kind: "wire", index}, bottom: isBottomWire(project.wires[index])});
         }
       }
+    }
+    // The legend, of the whole design: the project shown may have no parts.
+    const silk = legend && pcb ? pcbLegend(project) : undefined;
+    if (silk !== this.legendOf) {
+      this.legendOf = silk;
+      if (this.legend) this.dispose3d(this.legend);
+      this.legend = silk && buildPcbLegend(this.kit, silk);
+      if (this.legend) this.root.add(this.legend);
+      changed = true;
     }
     const hasViaWires = pcb && !board.plated && board.layers === 2 && board.vias.length > 0;
     const viaKey = hasViaWires ? JSON.stringify([board.rules.drill, board.vias]) : "";
@@ -532,10 +545,10 @@ export class BoardModel {
   private clear() {
     for (const model of this.parts) this.disposePart(model);
     for (const wire of this.wires) this.dispose3d(wire.object);
-    for (const object of [this.boardGroup, this.joints, this.copper, ...this.vias.values()]) if (object) this.dispose3d(object);
+    for (const object of [this.boardGroup, this.joints, this.copper, this.legend, ...this.vias.values()]) if (object) this.dispose3d(object);
     this.parts = [];
     this.wires = [];
-    this.boardGroup = this.joints = this.copper = undefined;
+    this.boardGroup = this.joints = this.copper = this.legend = this.legendOf = undefined;
     this.boardKey = this.wireKey = this.jointsKey = this.pcbKey = this.pcbDrillKey = this.viaKey = "";
     this.pcbDrills = [];
     this.traces.clear();

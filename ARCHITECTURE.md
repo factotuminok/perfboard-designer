@@ -843,6 +843,18 @@ erased; arming a part to place, or placing, pasting or auto-placing one, shows t
 shows the project `withoutParts()`, its copper taken from the whole design. The PDF, the etch pattern and the fabrication
 files don't go by it.
 
+With the parts hidden the board also shows the component legend, as the fab house prints it: each part's outline,
+reference, pin 1 and polarity mark in white silkscreen. It is `silkGeometry()`'s (`fab/fab-files.ts`), the one place a
+legend is worked out, so the board, the Gerber files and the placement print can't disagree. The renderer's
+`drawPcbSilkscreen()` (`layers/silkscreen.ts`, right after the copper) strokes those marks with the silkscreen's own pen
+in the layout (the top's marks) and, in the mirrored group, the solder side (the bottom's); not in the circuit view, and
+not with the parts showing, whose pictures cover it. `layers/pcb-units.ts`'s `mmToPx()` is the one conversion of the
+copper's mm to drawing px that the copper, the drills and the legend share, and `pcbLegend()` keeps the last legend
+worked out while the board and its parts are unchanged. The 3D board prints it only while the parts are hidden
+(`BoardMarks.pcbBuild.legend`; the design is the whole project, as for the copper): `viewer-3d/pcb-legend.ts` builds each
+side's marks as one flat mesh just over the copper, with a polygon offset so depth never lets the copper win. With the
+parts showing it's left out, as a part's model stands on the board; the flat board's parts cover it the same way.
+
 **Phone layout.** On a small or touch screen (one media query, shared by the end of `src/style.css`
 and `PHONE_QUERY` in `src/ui/hooks/use-media-query.ts`) the board fills the screen and a toolbar
 along the bottom (`src/ui/mobile/MobileNav.tsx`) holds Select, Wire, Solder, a round Add, Nets and

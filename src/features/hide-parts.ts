@@ -10,7 +10,7 @@ import {onLayoutSwitch} from "./layouts";
 import {onProjectChange} from "./project/current-project";
 
 // Hiding the parts of an etched PCB (the board bar's Hide parts, H): the board and its copper, pads, traces and
-// vias, alone, to check the etching and to print or download it. The board renderer leaves every part out
+// vias, with the component legend printed on it, to check the etching and to print or download it. The board renderer leaves every part out
 // (view.hideParts), the 3D board is given the board without its parts (withoutParts()), and a part is never
 // picked, hovered or erased while they're hidden (placed-parts.ts asks HidePartsState.active); wires, traces and
 // vias still are. Picking a part to place shows them again (showParts()), so nothing is placed out of sight.

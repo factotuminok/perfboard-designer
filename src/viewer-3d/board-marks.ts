@@ -50,8 +50,9 @@ export interface BoardMarks {
   handles?: GridPos[];
   // A PCB in build mode: the board's full etched design under the staged parts (its copper is etched
   // before anything goes on it), and the vias that have had their wire put through by this step. With its parts
-  // hidden, the whole design too: the project shown has none, but the pads are theirs.
-  pcbBuild?: {design: ProjectFile; fittedVias?: GridPos[]};
+  // hidden, the whole design too: the project shown has none, but the pads are theirs. `legend`: its component
+  // legend (outlines, references, pin 1 and polarity marks) printed on the board, as it comes from the fab house.
+  pcbBuild?: {design: ProjectFile; fittedVias?: GridPos[]; legend?: boolean};
 }
 
 export const SELECT_COLOR = "#38bdf8";

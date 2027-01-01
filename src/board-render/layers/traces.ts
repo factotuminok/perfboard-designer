@@ -1,13 +1,13 @@
-import {gridToPx} from "../../project-file/grid";
 import type {ProjectFile} from "../../project-file/project-file";
 import {isPcbBoard} from "../../project-file/board-kinds";
 import {CopperItem, pcbCopper} from "../../project-file/pcb/pcb-copper";
-import {CopperShape, MM_PER_GRID} from "../../project-file/pcb/copper";
+import type {CopperShape} from "../../project-file/pcb/copper";
 import {isTrace} from "../../project-file/wire-path";
 import {BoardView, isHovered, isSelected, handledItem} from "../board-view";
 import {INK} from "../ink";
-import type {Painter, Point} from "../painter/painter";
+import type {Painter} from "../painter/painter";
 import {PCB_BOTTOM_COPPER, PCB_BOTTOM_OPACITY, PCB_TOP_COPPER, PX_PER_MM, SELECTION_COLOR} from "../palette";
+import {mmPointToPx, mmToPx} from "./pcb-units";
 import {drawWireHandles} from "./wires";
 
 // An etched PCB's copper as the editor draws it, from the same shapes the nets and the checks measure
@@ -25,9 +25,6 @@ const HOVERED_GLOW = 3;
 // A trace seen in the circuit view, and the bottom's in it, faint as the bottom jumpers are.
 const CIRCUIT_BOTTOM = 0.6;
 
-const px = (mm: number) => gridToPx(mm / MM_PER_GRID);
-const point = ([x, y]: readonly [number, number]): Point => ({x: px(x), y: px(y)});
-
 export interface CopperOptions {
   // A black and white printer: all copper black.
   ink?: boolean;
@@ -43,13 +40,13 @@ export interface CopperOptions {
 function paintShape(painter: Painter, shape: CopperShape, paint: string) {
   switch (shape.kind) {
   case "round":
-    painter.circle(px(shape.x), px(shape.y), shape.radius * PX_PER_MM, {fill: paint});
+    painter.circle(mmToPx(shape.x), mmToPx(shape.y), shape.radius * PX_PER_MM, {fill: paint});
     break;
   case "rect":
-    painter.rect(px(shape.left), px(shape.top), (shape.right - shape.left) * PX_PER_MM, (shape.bottom - shape.top) * PX_PER_MM, {fill: paint});
+    painter.rect(mmToPx(shape.left), mmToPx(shape.top), (shape.right - shape.left) * PX_PER_MM, (shape.bottom - shape.top) * PX_PER_MM, {fill: paint});
     break;
   case "stroke":
-    painter.line(shape.points.map(point), {paint, width: shape.width * PX_PER_MM, cap: "round", join: "round"});
+    painter.line(shape.points.map(mmPointToPx), {paint, width: shape.width * PX_PER_MM, cap: "round", join: "round"});
     break;
   }
 }
@@ -74,7 +71,7 @@ export function drawPcbCopper(painter: Painter, project: ProjectFile, view: Boar
     const thing = {kind: "wire", index: item.place.wire} as const;
     const selected = isSelected(view, thing);
     if (!selected && !isHovered(view, thing)) return;
-    painter.line(item.shape.points.map(point), {
+    painter.line(item.shape.points.map(mmPointToPx), {
       paint: selected ? SELECTION_COLOR : HOVER_COLOR, width: item.shape.width * PX_PER_MM + (selected ? SELECTED_GLOW : HOVERED_GLOW), cap: "round", join: "round",
     });
   };

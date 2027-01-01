@@ -53,6 +53,8 @@ export const PCB_TOP_COPPER = "#f0c070";
 export const PCB_BOTTOM_COPPER = "#d08c4c";
 // The drill through a pad, and the faint mark at each place of the grid where a pad or trace may go.
 export const PCB_DRILL_COLOR = "#0a110f";
+// The component legend printed on the board's mask (layers/silkscreen.ts): a soft white, as silkscreen ink is.
+export const PCB_SILK_COLOR = "#f1eee3";
 export const PCB_GRID_DOT = "rgba(255,255,255,0.16)";
 // Bottom copper seen through the board from above, where no top copper is over it.
 export const PCB_BOTTOM_OPACITY = 0.85;

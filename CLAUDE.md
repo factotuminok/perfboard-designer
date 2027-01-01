@@ -431,8 +431,8 @@ and that only their pins and edge take a click (`catchesClick()`, in `topPartAt(
 undo, 2D downloads or the 3D model export.
 
 **Hide parts** (the toolbar's Hide parts, H, in the phone's More sheet; only while the open layout is a PCB, and never in
-build mode: `HidePartsState.active`): the PCB's board and copper alone, its pads, traces, vias and their drilled holes, to
-check the etching and to print or download it. Like See through, a way of looking only: `HidePartsState.on` is never
+build mode: `HidePartsState.active`): the PCB's board and copper alone, its pads, traces, vias and their drilled holes, with
+the component legend printed on it (below), to check the etching and to print or download it. Like See through, a way of looking only: `HidePartsState.on` is never
 in the file, undo or localStorage, and goes off with a layout switch or another project (`trackHideParts()`). The
 renderer's `BoardView.hideParts` (`editor-view.ts`, and `save-image.ts`'s `exportView()`, so File › Download Image and
 Download SVG save the bare board as shown, in the layout, the circuit view and the solder side) leaves out every part's
@@ -443,7 +443,18 @@ its drills from `pcbDrills()`, and the wires, traces, vias, notes and ratsnest s
 selection, and arming a part to place or placing, pasting or auto-placing one shows the parts again
 (`showParts()`), so nothing is placed out of sight. The 3D board is given the project without its parts, its copper from the
 whole design (`withoutParts()`, `BoardMarks.pcbBuild`). The Export PDF, the etch pattern and the fabrication files don't
-use it. `tests/hide-parts.test.mjs` holds the renderer to it.
+use it. `tests/hide-parts.test.mjs` holds the renderer to it. **The legend on the board**: with the parts hidden the board
+shows what the fab house prints on it, each part's outline, reference, pin 1 and polarity mark in white silkscreen,
+worked out by `silkGeometry()` (`fab/fab-files.ts`) and nothing else, the marks the Gerber files and the placement print
+are made from. Flat, `layers/silkscreen.ts`'s `drawPcbSilkscreen()` strokes them with `SILK_PEN_MM` (round caps, `PCB_SILK_COLOR`,
+black in the mono ink) straight over the copper in the layout (the top's marks) and, inside the mirrored group, in the
+solder side (the bottom's, whose lettering is already mirrored in the marks), never in the circuit view or with the parts
+showing, where their own pictures cover it; `pcbLegend()` works it out again only when the board or its parts change.
+`layers/pcb-units.ts`'s `mmToPx()` is the one conversion of the copper's, drills' and silkscreen's mm to drawing px
+(`traces.ts` draws by it too). In 3D only while hidden (`BoardMarks.pcbBuild.legend`, from the whole design like the copper):
+`viewer-3d/pcb-legend.ts`'s `buildPcbLegend()` lays the same marks as flat ribbons a mesh a side, just over the copper
+(`BoardModel.update()`'s `legend`); with the parts showing their models stand on the board, and the legend is left out.
+`tests/pcb-legend.test.mjs` holds both to `silkGeometry()`.
 
 **Questions**: ask with `askText`/`askConfirm`, and tell with `tell` (`src/features/ask-dialog.ts`,
 which holds the open question; `src/ui/dialogs/AskDialog.tsx` shows it), never
@@ -595,7 +606,7 @@ dots each net with its colour, `netColoring()`);
 `PLAIN_VIEW` is none of it; the
 editor builds its own in `src/features/board-canvas/editor-view.ts`, with `offBoardSpace` (the space
 round the board for parts off it, drawn first). `draw-board.ts` alone fixes
-the layer order: board look → under-board parts (chips; each layer's shadows before its parts) → holes (not those under a chip's body;
+the layer order: board look → a PCB's copper (with its parts hidden, its legend too, `layers/silkscreen.ts`) → under-board parts (chips; each layer's shadows before its parts) → holes (not those under a chip's body;
 solder in each joint hole, from `solderJoints()`) → a DIP's feet over them (`drawOverHoles`) →
 wires (the copper side's surface-mount parts faded with its jumpers, then the top's, and the
 junction dots under a part's body, `PartArtist.covers`) → over-wires parts (the
