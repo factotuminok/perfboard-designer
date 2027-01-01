@@ -26,6 +26,7 @@ import {notifyEditorChanged} from "./editor-events";
 import {buildHoverAt, buildModeHasBoard, setBuildHovered} from "./build-mode";
 import {currentBuildGuide} from "./build-guide";
 import {BuildState} from "../state/BuildState";
+import {isReadOnly} from "./read-only";
 
 // Whether a placed part is under (x, y): one seen there, on the 3D board or from the solder side
 // (findPartAt).
@@ -48,7 +49,10 @@ function updateDragCursor(x: number, y: number) {
     Canvas.c.style.cursor = 'grab';
     return;
   }
-  if (!canPickUpParts() || wireDragFrom()) {
+  if (isReadOnly()) {
+    // A part can be picked to read about it, but nothing moves.
+    Canvas.c.style.cursor = isOverPlacedPart(x, y) ? 'pointer' : 'grab';
+  } else if (!canPickUpParts() || wireDragFrom()) {
     Canvas.c.style.cursor = 'crosshair';
   } else if (isReshaping() || wireGripAt(x, y, false)) {
     // On the selected wire: a drag bends it.

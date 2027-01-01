@@ -12,6 +12,7 @@ import {layoutStore, toggleFocusMode} from "../layout/layout-store";
 import {BarButton} from "../board/BoardToolbar";
 import {SchematicStatusBadge} from "./SchematicStatus";
 import {SymbolPalette} from "./SymbolPalette";
+import {isReadOnly} from "../../features/read-only";
 
 // On a phone the status floats below the controls, so keep the palette with the other buttons.
 export function SchematicToolbar() {
@@ -26,10 +27,11 @@ export function SchematicToolbar() {
   const phone = usePhoneLayout();
   const modifier = primaryModifierLabel();
   const placing = tool !== "select";
+  const readOnly = useEditor(isReadOnly);
 
   return (
     <div className="status-bar schematic-bar" id="schematicBar">
-      <div className={cx("status-lead", tool === "select" && "is-quiet")}>
+      <div className={cx("status-lead", tool === "select" && !readOnly && "is-quiet")}>
         <SchematicStatusBadge withHints={phone}/>
         <BarButton id="schematicTurnBtn" icon="rotate" title="Turn it a quarter turn (R)" ariaLabel="Turn"
           hidden={tool !== "symbol" && tool !== "label"} onClick={() => rotateSchematic(true)}/>
@@ -38,13 +40,15 @@ export function SchematicToolbar() {
         <BarButton id="schematicCancelBtn" icon="x" title="Cancel (Esc)" ariaLabel="Cancel" className="bar-btn-cancel"
           hidden={!placing} onClick={() => setSchematicTool({kind: "select"})}/>
       </div>
-      {!phone && <SymbolPalette/>}
+      {!phone && !readOnly && <SymbolPalette/>}
       <div className="bar-groups">
-        {phone && <SymbolPalette/>}
-        <div className="bar-group">
-          <BarButton id="schematicUndoBtn" icon="undo" title={`Undo (${modifier}+Z)`} ariaLabel="Undo" disabled={!undoable} onClick={undo}/>
-          <BarButton id="schematicRedoBtn" icon="redo" title={`Redo (${modifier}+Y or ${modifier}+Shift+Z)`} ariaLabel="Redo" disabled={!redoable} onClick={redo}/>
-        </div>
+        {phone && !readOnly && <SymbolPalette/>}
+        {!readOnly && (
+          <div className="bar-group">
+            <BarButton id="schematicUndoBtn" icon="undo" title={`Undo (${modifier}+Z)`} ariaLabel="Undo" disabled={!undoable} onClick={undo}/>
+            <BarButton id="schematicRedoBtn" icon="redo" title={`Redo (${modifier}+Y or ${modifier}+Shift+Z)`} ariaLabel="Redo" disabled={!redoable} onClick={redo}/>
+          </div>
+        )}
         <div className="bar-group">
           <BarButton id="schematicZoomOutBtn" icon="zoom-out" title="Zoom out (-)" ariaLabel="Zoom out" onClick={() => zoomSchematicBy(-1)}/>
           <span className="zoom-level">{zoom}%</span>

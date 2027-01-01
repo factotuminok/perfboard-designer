@@ -149,8 +149,22 @@ body {
   flex-shrink: 0;
 }
 
-@media (min-width: 769px) and (max-width: 1000px) {
+/* The open project's name needs the room more than the app's does. */
+@media (min-width: 769px) and (max-width: 1660px) {
   .brand-title {
+    display: none;
+  }
+}
+
+@media (min-width: 1201px) and (max-width: 1400px) {
+  .workspace-switch .btn-label {
+    display: none;
+  }
+}
+
+/* No room for Edit | Preview at all: it's in the View menu too. */
+@media (max-width: 900px) {
+  .header-actions .mode-switch {
     display: none;
   }
 }
@@ -635,6 +649,16 @@ button.active-mode:hover {
 svg.tool-icon {
   width: 20px;
   height: 20px;
+}
+
+/* Edit | Preview: as wide as its words in the header, the sheet's width on a phone. */
+.header-actions .mode-switch button {
+  flex: none;
+  padding: 0.28rem 0.6rem;
+}
+
+#sheetModeSwitch {
+  margin: 0.25rem 0.25rem 0.5rem;
 }
 
 /* Segmented choices: board type, strip direction, wire thickness */

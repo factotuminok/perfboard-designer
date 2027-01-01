@@ -15,6 +15,7 @@ import {askText} from "../ask-dialog";
 import {changeSchematic, startSchematic} from "./schematic-document";
 import {emptySchematic} from "../../project-file/schematic/schematic-file";
 import {contactAt, directionAwayAt, joinsAt, pinEndAt} from "./schematic-hit";
+import {isReadOnly} from "../read-only";
 
 // The schematic's tools: what a click on it does (SchematicState.tool), picked from its tool rail,
 // the parts list, its palette and its keys, and what each one puts on the sheet. The pointer's side
@@ -41,6 +42,8 @@ export function notifyBlockedMove() {
 }
 
 export function setSchematicTool(tool: SchematicTool) {
+  // Every other tool changes the schematic.
+  if (isReadOnly() && tool.kind !== "select") return;
   SchematicState.tool = tool;
   SchematicState.hovered = undefined;
   requestRedraw();
@@ -66,7 +69,7 @@ async function haveSchematic(): Promise<boolean> {
 
 // A symbol for `part` to place: the parts list's pick while the schematic is in front.
 export async function armSymbol(part: RequiredPart, link?: SymbolToPlace["link"], catalogKey?: string) {
-  if (!await haveSchematic()) return;
+  if (isReadOnly() || !await haveSchematic()) return;
   const symbol: SymbolToPlace = {part, rotation: 0, ...(link ? {link} : {}), ...(catalogKey ? {catalogKey} : {})};
   SchematicState.selected = [];
   setSchematicTool({kind: "symbol", symbol});
@@ -74,12 +77,13 @@ export async function armSymbol(part: RequiredPart, link?: SymbolToPlace["link"]
 
 // A power port, ground or net label named `name` to place.
 export async function armLabel(kind: SchematicLabelKind, name: string) {
-  if (!await haveSchematic()) return;
+  if (isReadOnly() || !await haveSchematic()) return;
   setSchematicTool({kind: "label", label: kind, name});
 }
 
 // Asks for a net label's name, then arms it: the same name in two places joins them.
 export async function armNetLabel() {
+  if (isReadOnly()) return;
   const schematic = SchematicState.current;
   const names = [...new Set((schematic?.labels ?? []).filter(label => label.kind === "net").map(label => label.name))].slice(0, 8);
   const name = await askText({
@@ -96,6 +100,7 @@ export async function armNetLabel() {
 
 // Asks for a power port's rail, then arms it.
 export async function armPowerPort() {
+  if (isReadOnly()) return;
   const name = await askText({
     title: "Power port",
     message: "Every port with the same name is on the same supply rail.",
@@ -224,6 +229,7 @@ export function toggleNoConnect(x: number, y: number, reach: number) {
 
 // Asks for words and puts them at `at`.
 export async function placeText(at: SchematicPoint) {
+  if (isReadOnly()) return;
   const text = await askText({title: "Text on the schematic", value: "", placeholder: "e.g. Blinks about once a second",
     check: value => value.trim().length > 500 ? "That's longer than 500 characters." : undefined});
   if (text === null || !text.trim()) return;

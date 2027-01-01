@@ -38,6 +38,8 @@ export interface BoardView {
   // What's selected: one part, wire or hole, or several parts and wires. A selected wire shows its
   // handles only when it's the one thing selected.
   selected?: BoardItem[];
+  // False: no handles on a selected wire, as it can't be bent.
+  handles?: false;
   // Under the pointer: a hole and a wire can both be, and a see-through part (only its edge shows it).
   hovered?: BoardItem[];
   // Parts whose bodies are drawn as glass, by ref, so what they hide shows: only the editor's own
@@ -81,6 +83,11 @@ export function isSelected(view: BoardView, item: BoardItem): boolean {
 // The one thing selected, if just one is.
 export function soleSelected(view: BoardView): BoardItem | undefined {
   return view.selected?.length === 1 ? view.selected[0] : undefined;
+}
+
+// The one selected thing to show handles on.
+export function handledItem(view: BoardView): BoardItem | undefined {
+  return view.handles === false ? undefined : soleSelected(view);
 }
 
 export function isHovered(view: BoardView, item: BoardItem): boolean {

@@ -8,6 +8,7 @@ import {SelectionState} from "../state/SelectionState";
 import {isPlacementTool, ToolState} from "../state/ToolState";
 import {cancelDrag} from "./component-drag";
 import {cancelBox} from "./box-select";
+import {isReadOnly} from "./read-only";
 
 // Drops the selection (and Select more), any armed placement (wire, IC, component), and a drag or
 // selection box in progress. The caller redraws.
@@ -16,8 +17,8 @@ export function resetInteraction() {
   cancelBox();
   SelectionState.clear();
   SelectionState.adding = false;
-  // Placement tools drop back to Select; a mode (Eraser, Note) stays put.
-  if (isPlacementTool(ToolState.active)) ToolState.active = {kind: "select"};
+  // Placement tools drop back to Select; a mode (Eraser, Note) stays put, but not into Preview.
+  if (isReadOnly() || isPlacementTool(ToolState.active)) ToolState.active = {kind: "select"};
 }
 
 // Everything that refers to the board being replaced (load, reset, resize): the interaction

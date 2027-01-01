@@ -8,11 +8,13 @@ import {PartState} from "../state/PartState";
 import type {Part} from "../interfaces/placed-part.interface";
 import type {ILine} from "../interfaces/line.interface";
 import type {IChange} from "../interfaces/change.interface";
+import {isReadOnly} from "./read-only";
 
 // Takes these parts and wires off the board as one undoable step, and out of the selection.
 // Returns whether anything was on the board to take off. Last on the board first, so undo (which
 // replays them backwards, putting each back on top) brings them back in their order.
 export function deleteItems(parts: Part[], lines: ILine[]): boolean {
+  if (isReadOnly()) return false;
   const changes: IChange[] = [];
   const last = <T>(list: T[]) => (a: T, b: T) => list.indexOf(b) - list.indexOf(a);
   lines = [...lines].sort(last(LineState.lines));
@@ -35,6 +37,7 @@ export function deleteItems(parts: Part[], lines: ILine[]): boolean {
 // Deletes whatever is selected: several parts and wires, a placed part, else a wire, else a
 // hole's note.
 export function deleteSelection() {
+  if (isReadOnly()) return;
   if (SelectionState.isMany) {
     deleteItems(SelectionState.parts, SelectionState.lines);
     SelectionState.clear();

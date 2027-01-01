@@ -23,6 +23,7 @@ import {EmptyBreadboardHint} from "./EmptyBreadboardHint";
 import {EmptyPcbHint} from "../pcb/EmptyPcbHint";
 import {BuildOtherCircuitChoice, ShowConnections} from "./BuildOtherCircuitChoice";
 import {canBuildOtherCircuit} from "../../features/breadboard";
+import {isReadOnly} from "../../features/read-only";
 import {isBoardEmpty} from "../../features/layouts";
 
 // Over an empty board: the board it's on (to change before anything is placed on it), and five
@@ -40,7 +41,9 @@ export function EmptyBoardHint() {
   const choice = useEditor(() => requiredPartsToPlace().length ? "place" : canBuildOtherCircuit() ? "build" : "empty");
   const dismissed = useStore(layoutStore, state => state.dismissed);
   const assembly = useEditor(() => !!BoardState.setup.panels);
-  if (assembly) return null;
+  const readOnly = useEditor(isReadOnly);
+  // Every way to start changes the project.
+  if (assembly || readOnly) return null;
   if (dismissed?.project === project && dismissed?.layouts[layout] === choice) return null;
   const dismiss = () => dismissStartCard(choice);
   if (layout === "pcb") return <EmptyPcbHint dismiss={dismiss}/>;

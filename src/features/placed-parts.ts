@@ -17,6 +17,7 @@ import {reportUsage} from "./analytics";
 import {partRefusal} from "./off-board";
 import {heldParts, projectRefsBesides} from "./layouts";
 import {applyPartFacts, partFacts} from "./part-facts";
+import {isReadOnly} from "./read-only";
 
 // Stacking group of each kind within PartState.parts.
 const KIND_ORDER: Record<Part["kind"], number> = {"ic": 0, "standard-component": 1, "advanced-component": 2};
@@ -71,7 +72,7 @@ function requireParts(parts: Part[]): IChange | undefined {
 // the board's edge, some pins on it and some off (off-board.ts). `ref`: the ref it should have,
 // when it's free (a part from the To place list keeps its schematic's).
 export function placePart(part: Part, ref?: string): boolean {
-  if (partRefusal(part)) return false;
+  if (isReadOnly() || partRefusal(part)) return false;
   const twin = heldParts().find(other => other.instanceId === part.instanceId && other.kind === part.kind);
   if (twin) applyPartFacts(part, partFacts(twin));
   giveRef(part, twin?.ref ?? ref);
@@ -92,6 +93,7 @@ export function placePart(part: Part, ref?: string): boolean {
 // The step, or undefined when there was nothing to record, and the parts placed.
 export function placeNewParts(parts: Part[], refs: (string | undefined)[], more: IChange[] = [], first: IChange[] = []): {change?: IChange; placed: Part[]} {
   const placed: Part[] = [];
+  if (isReadOnly()) return {placed};
   const changes: IChange[] = [...first];
   parts.forEach((part, i) => {
     if (partRefusal(part)) return;
@@ -119,6 +121,7 @@ const catalogId = (part: Part) => part.kind === "ic" ? part.definitionId ?? "cus
 // for its kind, and selects them all. `more`: changes of the caller's made with them (a PCB's vias),
 // in the same step.
 export function placeItems(parts: Part[], lines: ILine[], more: IChange[] = []) {
+  if (isReadOnly()) return;
   const changes: IChange[] = [];
   for (const part of parts) {
     giveRef(part);
@@ -139,7 +142,7 @@ export function placeItems(parts: Part[], lines: ILine[], more: IChange[] = []) 
 
 // Removes a part as one undoable step. Returns false if it wasn't on the board.
 export function removePart(part: Part): boolean {
-  if (!takeOffBoard(part)) return false;
+  if (isReadOnly() || !takeOffBoard(part)) return false;
   HistoryState.record({type: "remove", kind: "part", part});
   return true;
 }

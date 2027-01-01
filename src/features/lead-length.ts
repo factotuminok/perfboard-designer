@@ -6,6 +6,7 @@ import {ToolState} from "../state/ToolState";
 import {setActiveTool} from "./active-tool";
 import type {PlacedStandardComponent} from "./standard-components/placed-standard-component";
 import {pinsRefusal} from "./off-board";
+import {isReadOnly} from "./read-only";
 
 // The context menu's Change Length for a two-lead part (a resistor, a diode…): one of its ends
 // moves to another hole while the other stays put, so the part gets longer or shorter (or turns
@@ -16,7 +17,7 @@ import {pinsRefusal} from "./off-board";
 // menu was opened on (its end lead, when there's no hole to go by).
 export function startLeadLength(part: PlacedStandardComponent, hole?: IDot) {
   // A surface-mount part's pads are as far apart as its package says.
-  if (part.getDefinition()?.smd) return;
+  if (isReadOnly() || part.getDefinition()?.smd) return;
   const [start, end] = part.getAnchorDots();
   const distance = (dot: IDot) => hole ? Math.hypot(dot.x - hole.x, dot.y - hole.y) : 0;
   const movesStart = !!hole && distance(start) < distance(end);
@@ -42,7 +43,7 @@ export function endAcrossEdge(part: PlacedStandardComponent, movesStart: boolean
 // the part across the board's edge. Returns whether the part is still on the board (an undo may
 // have taken it off while the tool was armed).
 export function finishLeadLength(part: PlacedStandardComponent, movesStart: boolean, to: IDot): boolean {
-  if (!PartState.parts.includes(part)) return false;
+  if (isReadOnly() || !PartState.parts.includes(part)) return false;
   const from = part.getAnchorDots();
   const fixed = movesStart ? from[1] : from[0];
   const moving = movesStart ? from[0] : from[1];

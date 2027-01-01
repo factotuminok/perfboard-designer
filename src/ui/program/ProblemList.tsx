@@ -4,6 +4,8 @@ import {sketchBuilder} from "../../sketch-worker";
 import {Icon} from "../components/Icon";
 import {cx} from "../lib/class-names";
 import {Said} from "./Said";
+import {isReadOnly} from "../../features/read-only";
+import {useEditor} from "../hooks/use-editor";
 
 // What the compiler has to say of the sketch: the mistakes first, each a click away from its place in the
 // code, with a button that mends it where there's one way to, and the library to add for a header that
@@ -20,6 +22,8 @@ interface ProblemListProps {
 }
 
 export function ProblemList({problems, looked, onGo, onFix, onAdd, onSearch}: ProblemListProps) {
+  // Every fix changes the program.
+  const readOnly = useEditor(isReadOnly);
   if (!problems.length) return <p className="program-hint">{looked ? "No mistakes found." : "What’s wrong with the sketch shows here as you write it."}</p>;
   const files = new Set(problems.map(({file}) => file));
   const errors = problems.filter(({kind}) => kind === "error"), others = problems.filter(({kind}) => kind !== "error");
@@ -38,8 +42,8 @@ export function ProblemList({problems, looked, onGo, onFix, onAdd, onSearch}: Pr
               <span className="problem-text"><Said text={text}/>{hint && <small><Said text={hint}/></small>}</span>
               <span className="problem-place">{files.size > 1 && `${file} `}line {line}</span>
             </button>
-            {fix && <button type="button" className="problem-fix" onClick={() => onFix(fix)}><Icon name="tools"/><Said text={fix.label}/></button>}
-            {looksFor && <MissingLibrary header={looksFor} onAdd={onAdd} onSearch={onSearch}/>}
+            {!readOnly && fix && <button type="button" className="problem-fix" onClick={() => onFix(fix)}><Icon name="tools"/><Said text={fix.label}/></button>}
+            {!readOnly && looksFor && <MissingLibrary header={looksFor} onAdd={onAdd} onSearch={onSearch}/>}
           </li>
         );
       })}

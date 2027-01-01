@@ -10,6 +10,7 @@ import {findDotAt} from "./dot-lookup";
 import {findPartAt} from "./placed-parts";
 import {requestRedraw} from "./redraw-request";
 import {wireEndHole, wireEndRefusal} from "./breadboard-holes";
+import {isReadOnly} from "./read-only";
 
 // Drawing a wire by dragging from one hole to another, in Select mode or with the wire tool (or a
 // solder path, with the solder path tool).
@@ -38,7 +39,7 @@ function isPinHole(dot: IDot): boolean {
 // The hole a press at (x, y) would drag a wire from, if it would.
 export function wireDragStartDot(x: number, y: number, finger: boolean): IDot | undefined {
   const tool = ToolState.active.kind;
-  if (tool !== "select" && !isRouteTool(ToolState.active)) return undefined;
+  if (isReadOnly() || (tool !== "select" && !isRouteTool(ToolState.active))) return undefined;
   const dot = DotState.hoverDot;
   if (!dot) return undefined;
   if (!finger && Math.hypot(x - dot.x, y - dot.y) > MOUSE_GRAB_RADIUS) return undefined;

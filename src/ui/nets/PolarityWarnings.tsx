@@ -6,6 +6,8 @@ import {layoutStore, setSheet} from "../layout/layout-store";
 import {Icon} from "../components/Icon";
 import {PartIcon} from "./PinList";
 import {partInfo} from "./part-info";
+import {isReadOnly} from "../../features/read-only";
+import {useEditor} from "../hooks/use-editor";
 
 // Polarized parts the supply rails show to be the wrong way round (src/project-file/polarity.ts):
 // an LED, an electrolytic capacitor or + and − pins backwards, or a diode straight across the
@@ -16,6 +18,7 @@ const sentence = (clause: string) => `${clause.charAt(0).toUpperCase()}${clause.
 
 export function PolarityWarnings({warnings, project}: {warnings: PolarityWarning[]; project: ProjectFile}) {
   const [open, setOpen] = useState(true);
+  const readOnly = useEditor(isReadOnly);
   if (!warnings.length) return null;
   const parts = partInfo(project);
   const show = (ref: string) => {
@@ -37,7 +40,7 @@ export function PolarityWarnings({warnings, project}: {warnings: PolarityWarning
                 <span className="polarity-detail">{sentence(warning.detail)}{warning.consequence ? ` ${warning.consequence}` : ""}</span>
               </span>
             </button>
-            {warning.kind === "standard-component" && (
+            {!readOnly && warning.kind === "standard-component" && (
               <button type="button" className="polarity-fix" title="Turn it round end to end: its leads swap holes"
                 onClick={() => turnPartRoundByRef(warning.ref)}>
                 <Icon name="turn-round"/>Turn round

@@ -19,6 +19,7 @@ import {reportUsage} from "../analytics";
 import {boardSnapshot} from "../project/save-project";
 import {applyPartFacts, factsFromPlan, partFacts, sameFacts} from "../part-facts";
 import {activeLayoutName, mountedPart, syncHeldParts} from "../layouts";
+import {isReadOnly} from "../read-only";
 
 // The open project's schematic as a document: changing it as one undoable step, opening it with a
 // project, and keeping it, its requirements and the board in step.
@@ -61,7 +62,9 @@ function keptSelection(schematic: SavedSchematic | undefined): SchematicItem[] {
 // of the parts on the board, and selects `selected` (else what's still there).
 export function changeSchematic(next: SavedSchematic | undefined, selected?: SchematicItem[], replaceCircuit = false) {
   const before = SchematicState.current;
+  if (next !== before && isReadOnly()) return;
   if (next === before) {
+    // Selecting changes nothing, in Preview too.
     if (selected) {
       SchematicState.selected = selected;
       requestRedraw();
@@ -169,6 +172,8 @@ export function wantFit() {
 // requirements, while they say what the schematic does, with its refs and parts as they are now.
 // Nothing recorded: the board's change was, or isn't undone. Returns whether anything changed.
 export function syncWithBoard(project: ProjectFile): boolean {
+  // Only looking at a file whose schematic is out of step mustn't change it.
+  if (isReadOnly()) return false;
   const schematic = SchematicState.current;
   if (!schematic) {
     const changed = SchematicState.outOfStep;
@@ -223,7 +228,7 @@ export function withSyncedSchematic(change: IChange): IChange {
 // requirements changed elsewhere (another program, an older editor).
 export function useSchematicConnections() {
   const schematic = SchematicState.current;
-  if (!schematic) return;
+  if (isReadOnly() || !schematic) return;
   const was = RequirementsState.current;
   const made = requirementsOf(schematic, was?.validate ?? true);
   RequirementsState.current = made;
@@ -246,7 +251,7 @@ export function tryLayout(make: () => SavedSchematic): SavedSchematic | undefine
 // changed elsewhere, or an imported netlist's.
 export async function redrawFromRequirements(ask = true): Promise<boolean> {
   const requirements = RequirementsState.current;
-  if (!requirements) return false;
+  if (isReadOnly() || !requirements) return false;
   if (ask && SchematicState.current && !await askConfirm(
     "Draw the schematic again?",
     "This replaces the drawing with a new layout of the required parts and connections. Undo restores the previous drawing.",
@@ -260,6 +265,7 @@ export async function redrawFromRequirements(ask = true): Promise<boolean> {
 // A new schematic drawn from these requirements (an imported netlist's), in place of the one there
 // is, and the board's required connections with it: one undoable step, nothing asked.
 export function drawSchematicOf(requirements: CircuitRequirements): boolean {
+  if (isReadOnly()) return false;
   const schematic = tryLayout(() => schematicFromRequirements(requirements, boardSnapshot()));
   if (!schematic) return false;
   if (schematic.symbols.length !== requirements.components.length) {
@@ -274,6 +280,7 @@ export function drawSchematicOf(requirements: CircuitRequirements): boolean {
 // A new schematic laid out from a build as it's wired (the one open, else `from`, the other one's
 // project file, called `name`), in place of the one there is (asking first).
 export async function drawFromBoard(from?: ProjectFile, name = activeLayoutName()): Promise<boolean> {
+  if (isReadOnly()) return false;
   const hasPlan = RequirementsState.current;
   if ((SchematicState.current || hasPlan?.nets.length || hasPlan?.components.length) && !await askConfirm(
     `Draw the schematic from the ${name}?`,
@@ -292,6 +299,7 @@ export async function drawFromBoard(from?: ProjectFile, name = activeLayoutName(
 // An empty schematic to draw on. The board's required connections follow it from then on, so
 // when it has some, asks first.
 export async function startSchematic(): Promise<boolean> {
+  if (isReadOnly()) return false;
   const requirements = RequirementsState.current;
   const some = !!requirements && (requirements.nets.length > 0 || requirements.components.some(component => component.part));
   if (some && !await askConfirm(
@@ -308,7 +316,7 @@ export async function startSchematic(): Promise<boolean> {
 // Takes the schematic out of the project, after asking. Its connections stay as the board's
 // required connections, to edit in the Nets panel from then on.
 export async function removeSchematic(): Promise<boolean> {
-  if (!SchematicState.current) return false;
+  if (isReadOnly() || !SchematicState.current) return false;
   if (!await askConfirm(
     "Delete the schematic?",
     "The drawing goes. What it connects stays as the board's required connections, and Undo brings the drawing back.",
@@ -327,7 +335,7 @@ export function turnPlannedSymbol(id: string): boolean {
   const schematic = SchematicState.current;
   const symbol = schematic?.symbols.find(item => item.id === id);
   const plan = symbol?.part;
-  if (!schematic || !symbol || plan?.kind !== "advanced-component" || !plan.rows || !plan.cols) return false;
+  if (isReadOnly() || !schematic || !symbol || plan?.kind !== "advanced-component" || !plan.rows || !plan.cols) return false;
   const turned: SchematicSymbol = {
     ...symbol,
     part: {

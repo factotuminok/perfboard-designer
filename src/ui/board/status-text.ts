@@ -14,6 +14,7 @@ import {selectionLabel} from "./selection-actions";
 import {BuildState} from "../../state/BuildState";
 import {boardWireLength} from "../../features/board-wire-lengths";
 import type {ILine} from "../../interfaces/line.interface";
+import {isReadOnly} from "../../features/read-only";
 
 // What the status line over the board says: what's selected, or what the active tool does next,
 // with the keys and gestures that apply as hints in brackets: "Wire [Click a start pad, or drag
@@ -31,6 +32,9 @@ const SELECTED_PART_COLOR = "#eaa96a";
 
 // "[a • b]", or nothing for no hints.
 const hints = (...list: string[]) => list.length ? ` [${list.join(" • ")}]` : "";
+
+// What the status says in Preview of why nothing can be changed, and how to.
+export const PREVIEW_HINT = "Switch to Edit (I) to change it";
 
 // A wire's length, as the build guide gives it: " · 20 mm, cut 28 mm", or for a lead off the board,
 // as drawn. Nothing for a solder bridge, or until the board's nets catch up with a change.
@@ -50,6 +54,10 @@ export function statusMessage(): StatusMessage {
   }
   const tool = ToolState.active;
   const selection = SelectionState.current;
+  if (isReadOnly()) {
+    if (!selection) return {text: `Preview${hints(PREVIEW_HINT, "Drag to pan")}`};
+    return {text: `${selectionLabel()}${hints("Preview", PREVIEW_HINT)}`, swatch: SELECTED_PART_COLOR};
+  }
   if (ViewState.solderSide && tool.kind === "select" && !selection && !SelectionState.adding) {
     const count = ViewState.solderJointCount;
     return {text: `Solder side, seen from below: ${count} joint${count === 1 ? "" : "s"} to solder${hints("Drag from a pad to draw a wire", "A square pad is pin 1")}`};
@@ -114,6 +122,8 @@ export function sameMessage(a: StatusMessage, b: StatusMessage): boolean {
 // shows those actions as buttons), and pans when it drags: it starts a wire by holding a pad.
 export function forTouch(text: string): string {
   return text
+    // A finger has no I: the switch is in the More sheet.
+    .replace(PREVIEW_HINT, "Switch to Edit in More to change it")
     .replace("Drag from a pad to draw a wire", "Hold a pad, then drag, to draw a wire")
     .replace("Drag from a pad to draw a trace", "Hold a pad, then drag, to draw a trace")
     .replace(", or drag pad to pad", "")

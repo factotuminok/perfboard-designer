@@ -9,6 +9,7 @@ import {toggleViaTool} from "../../features/pcb";
 import {Icon, IconName} from "../components/Icon";
 import {useEditor} from "../hooks/use-editor";
 import {cx} from "../lib/class-names";
+import {isReadOnly} from "../../features/read-only";
 
 // The tool modes as a row, for the phone's More sheet (wider screens have the tool rail): what a
 // tap on the board does when no part or wire is armed. Cut exists only on a stripboard. Beside them the
@@ -28,16 +29,17 @@ export function ToolModes() {
   const locked = useEditor(() => ViewState.solderSide || BuildState.on);
   const twoSided = useEditor(() => BoardState.isPcb && BoardState.setup.pcb?.layers === 2);
   const viaArmed = useEditor(() => ToolState.active.kind === "via");
+  const readOnly = useEditor(isReadOnly);
   return (
     <div className="tool-modes" id="toolModeSelector">
       {MODES.map(({mode, icon, label, title}) => (
         <button key={mode} className={cx("tool-mode-btn", active === mode && "active-mode")} data-mode={mode} title={title}
-          hidden={mode === "cut" && !stripboard} onClick={() => setActiveTool({kind: mode})}>
+          hidden={(mode === "cut" && !stripboard) || (readOnly && mode !== "select")} onClick={() => setActiveTool({kind: mode})}>
           <Icon name={icon} className="tool-icon"/>
           <span>{label}</span>
         </button>
       ))}
-      <button className={cx("tool-mode-btn", viaArmed && "active-mode")} hidden={!twoSided} onClick={toggleViaTool}
+      <button className={cx("tool-mode-btn", viaArmed && "active-mode")} hidden={!twoSided || readOnly} onClick={toggleViaTool}
         title="Via: a hole that joins the top and bottom copper">
         <Icon name="via" className="tool-icon"/>
         <span>Via</span>

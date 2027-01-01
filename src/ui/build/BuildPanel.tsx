@@ -17,6 +17,7 @@ import {BuildOrderEditor} from "./BuildOrderEditor";
 import {BuildProgressRing, BuildStepStrip} from "./BuildProgress";
 import {pointsAt} from "./points-at";
 import "./build.css";
+import {isReadOnly} from "../../features/read-only";
 
 // The right panel in build mode: the board's build guide, a step at a time. Its steps in order, each
 // with how much of it is done; the one showing open, with what to mind and a line per thing to put on
@@ -30,6 +31,7 @@ export function BuildPanel() {
   const guide = useEditor(currentBuildGuide);
   const editing = useEditor(() => BuildState.editing);
   const showNext = useEditor(() => BuildState.showNext);
+  const readOnly = useEditor(isReadOnly);
   if (editing) return <BuildOrderEditor guide={guide}/>;
   const built = guide.total > 0 && guide.doneCount === guide.total;
   return (
@@ -44,9 +46,11 @@ export function BuildPanel() {
           title="Show the parts of the steps to come, faintly" onClick={() => setShowNext(!showNext)}>
           <Icon name="eye"/><span>What's next</span>
         </button>
-        <button type="button" title="Change the order the board is built in, and name its steps" onClick={() => setBuildEditing(true)}>
-          <Icon name="pencil"/><span>Edit order</span>
-        </button>
+        {!readOnly && (
+          <button type="button" title="Change the order the board is built in, and name its steps" onClick={() => setBuildEditing(true)}>
+            <Icon name="pencil"/><span>Edit order</span>
+          </button>
+        )}
         <button type="button" title="Take every tick off and start again at the first step" disabled={!guide.doneCount}
           onClick={() => void resetBuildProgress()}>
           <Icon name="undo"/><span>Start again</span>

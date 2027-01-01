@@ -22,6 +22,7 @@ import {SchematicState} from "../../state/SchematicState";
 import {WorkspaceState} from "../../state/WorkspaceState";
 import {bringForward} from "../../features/schematic/workspace";
 import {isBreadboardBoard} from "../../project-file/board-kinds";
+import {isReadOnly} from "../../features/read-only";
 
 // To place: the required parts not on the board yet that come with what to place (an imported
 // schematic's, features/parts-to-place.ts), at the top of Required connections. Auto-place puts them
@@ -58,7 +59,9 @@ export function ToPlaceList({project}: {project: ProjectFile}) {
   const planned = project.requirements?.components.filter(part => part.part).length ?? 0;
   const canRedo = planned > parts.length || (planned > 0 && (project.wires.length > 0 ||
     (project.board.type === "stripboard" && project.board.cuts.length > 0)));
-  if (!parts.length && !running && !last && !canRedo) return null;
+  // Every control here places parts: Preview lists nothing to do.
+  const readOnly = useEditor(isReadOnly);
+  if (readOnly || (!parts.length && !running && !last && !canRedo)) return null;
 
   // On a phone the Nets sheet covers the board: put it away so the part can be tapped into place.
   const place = (componentId?: string) => {

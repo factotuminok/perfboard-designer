@@ -4,7 +4,7 @@ import {GRID_PITCH_PX, GridPos} from "../project-file/grid";
 import {partPins} from "../project-file/pin-positions";
 import {ProjectFile, SavedBoard} from "../project-file/project-file";
 import {layoutProjectWires} from "../project-file/wire-crossings";
-import {BoardView, isHovered, isSelected, PLAIN_VIEW, soleSelected} from "./board-view";
+import {BoardView, isHovered, isSelected, PLAIN_VIEW, handledItem} from "./board-view";
 import {boardLookFor} from "./board-looks";
 import {inkLook} from "./board-looks/ink-look";
 import {farWirePainter, INK_LABEL_SIZE, INK_REF_SIZE, inkPainter, inkProject, isInk} from "./ink";
@@ -278,7 +278,7 @@ function drawSolderSide(painter: Painter, project: ProjectFile, view: BoardView,
   drawSolderJoints(painter, project, width, build);
   drawSolderRefs(painter, project, width, ink ? INK_REF_SIZE : undefined);
   // The editor's marks, over the joints.
-  const sole = soleSelected(view);
+  const sole = handledItem(view);
   const handled = sole?.kind === "wire" ? project.wires[sole.index] : undefined;
   const refs = new Set(selectedBehind.map(part => part.entry.ref));
   painter.group({flipX: width}, () => {

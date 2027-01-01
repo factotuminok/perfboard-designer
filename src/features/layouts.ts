@@ -35,6 +35,7 @@ import {applyPartFacts, factsFor, partFacts, sameFacts} from "./part-facts";
 import {reportUsage} from "./analytics";
 import {onRedraw} from "./draw-canvas";
 import {isBreadboardBoard, isDrilledBoard, isPcbBoard} from "../project-file/board-kinds";
+import {isReadOnly} from "./read-only";
 
 // The project's layouts in the editor: its board (a perfboard or stripboard), its breadboard and
 // any other build in src/project-file/layouts.ts's list, the same circuit built several ways. One is
@@ -144,8 +145,9 @@ export function putLayout(layout: LayoutContents) {
 
 // Resize swaps whole grids. Older undo entries still point to the original live objects.
 export function replaceLayout(layout: LayoutContents, record = true) {
-  resetInteraction();
   const change = {type: "set", kind: "layout", from: activeLayout(), to: layout} as const;
+  if (isReadOnly()) return change;
+  resetInteraction();
   if (record) HistoryState.record(change);
   putLayout(layout);
   if (isDrilledBoard(layout.setup) && AutoplaceState.destinations.size) {
@@ -270,7 +272,8 @@ export function projectRefsBesides(id?: string): string[] {
 // value, colour or pin names changed here. Nothing recorded: the change made here was (or isn't
 // undone), and undoing it puts both back (undo-redo.ts). Returns whether anything changed.
 export function syncHeldParts(): boolean {
-  if (!LayoutState.held.size) return false;
+  // Only looking at a file whose builds are out of step mustn't change it.
+  if (isReadOnly() || !LayoutState.held.size) return false;
   let here: Map<string | undefined, Part> | undefined;
   let changed = false;
   for (const kind of LAYOUT_KINDS) {

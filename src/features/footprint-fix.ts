@@ -10,6 +10,7 @@ import {linePoints} from "./line-path";
 import {activeLayout, boardSnapshot} from "./project/save-project";
 import {applyAndRecord} from "./project/undo-redo";
 import {resetInteraction} from "./reset-interaction";
+import {isReadOnly} from "./read-only";
 
 // Putting right the footprints the catalog had wrong (src/project-file/footprint-fix.ts), one part's or every
 // one's on the layout that's open, as one step to undo. Only ever from a click.
@@ -23,6 +24,7 @@ const WHY: Record<Refusal, string> = {
 };
 
 export function fixFootprints(refs: readonly string[] = outdatedFootprints(boardSnapshot())) {
+  if (isReadOnly()) return;
   const before = boardSnapshot();
   let after = before;
   const fixed: string[] = [], refused: string[] = [], news: string[] = [];

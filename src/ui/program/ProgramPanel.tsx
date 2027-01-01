@@ -7,6 +7,7 @@ import {microcontrollers, programOf, type ProgrammedPart, selectedMicrocontrolle
 import {loadedProgram, runProgram} from "../../features/simulation/simulation-programs";
 import {setSimulating} from "../../features/simulation/simulate-mode";
 import {hasWifi} from "../../parts/microcontrollers";
+import {isReadOnly} from "../../features/read-only";
 import {type Program, servesPages} from "../../project-file/programs";
 import {progressText} from "../../sketch-worker";
 import {examplesFor, fitsCircuit} from "../../sketches";
@@ -66,6 +67,8 @@ function ProgramOf({mcu, parts}: {mcu: ProgrammedPart; parts: readonly Programme
   const phone = usePhoneLayout();
   const project = useEditor(() => ProjectState.current?.id);
   const program = useEditor(() => programOf(part));
+  // In Preview the sketch can be read and run, not changed.
+  const readOnly = useEditor(isReadOnly);
   const [begun, setBegun] = useState(!!program);
   const begins = !begun && !program;
   const [asked, setFile] = useState(MAIN_FILE);
@@ -111,6 +114,7 @@ function ProgramOf({mcu, parts}: {mcu: ProgrammedPart; parts: readonly Programme
   });
 
   const pick = ({id, name, code}: PickedSketch) => {
+    if (isReadOnly()) return;
     const replaces = !!programOf(part)?.code.trim();
     if (begins) putProgram(part, {code});
     showSketch();
@@ -124,6 +128,7 @@ function ProgramOf({mcu, parts}: {mcu: ProgrammedPart; parts: readonly Programme
   };
 
   const own = () => {
+    if (isReadOnly()) return;
     if (!program) putProgram(part, {code: EMPTY});
     showSketch();
     setPlace({file: MAIN_FILE, line: 3, column: 3});
@@ -153,6 +158,8 @@ function ProgramOf({mcu, parts}: {mcu: ProgrammedPart; parts: readonly Programme
   const add = async (library: RegistryLibrary, header?: string) => {
     try {
       const own = await addLibrary(part, library, kind);
+      // Preview since it was asked for.
+      if (isReadOnly()) return;
       // The sketch asks for the header already when that's what brought the library here.
       if (!header && own) include(own);
       else setNotice({says: <>{library.name} is added.</>});
@@ -248,12 +255,14 @@ function ProgramOf({mcu, parts}: {mcu: ProgrammedPart; parts: readonly Programme
         <span className="program-gap"/>
         {!begins && (
           <>
-            <Popover label={<>Examples<Icon name="chevron-down"/></>} title="Ready-made sketches" className="btn-quiet program-examples" boxClassName="is-examples">
-              {close => <ExampleList mcu={mcu} devices={devices} starter={starter} onPick={sketch => {
-                close();
-                pick(sketch);
-              }}/>}
-            </Popover>
+            {!readOnly && (
+              <Popover label={<>Examples<Icon name="chevron-down"/></>} title="Ready-made sketches" className="btn-quiet program-examples" boxClassName="is-examples">
+                {close => <ExampleList mcu={mcu} devices={devices} starter={starter} onPick={sketch => {
+                  close();
+                  pick(sketch);
+                }}/>}
+              </Popover>
+            )}
             <RunButton loaded={loaded} fits={canCompile(board.id)} some={!!program} onRun={() => void run()}/>
           </>
         )}
@@ -261,13 +270,15 @@ function ProgramOf({mcu, parts}: {mcu: ProgrammedPart; parts: readonly Programme
         <CloseButton/>
       </header>
 
-      {begins ? <SketchStart mcu={mcu} devices={devices} starter={starter} onPick={pick} onOwn={own}/> : (
+      {begins ? readOnly
+        ? <p className="program-hint">{ref} has no program. Switch to Edit to give it one.</p>
+        : <SketchStart mcu={mcu} devices={devices} starter={starter} onPick={pick} onOwn={own}/> : (
         <>
           {phone && <ProgramTabs {...counts}/>}
           <div className="program-sketch" hidden={phone && tabShown}>
             <div className="program-files">
-              <FileTabs part={part} program={program} file={file} mistakes={mistakes} onShow={setFile}/>
-              <SketchTools mcu={mcu} program={program} onEmptied={() => setBegun(false)}/>
+              <FileTabs part={part} program={program} file={file} mistakes={mistakes} onShow={setFile} readOnly={readOnly}/>
+              <SketchTools mcu={mcu} program={program} readOnly={readOnly} onEmptied={() => setBegun(false)}/>
             </div>
             {notice && (
               <p className="program-notice" role="status">
@@ -279,7 +290,7 @@ function ProgramOf({mcu, parts}: {mcu: ProgrammedPart; parts: readonly Programme
                 <button type="button" className="program-tool" aria-label="Dismiss" onClick={() => setNotice(undefined)}><Icon name="x"/></button>
               </p>
             )}
-            <SketchEditor name={`${project ?? ""}/${part}/${file}`} file={file} text={fileText(program, file)} problems={check.problems} host={host} {...(place ? {place} : {})}/>
+            <SketchEditor name={`${project ?? ""}/${part}/${file}`} file={file} text={fileText(program, file)} problems={check.problems} host={host} readOnly={readOnly} {...(place ? {place} : {})}/>
           </div>
           {phone ? tabShown && <div className="lower-body is-whole" role="tabpanel">{lowerPart}</div> : <ProgramLower {...counts}>{lowerPart}</ProgramLower>}
           <ProgramFoot mcu={mcu} mhz={circuit.mhz} status={status} {...(check.size ? {size: check.size} : {})}/>
@@ -304,7 +315,7 @@ function RunButton({loaded: {on, state, current}, fits, some, onRun}: {loaded: L
   );
 }
 
-function SketchTools({mcu, program, onEmptied}: {mcu: ProgrammedPart; program: Program | undefined; onEmptied: () => void}) {
+function SketchTools({mcu, program, readOnly, onEmptied}: {mcu: ProgrammedPart; program: Program | undefined; readOnly: boolean; onEmptied: () => void}) {
   const [copied, setCopied] = useState(false);
   const act = (close: () => void, run: () => unknown) => () => {
     close();
@@ -317,15 +328,15 @@ function SketchTools({mcu, program, onEmptied}: {mcu: ProgrammedPart; program: P
   };
   return (
     <div className="program-tools">
-      <button type="button" className="program-tool" title="Line up its lines (Shift+Alt+F)" aria-label="Tidy" onClick={() => tidy()}><Icon name="tidy"/></button>
-      <button type="button" className="program-tool" title="Find and replace (Ctrl+F)" aria-label="Find and replace" onClick={findInCode}><Icon name="search"/></button>
+      {!readOnly && <button type="button" className="program-tool" title="Line up its lines (Shift+Alt+F)" aria-label="Tidy" onClick={() => tidy()}><Icon name="tidy"/></button>}
+      <button type="button" className="program-tool" title={readOnly ? "Find (Ctrl+F)" : "Find and replace (Ctrl+F)"} aria-label={readOnly ? "Find" : "Find and replace"} onClick={findInCode}><Icon name="search"/></button>
       <Popover label={<Icon name="dots"/>} title="More" className="program-tool" boxClassName="is-menu">
         {close => (
           <>
-            <button type="button" onClick={act(close, async () => {
+            {!readOnly && <button type="button" onClick={act(close, async () => {
               const file = await pickFile(SKETCH_FILES);
               if (file) await takeSketchFiles([file], mcu.part);
-            })}>Open a sketch from a file…</button>
+            })}>Open a sketch from a file…</button>}
             <button type="button" disabled={!program} onClick={act(close, () => downloadSketch(mcu))}>Download for the Arduino IDE</button>
             <button type="button" disabled={!program} onClick={async () => {
               if (!await copyText(programOf(mcu.part)?.code ?? "")) return;
@@ -335,7 +346,7 @@ function SketchTools({mcu, program, onEmptied}: {mcu: ProgrammedPart; program: P
                 close();
               }, 900);
             }}>{copied ? "Copied" : "Copy the sketch"}</button>
-            <button type="button" className="is-danger" disabled={!program} onClick={act(close, remove)}>Remove the program…</button>
+            {!readOnly && <button type="button" className="is-danger" disabled={!program} onClick={act(close, remove)}>Remove the program…</button>}
           </>
         )}
       </Popover>

@@ -7,7 +7,8 @@ import {schematicPinKey} from "../../project-file/schematic/schematic-nets";
 import {pinEndAt} from "../../features/schematic/schematic-hit";
 import {sheetReach} from "../../features/schematic/schematic-view";
 import {connectionsOf} from "../../features/schematic/schematic-document";
-import {forTouch, type StatusMessage} from "../board/status-text";
+import {forTouch, PREVIEW_HINT, type StatusMessage} from "../board/status-text";
+import {isReadOnly} from "../../features/read-only";
 
 // What the status line over the schematic says: what's selected, or what the armed tool does
 // next, with its keys and gestures as hints in brackets, as the board's does (status-text.ts).
@@ -19,6 +20,7 @@ const LABEL_NAMES = {net: "Net label", power: "Power port", ground: "Ground"};
 
 export function schematicStatus(): StatusMessage {
   const schematic = SchematicState.current;
+  if (isReadOnly()) return previewStatus();
   if (!schematic) return {text: "No schematic yet"};
   const tool = SchematicState.tool;
   switch (tool.kind) {
@@ -70,6 +72,15 @@ export function schematicStatus(): StatusMessage {
   if (item?.kind === "text") return {text: `Text${hints("Drag to move", "Double-click to edit", "Del to delete")}`, swatch: SELECTED};
   if (item?.kind === "no-connect") return {text: `Not connected mark${hints("Del to delete")}`, swatch: SELECTED};
   return {text: `Schematic${hints("A to add a part", "Drag out of a pin's end to wire it", "Drag the sheet to pan", "Shift-drag to select")}`};
+}
+
+// In Preview: what's selected, and why nothing moves.
+function previewStatus(): StatusMessage {
+  const selected = SchematicState.selected;
+  if (!selected.length) return {text: `Preview${hints(PREVIEW_HINT, "Drag the sheet to pan")}`};
+  const [item] = selected;
+  const ref = selected.length === 1 && item.kind === "symbol" ? SchematicState.current?.symbols.find(symbol => symbol.id === item.id)?.ref : undefined;
+  return {text: `${ref ?? `${selected.length} selected`}${hints("Preview", PREVIEW_HINT)}`, swatch: SELECTED};
 }
 
 // What's under the pointer, along the schematic's foot: a pin's end with its net ("R1 pin 2 ·

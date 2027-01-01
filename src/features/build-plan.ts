@@ -5,6 +5,7 @@ import {HistoryState} from "../state/HistoryState";
 import {redrawCanvas} from "./draw-canvas";
 import {reportUsage} from "./analytics";
 import {buildChanged, currentBuildGuide} from "./build-guide";
+import {isReadOnly} from "./read-only";
 
 // Changing the order a board is built in (the Build panel's Edit order): moving a part or wire to
 // another step, adding, moving, naming and removing steps, or going back to the automatic order.
@@ -28,7 +29,7 @@ function editableSteps(): EditableStep[] {
 
 export function setBuildPlan(plan: SavedBuildPlan | undefined) {
   const before = BuildState.plan;
-  if (JSON.stringify(before) === JSON.stringify(plan)) return;
+  if (isReadOnly() || JSON.stringify(before) === JSON.stringify(plan)) return;
   BuildState.plan = plan;
   HistoryState.record({type: "set", kind: "build", from: before, to: plan});
   buildChanged();

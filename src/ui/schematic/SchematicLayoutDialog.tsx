@@ -8,6 +8,7 @@ import {SchematicState} from "../../state/SchematicState";
 import {Modal} from "../components/Modal";
 import {useEditor} from "../hooks/use-editor";
 import "./schematic-layout.css";
+import {isReadOnly} from "../../features/read-only";
 
 // Accept references as written on the sheet, case-insensitively. A typo should never
 // quietly move a part into a different section from the one requested.
@@ -69,7 +70,7 @@ export function SchematicLayoutDialog({onClose}: {onClose: () => void}) {
   const unchanged = next && JSON.stringify(sheet) === JSON.stringify(next);
 
   const apply = () => {
-    if (!next || unchanged) return;
+    if (isReadOnly() || !next || unchanged) return;
     changeSchematic(next, []);
     fitSchematic();
     onClose();

@@ -24,6 +24,7 @@ import {moveBuildItem} from "./build-plan";
 import {saveBuildProgress} from "./build-ticks";
 import {readBuildProgress} from "./project/project-store";
 import {setSolderSide} from "./solder-view";
+import {isReadOnly} from "./read-only";
 
 // Build mode (the board bar's Build, G): the board shown a step at a time while it's built, with its
 // build guide (src/project-file/build-order.ts) in the right panel. Each step's parts appear on the
@@ -184,7 +185,8 @@ export function setShowNext(on: boolean) {
 // The panel's Edit order on or off. Editing starts at the step showing, and Done goes back to building
 // at the step that was being changed.
 export function setBuildEditing(on: boolean) {
-  if (BuildState.editing === on) return;
+  // Changing the order changes the project; leaving it doesn't.
+  if (BuildState.editing === on || (on && isReadOnly())) return;
   const before = currentBuildGuide();
   const key = before.steps[before.step]?.items[0]?.key;
   BuildState.editing = on;

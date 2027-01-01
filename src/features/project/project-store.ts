@@ -13,6 +13,7 @@
 //                       showing and what's been ticked off (only once it's been built a bit)
 //   project-see-through:<id>  the parts shown see-through (see-through.ts), by instanceId (only
 //                       while some are)
+//   project-mode:<id>   "preview" while it's in Preview (project-mode.ts); absent, it's in Edit
 //   project-simulation:<id>  what's set of its circuit in Simulate mode (simulation/): supplies' voltages,
 //                       switches' and knobs' places, what the scope is on (only once something is)
 //   project-post:<id>   the build published from it (build-posts/build-posts.ts): which one, the board it
@@ -21,6 +22,7 @@
 // Storage only, no editor state. Writes throw when storage is turned off or full.
 
 import {writeDraft} from "../build-posts/draft-store";
+import type {ProjectMode} from "../../state/ModeState";
 import {STORED_ID} from "../../project-file/share-link";
 import type {SimulationRecord} from "../simulation/simulation-state";
 
@@ -40,6 +42,7 @@ const SERVER_PREFIX = "project-server:";
 const SERVER_DELETED_PREFIX = "project-server-deleted:";
 const BUILD_PREFIX = "project-build:";
 const SEE_THROUGH_PREFIX = "project-see-through:";
+const MODE_PREFIX = "project-mode:";
 const SIMULATION_PREFIX = "project-simulation:";
 const POST_PREFIX = "project-post:";
 const LAST_OPEN_KEY = "current-project";
@@ -145,6 +148,7 @@ export function deleteStoredProject(id: string, forAccount = true) {
   localStorage.removeItem(SERVER_PREFIX + id);
   localStorage.removeItem(BUILD_PREFIX + id);
   localStorage.removeItem(SEE_THROUGH_PREFIX + id);
+  localStorage.removeItem(MODE_PREFIX + id);
   localStorage.removeItem(SIMULATION_PREFIX + id);
   if (localStorage.getItem(POST_PREFIX + id)) {
     void writeDraft("project:" + id).catch(() => undefined);
@@ -418,6 +422,17 @@ export function readSeeThroughParts(id: string): string[] {
 export function writeSeeThroughParts(id: string, parts: string[]) {
   if (parts.length) localStorage.setItem(SEE_THROUGH_PREFIX + id, JSON.stringify(parts));
   else localStorage.removeItem(SEE_THROUGH_PREFIX + id);
+}
+
+// Whether a project is edited or only previewed in this browser: not in the file, as it's how this
+// user looks at it.
+export function readProjectMode(id: string): ProjectMode {
+  return localStorage.getItem(MODE_PREFIX + id) === "preview" ? "preview" : "edit";
+}
+
+export function writeProjectMode(id: string, mode: ProjectMode) {
+  if (mode === "preview") localStorage.setItem(MODE_PREFIX + id, mode);
+  else localStorage.removeItem(MODE_PREFIX + id);
 }
 
 // What's set of a project's circuit in Simulate mode (simulation/simulate-mode.ts): not in the file, as

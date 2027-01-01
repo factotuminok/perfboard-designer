@@ -1,5 +1,6 @@
 import {programOf, setProgram} from "../../features/programs";
 import {requestRedraw} from "../../features/redraw-request";
+import {isReadOnly} from "../../features/read-only";
 import {MAIN_FILE, type Program} from "../../project-file/programs";
 import {createStore} from "../lib/store";
 
@@ -25,6 +26,8 @@ function withText(program: Program | undefined, file: string, text: string): Pro
 
 /** Puts a program into a part and says when it couldn't be: it's kept on screen either way. */
 export function putProgram(part: string, program: Program | undefined, redraw = requestRedraw): boolean {
+  // Refused for Preview, not for its length.
+  if (isReadOnly()) return false;
   const kept = setProgram(part, program, redraw);
   if (textStore.get().tooLong === kept) textStore.set({tooLong: !kept});
   return kept;

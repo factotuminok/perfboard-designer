@@ -24,6 +24,7 @@ import {nextBuildStep, previousBuildStep, toggleBuildMode} from "./build-mode";
 import {toggleSimulation, toggleSimulationPaused} from "./simulation/simulate-mode";
 import {toggleTraceSide} from "./pcb";
 import {SimulationState} from "./simulation/simulation-state";
+import {toggleProjectMode} from "./project/project-mode";
 
 // Text selected on the page (in a panel) is what Ctrl+C copies, not the board's selection.
 const pageTextSelected = () => !(window.getSelection()?.isCollapsed ?? true);
@@ -79,6 +80,7 @@ export function registerEditorShortcuts() {
   add("x", "See through chips and modules, to work on what's under them.", toggleSeeThroughAll, {when: fromAbove});
   add("l", "Show or hide the ratsnest: lines for the required connections not wired yet.", toggleRatsnest);
   add("g", "Build mode: the board a step at a time as you build it, ticking off each part.", toggleBuildMode, {when: soldered});
+  add("i", "Switch between Edit and Preview, where nothing can be changed.", toggleProjectMode, {global: true});
   add("o", "Simulate: run the circuit, or stop it.", toggleSimulation, {global: true});
   add("o", "Pause the running circuit, or go on.", toggleSimulationPaused, {shift: true, global: true, when: () => SimulationState.on});
   add("ArrowLeft", "In build mode, the step before or after.", previousBuildStep, {when: building});

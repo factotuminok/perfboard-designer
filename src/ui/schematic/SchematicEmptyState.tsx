@@ -12,6 +12,7 @@ import {otherLayoutProject, otherLayouts} from "../../features/breadboard";
 import type {LayoutKind} from "../../project-file/layouts";
 import {usePhoneLayout} from "../hooks/use-media-query";
 import {importExtensions, importNetlistFromFile, importSources} from "../integrations/import-netlist";
+import {isReadOnly} from "../../features/read-only";
 
 // Over the schematic's pane while the project has none: what a schematic is for, and the ways to
 // start one: from the board as it's wired, from the required connections (an imported netlist's),
@@ -35,7 +36,9 @@ export function SchematicEmptyState() {
     return !!requirements && (requirements.nets.length > 0 || requirements.components.some(component => component.part));
   });
   const phone = usePhoneLayout();
-  if (has) return null;
+  // Every way to start changes the project; the status says it's in Preview.
+  const readOnly = useEditor(isReadOnly);
+  if (has || readOnly) return null;
   return (
     <div className="empty-board schematic-empty">
       <div className="empty-board-card" role="note" aria-labelledby="schematicEmptyTitle">

@@ -28,6 +28,7 @@ import {wirePoints} from "../project-file/wire-path";
 import type {Program} from "../project-file/programs";
 import {partPins} from "../project-file/pin-positions";
 import {addVias, setupChangeSince, viasOnTraces} from "./pcb-change";
+import {isReadOnly} from "./read-only";
 
 // Copy, cut, paste and duplicate for the selected parts and wires (Ctrl+C, X, V and D, and the
 // selection bar's Duplicate). A copy is their project-file entries with every hole counted from
@@ -247,6 +248,7 @@ export function copySelection() {
 
 // Ctrl+X: copies the selected parts and wires, then deletes them.
 export function cutSelection() {
+  if (isReadOnly()) return;
   const copy = copyOf(SelectionState.parts, SelectionState.lines);
   if (!copy) return;
   clipboard = copy;
@@ -258,7 +260,7 @@ export function cutSelection() {
 // Ctrl+V: what was copied, with its top-left corner at the hole under the pointer (moved back
 // onto the board if it would hang off it), or else beside where it was copied from.
 export function pasteClipboard() {
-  if (!clipboard) return;
+  if (isReadOnly() || !clipboard) return;
   if (!BoardState.isPcb && clipboard.wires.some(wire => wire.kind === "trace")) {
     void tell("Can't paste these wires", "PCB traces only go on a PCB. Copy the parts and wires without the traces.");
     return;
@@ -293,6 +295,7 @@ export function pasteClipboard() {
 // Ctrl+D or the selection bar's Duplicate: a copy of the selected parts and wires beside them,
 // where there's room, leaving what's been copied alone.
 export function duplicateSelection() {
+  if (isReadOnly()) return;
   const copy = copyOf(SelectionState.parts, SelectionState.lines);
   if (!copy) return;
   const corner = placeFor(copy);

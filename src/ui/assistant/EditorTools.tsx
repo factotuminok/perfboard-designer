@@ -13,6 +13,7 @@ import type {ProjectFile} from "../../project-file/project-file";
 import {useEditor} from "../hooks/use-editor";
 import {usePhoneLayout} from "../hooks/use-media-query";
 import {openFromChat} from "./Assistant";
+import {isReadOnly} from "../../features/read-only";
 
 function Picture({project, schematic}: {project: ProjectFile; schematic: boolean}) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -123,16 +124,18 @@ export function LayoutPreview({draft, close}: {draft: LayoutDraft; close: () => 
   const [status, setStatus] = useState<"ready" | "dismissed" | "applied">("ready");
   const phone = usePhoneLayout();
   const stale = useEditor(() => status === "ready" && editBase().stamp !== draft.stamp);
+  const readOnly = useEditor(isReadOnly);
   if (status !== "ready") return <small>{status === "applied" ? "Layout applied. Use Undo to restore the previous drawing." : "Dismissed"}</small>;
   return <section className="ai-review ai-tools" aria-label="Schematic layout">
     <strong>Proposed schematic layout</strong>
     <Picture project={draft.project} schematic/>
     <p>Connections and physical placement stay unchanged.</p>
     {stale && <p role="alert">The circuit changed. Request a fresh layout.</p>}
+    {readOnly && <p role="alert">This project is in Preview. Switch to Edit to apply the layout.</p>}
     <div className="ai-controls">
       <button onClick={() => setStatus("dismissed")}>Dismiss</button>
-      <button className="btn-accent" disabled={stale} onClick={() => {
-        if (editBase().stamp !== draft.stamp || !draft.project.schematic) return;
+      <button className="btn-accent" disabled={stale || readOnly} onClick={() => {
+        if (isReadOnly() || editBase().stamp !== draft.stamp || !draft.project.schematic) return;
         changeSchematic(draft.project.schematic);
         wantFit();
         showWorkspace("schematic");

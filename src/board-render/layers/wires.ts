@@ -3,7 +3,7 @@ import {SavedWire} from "../../project-file/project-file";
 import {WireHop} from "../../project-file/wire-crossings";
 import {WireEndFittings, WireFitting} from "../../project-file/wire-fittings";
 import {holesAlong, isBottomWire, isSolderPath, isTrace, solderPathHoles, wireLegs, wirePoints} from "../../project-file/wire-path";
-import {BoardView, isHovered, isSameItem, isSelected, soleSelected} from "../board-view";
+import {BoardView, isHovered, isSameItem, isSelected, handledItem} from "../board-view";
 import {Painter, Point} from "../painter/painter";
 import {
   DEFAULT_WIRE_COLOR, DEFAULT_WIRE_WIDTH, HOLE_RADIUS, OVER_EDGE_COLOR, PAD_RADIUS, PX_PER_MM, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_JOINT_RADIUS,
@@ -114,7 +114,7 @@ export function drawWires(painter: Painter, wires: SavedWire[], hops: WireHop[],
     const width = widthOf(wire);
     const item = {kind: "wire", index} as const;
     // Selected with other things, it can't be bent there: the glow, but no handles.
-    const handles = isSameItem(soleSelected(view), item);
+    const handles = isSameItem(handledItem(view), item);
     // A glow along it, and a handle on each end.
     drawGlow(painter, line, width, view, index);
     if (handles) for (const end of ends) painter.circle(end.x, end.y, width + 3, {fill: SELECTION_COLOR});
@@ -190,7 +190,7 @@ export function drawSolderPaths(painter: Painter, wires: SavedWire[], view: Boar
     drawSolderPathGlow(painter, wire, view, index);
     if (netColors) drawNetTrail(painter, line, netColors[index]);
     else drawSolderPath(painter, wire);
-    if (isSameItem(soleSelected(view), item)) drawWireHandles(painter, wire);
+    if (isSameItem(handledItem(view), item)) drawWireHandles(painter, wire);
   });
 }
 
@@ -422,7 +422,7 @@ export function drawLeads(
     const line = leadLine(wire, ends);
     const width = widthOf(wire);
     const item = {kind: "wire", index} as const;
-    const handles = isSameItem(soleSelected(view), item);
+    const handles = isSameItem(handledItem(view), item);
     if (isSelected(view, item)) {
       painter.line(line, {paint: SELECTION_COLOR, width: width + 6, cap: "round", join: "round"});
       if (handles) for (const end of [line[0], line[line.length - 1]]) painter.circle(end.x, end.y, width + 3, {fill: SELECTION_COLOR});

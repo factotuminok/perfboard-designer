@@ -3,6 +3,7 @@ import {DotState} from "../state/DotState";
 import {SelectionState} from "../state/SelectionState";
 import {askText} from "./ask-dialog";
 import {requestRedraw} from "./redraw-request";
+import {isReadOnly} from "./read-only";
 
 // A hole's note ("+9V", "to battery"), shown under it: adding, removing and moving one. Kept free
 // of draw-canvas so the note tool, which draw-canvas reaches through the tool registry, doesn't
@@ -12,13 +13,13 @@ import {requestRedraw} from "./redraw-request";
 // no pad to write on.
 export async function addDescriptionToDot(targetDot?: IDot): Promise<void> {
   const dot = targetDot || SelectionState.dot || DotState.hoverDot;
-  if (!dot || dot.offBoard || dot.noHole) return;
+  if (isReadOnly() || !dot || dot.offBoard || dot.noHole) return;
   const description = await askText({
     title: "Pad note",
     value: dot.description || "",
     placeholder: "e.g. to 9V battery, solder last",
   });
-  if (description === null) return;
+  if (description === null || isReadOnly()) return;
   dot.description = description.trim() ? description.trim() : undefined;
   SelectionState.clear("dot");
   requestRedraw();
@@ -27,7 +28,7 @@ export async function addDescriptionToDot(targetDot?: IDot): Promise<void> {
 // Takes the note off the selected hole.
 export function removeNoteFromSelectedHole() {
   const dot = SelectionState.dot;
-  if (!dot) return;
+  if (isReadOnly() || !dot) return;
   dot.description = null;
   requestRedraw();
 }
@@ -37,7 +38,7 @@ export function removeNoteFromSelectedHole() {
 export function moveNoteToHoveredHole() {
   const from = SelectionState.dot;
   const to = DotState.hoverDot;
-  if (!from || !to || from === to || to.offBoard || to.noHole) return;
+  if (isReadOnly() || !from || !to || from === to || to.offBoard || to.noHole) return;
   to.description = from.description;
   from.description = undefined;
   SelectionState.clear("dot");

@@ -1412,6 +1412,25 @@ redraw. History is cleared whenever the board is replaced (load, reset, resize) 
 > **Extend: a new undoable change.** Add its variant to `IChange`, handle it both ways in
 > `applyChange()`, and call `HistoryState.record` where the change happens.
 
+### Preview: the read-only gate
+
+A project is in Edit or Preview (`ModeState`, kept per project as `project-mode:<id>` in this
+browser, never in the file; `src/features/project/project-mode.ts` switches it, putting down drags,
+tools and runs and saving first). `isReadOnly()` (`src/features/read-only.ts`) says whether the
+open project may change, and is a leaf, so anything can ask it, and another reason to lock a
+project only has to be added there.
+
+> **Rule: a new way to change a project asks `isReadOnly()` first.** Ask where the change starts,
+> not at `HistoryState.record`: most edits mutate before they record, and some never record.
+
+It's asked at the shared funnels (`setActiveTool()`, `setSchematicTool()`, `pressBoard()`,
+`shiftItems()`, `routeWire()`, `placePart()`, `changeSchematic()`, `replaceLayout()`,
+`changePcbSetup()`, `setProgram()`…) and at each command without one, again after anything awaited,
+and by the automatic writes (`syncWithBoard()`, `syncHeldParts()`). Behind them, `saveNow()` in
+Preview refuses a file that differs from what was last saved (but for `customIcs`), warns which
+parts differ and reloads the stored project once. A reload from outside (another tab, server or
+account sync) goes through as always.
+
 ## 8. Project file and persistence
 
 **The format** lives in `src/project-file/`, pure code shared by the editor, the 3D viewer and the

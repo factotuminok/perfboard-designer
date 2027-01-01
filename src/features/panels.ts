@@ -5,10 +5,12 @@ import {activeLayout, boardSnapshot} from "./project/save-project";
 import {layoutFromEntries} from "./layouts";
 import {applyAndRecord} from "./project/undo-redo";
 import type {IChange} from "../interfaces/change.interface";
+import {isReadOnly} from "./read-only";
 
 // Keep the original live objects in history. Wire ends and cuts in a custom
 // build order, and what's ticked off in the build guide, must move in the same undo step as the board.
 export function changePanels(edit: PanelEdit): string | undefined {
+  if (isReadOnly()) return;
   const project = boardSnapshot();
   let next;
   try {

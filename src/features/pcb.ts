@@ -12,6 +12,7 @@ import {setActiveTool} from "./active-tool";
 import {askConfirm} from "./ask-dialog";
 import {redrawCanvas} from "./draw-canvas";
 import {changePcbSetup} from "./pcb-change";
+import {isReadOnly} from "./read-only";
 
 // The open PCB's settings, as the PCB section and the tools change them: its sides, its design rules and
 // whether its holes are plated (each one undoable step, pcb-change.ts), the copper side and width new traces
@@ -25,11 +26,13 @@ const isTopTrace = (line: ILine) => line.kind === "trace" && line.side !== "bott
 export async function setPcbLayers(layers: 1 | 2): Promise<boolean> {
   const pcb = BoardState.setup.pcb;
   if (!pcb || pcb.layers === layers) return true;
+  if (isReadOnly()) return false;
   const top = layers === 1 ? LineState.lines.reduce((count, line) => count + Number(isTopTrace(line)), 0) : 0;
   const vias = layers === 1 ? pcb.vias.length : 0;
   if (top || vias) {
     const what = [top ? `${top} top trace${top === 1 ? "" : "s"}` : "", vias ? `${vias} via${vias === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
     if (!await askConfirm("Make the board single-sided?", `A single-sided board has copper on the bottom only, so this removes ${what}. Undo restores them.`, "Make single-sided", true)) return false;
+    if (isReadOnly()) return false;
   }
   const changes: IChange[] = [];
   if (top) {
@@ -50,7 +53,7 @@ export async function setPcbLayers(layers: 1 | 2): Promise<boolean> {
 // drill as wide as its pad), so a field shows the old value again.
 export function setPcbRule(name: keyof PcbRules, mm: number): boolean {
   const pcb = BoardState.setup.pcb;
-  if (!pcb || refusedRule(pcb.rules, {[name]: mm})) return false;
+  if (isReadOnly() || !pcb || refusedRule(pcb.rules, {[name]: mm})) return false;
   if (changePcbSetup({rules: {[name]: mm}})) redrawCanvas();
   return true;
 }
@@ -83,7 +86,7 @@ export function setTraceWidthChoice(width: typeof ToolState.traceWidth) {
 // Replaces the selected trace by a changed copy, in its place in the drawing order: one undoable step.
 function changeSelectedTrace(change: Partial<ILine>) {
   const line = SelectionState.line;
-  if (!line || line.kind !== "trace") return;
+  if (isReadOnly() || !line || line.kind !== "trace") return;
   const changed: ILine = {...line, ...change};
   if (changed.side === "top") delete changed.side;
   LineState.lines[LineState.lines.indexOf(line)] = changed;

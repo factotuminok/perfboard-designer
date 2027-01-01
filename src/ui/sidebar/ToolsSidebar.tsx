@@ -15,6 +15,8 @@ import {BuildModeSheetButton} from "../build/BuildModeSheetButton";
 import {useEditor} from "../hooks/use-editor";
 import {WorkspaceState} from "../../state/WorkspaceState";
 import {SchematicToolModes} from "../schematic/SchematicToolRail";
+import {ModeSwitch} from "../header/ModeSwitch";
+import {isReadOnly} from "../../features/read-only";
 
 // The schematic uses the whole panel for parts. The board also has wire and board settings.
 // The rail (on a phone, the bottom toolbar) opens each half separately unless pinned.
@@ -31,6 +33,8 @@ export function ToolsSidebar() {
   const schematic = useEditor(() => WorkspaceState.focus === "schematic");
   const breadboard = useEditor(() => BoardState.isBreadboard);
   const pcb = useEditor(() => BoardState.isPcb);
+  // Preview has no parts to add and nothing to set up: only a phone's sheet stays, for its switch.
+  const readOnly = useEditor(isReadOnly);
   const sheetOpen = sheet === "add" || sheet === "more";
   const floating = !phone && !shown && sheetOpen;
   const titles = !phone ? PANEL_TITLES : schematic ? SCHEMATIC_SHEET_TITLES : SHEET_TITLES;
@@ -57,6 +61,8 @@ export function ToolsSidebar() {
     if (sheetOpen && aside.current) aside.current.scrollTop = 0;
   }, [sheet, sheetOpen]);
 
+  if (readOnly && !phone) return null;
+
   return (
     <aside id="controls" ref={aside} data-view={view}
       className={cx("tool-panel", !shown && !sheetOpen && "sidebar-collapsed", sheetOpen && "sheet-open", floating && "tools-popover")}>
@@ -64,10 +70,13 @@ export function ToolsSidebar() {
         <span id="controlsSheetTitle">{titles[view ?? "more"]}</span>
         <button className="sheet-close" aria-label="Close" onClick={() => setSheet(undefined)}>✕</button>
       </div>
-      {phone && (schematic ? <SchematicToolModes/> : <ToolModes/>)}
+      {phone && <ModeSwitch id="sheetModeSwitch"/>}
+      {phone && (schematic ? !readOnly && <SchematicToolModes/> : <ToolModes/>)}
       {phone && !schematic && !breadboard && <BuildModeSheetButton/>}
-      <ComponentsSection floating={floating && view === "add"}/>
-      {!schematic && <><WireSection/>{breadboard ? <BreadboardSection/> : pcb ? <PcbSection/> : <BoardSection/>}</>}
+      {!readOnly && <>
+        <ComponentsSection floating={floating && view === "add"}/>
+        {!schematic && <><WireSection/>{breadboard ? <BreadboardSection/> : pcb ? <PcbSection/> : <BoardSection/>}</>}
+      </>}
     </aside>
   );
 }

@@ -25,6 +25,7 @@ import {BreadboardAction, reportUsage} from "./analytics";
 import {replaceRequirements} from "./required-nets";
 import {toggleRatsnest} from "./ratsnest-view";
 import {placeRequiredParts, requiredPartsToPlace} from "./parts-to-place";
+import {isReadOnly} from "./read-only";
 
 // The breadboard in the editor (src/features/layouts.ts has it as one of the project's layouts):
 // its size, how many of them there are and where each stands, and what goes between a layout and the
@@ -101,7 +102,7 @@ interface BreadboardChange {
 // The breadboards made `setup`, as one undoable step.
 export async function setBreadboardSetup(setup: BreadboardSetup, {action, removed}: BreadboardChange): Promise<boolean> {
   const next = breadboardBoard(setup);
-  if (!BoardState.isBreadboard || sameBreadboards(next, BoardState.breadboard)) return false;
+  if (isReadOnly() || !BoardState.isBreadboard || sameBreadboards(next, BoardState.breadboard)) return false;
   // As it's given, since the letters left in it say which of the boards stay.
   const {entries, dropped} = resizedBreadboard(savedLayout(activeLayout()), setup);
   const lost = Object.entries({part: dropped.parts, wire: dropped.wires, note: dropped.notes})
@@ -110,6 +111,7 @@ export async function setBreadboardSetup(setup: BreadboardSetup, {action, remove
     const what = lost.length > 1 ? `${lost.slice(0, -1).join(", ")} and ${lost[lost.length - 1]}` : lost[0];
     const {title, why, confirm} = questionFor(action, next.size, removed);
     if (!await askConfirm(title, `This removes ${what} ${why}. Undo brings everything back.`, confirm, true)) return false;
+    if (isReadOnly()) return false;
   }
   const tool = ToolState.active;
   replaceLayout(layoutFromEntries(entries));
@@ -178,7 +180,7 @@ export function canBuildOtherCircuit(): boolean {
 // layouts are checked against it from then on. Then the first part is armed to place.
 export function buildOtherCircuit(source: LayoutKind | undefined = circuitSourcesHere().find(candidate => candidate.parts)?.kind): boolean {
   const other = source && source !== LayoutState.active ? otherLayoutProject(source) : undefined;
-  if (!other) return false;
+  if (isReadOnly() || !other) return false;
   const circuit = circuitFromBoard(other);
   if (!circuit.components.length) return false;
   replaceRequirements(circuit);

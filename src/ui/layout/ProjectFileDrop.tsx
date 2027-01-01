@@ -4,6 +4,7 @@ import {closeDialog} from "../dialogs/dialog-store";
 import {importProjectFiles} from "../../features/project/current-project";
 import {importExtensions, importNetlistFile, importSources, isNetlistFile} from "../integrations/import-netlist";
 import {isSketchFile} from "../../features/programs";
+import {isReadOnly} from "../../features/read-only";
 
 // A project file dragged onto the page, anywhere on it, opens as a new project, as File › Import
 // Project from File does, a schematic's netlist (KiCad's .net) opens in the netlist import, as
@@ -20,7 +21,9 @@ export function ProjectFileDrop() {
         <Icon name="board" className="icon file-drop-icon"/>
         <strong>Drop a project file to open it</strong>
         <span>It opens as a new project. The one you have open stays saved.</span>
-        <span>Or drop a {importSources()} netlist ({importExtensions()}) to bring its parts and connections onto this board, or an Arduino sketch (.ino) for its microcontroller.</span>
+        <span>{isReadOnly()
+          ? "This project is in Preview, so a netlist or a sketch dropped on it changes nothing."
+          : `Or drop a ${importSources()} netlist (${importExtensions()}) to bring its parts and connections onto this board, or an Arduino sketch (.ino) for its microcontroller.`}</span>
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ import {Selection, SelectionState} from "../state/SelectionState";
 import {buildDotIndex, dotPositionKey, findNearestDot} from "./dot-lookup";
 import {linePoints, setLinePoints} from "./line-path";
 import {isOnBoardPoint, isSmdPart, pinsStraddleEdge} from "./off-board";
+import {isReadOnly} from "./read-only";
 
 // Moving placed parts by dragging them, hole to hole: one part, or with several things selected,
 // every selected part and wire together. One undoable step either way.
@@ -68,7 +69,7 @@ export function beginDrag(parts: Part[], lines: ILine[], x: number, y: number, p
 // caller only repaints when it has to.
 export function updateDrag(x: number, y: number): boolean {
   const {parts, lines, grabDot, dotIndex} = DragState;
-  if (!isDragging() || !grabDot || !dotIndex) return false;
+  if (isReadOnly() || !isDragging() || !grabDot || !dotIndex) return false;
 
   // A spacer can travel directly between a grid hole and a corner drill.
   // Don't apply that fractional displacement to other parts or wires.
@@ -127,6 +128,7 @@ function landAcrossBreadboard(pointer: IDot): boolean | undefined {
 // it, a part goes in one step, all of it, but for a surface-mount part, which stays on the board. A PCB's
 // traces stay on the board, and the vias on them move with them.
 export function shiftItems(parts: Part[], lines: ILine[], deltaX: number, deltaY: number, dotIndex: Map<string, IDot>): boolean {
+  if (isReadOnly()) return false;
   // Holes that are *already* off the grid are exempt: placement never checked that a part fits,
   // so a part placed overhanging an edge would otherwise be impossible to move anywhere at all.
   // So is a part already across the edge (one from a file), which may move on until it's clear.

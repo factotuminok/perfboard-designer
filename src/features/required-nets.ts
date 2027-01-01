@@ -10,6 +10,7 @@ import {HistoryState} from "../state/HistoryState";
 import {RequirementsState} from "../state/RequirementsState";
 import {SelectionState} from "../state/SelectionState";
 import {ToolState} from "../state/ToolState";
+import {isReadOnly} from "./read-only";
 
 // Editing the open project's required connections (its requirements' nets: which pins the circuit
 // should join), as the Nets panel's Required connections does it. They're optional: a project has
@@ -18,7 +19,7 @@ import {ToolState} from "../state/ToolState";
 
 function change(next: CircuitRequirements | undefined) {
   const before = RequirementsState.current;
-  if (next === before) return;
+  if (isReadOnly() || next === before) return;
   RequirementsState.current = next;
   HistoryState.record({type: "set", kind: "requirements", from: before, to: next});
   redrawCanvas();
@@ -26,6 +27,7 @@ function change(next: CircuitRequirements | undefined) {
 
 // Arms the tool to pick a new net's pins, or to change the net `netId`'s (its pins picked already).
 export function pickRequiredNet(netId?: string) {
+  if (isReadOnly()) return;
   const net = netId ? RequirementsState.current?.nets.find(n => n.id === netId) : undefined;
   SelectionState.clear();
   setActiveTool({kind: "required-net", ...(net ? {netId: net.id} : {}), picked: net ? pickedPinsFor(net.pins) : []});
@@ -71,7 +73,7 @@ export function setRequirementsChecking(on: boolean) {
 
 // Drops the required connections altogether, after asking.
 export async function removeRequirements() {
-  if (!RequirementsState.current) return;
+  if (isReadOnly() || !RequirementsState.current) return;
   if (!await askConfirm("Remove the required connections?", "The list of nets this board should have goes. The board itself stays as it is, and Undo brings the list back.", "Remove", true)) return;
   change(undefined);
 }

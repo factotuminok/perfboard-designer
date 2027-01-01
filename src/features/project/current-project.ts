@@ -8,13 +8,15 @@ import {reportUsage} from "../analytics";
 import {getSaveJson} from "./save-project";
 import {loadProject} from "./load-project";
 import {ProjectState} from "../../state/ProjectState";
+import {ModeState} from "../../state/ModeState";
+import {isReadOnly} from "../read-only";
 import {ProjectFile, projectIcEntries} from "../../project-file/project-file";
 import {emptyProjectOn, lastNewBoard, NewBoard, rememberNewBoard} from "./new-board";
 import {ProjectFileError, readProjectFile, ReadProjectResult} from "../../project-file/read-project-file";
 import {
   createStoredProject, deleteStoredProject, getLastOpenProjectId, getStoredProject, listStoredProjects,
-  migrateLegacySave, readStoredProjectFile, renameStoredProject, setLastOpenProjectId, storedProjectFileKey, unusedProjectName,
-  writeStoredProjectFile,
+  migrateLegacySave, readProjectMode, readStoredProjectFile, renameStoredProject, setLastOpenProjectId, storedProjectFileKey,
+  unusedProjectName, writeStoredProjectFile,
 } from "./project-store";
 
 // Which stored project the board is, and keeping it saved. Every change to the board ends in a
@@ -29,6 +31,8 @@ const SAVE_DELAY_MS = 500;
 let pendingSave: number | undefined;
 // The open project's file as last written or opened, to tell a real change from a redraw.
 let lastSaved: string | undefined;
+// Whether the stored project has been put back over a change Preview refused, since it was loaded.
+let putBack = false;
 // Let the publication badge compare boards only after a real edit, never on hover.
 let savedVersion = 0;
 export const projectSaveVersion = () => savedVersion;
@@ -46,21 +50,57 @@ function setCurrent(project: {id: string; name: string} | undefined) {
   notifyEditorChanged();
 }
 
-export function saveNow() {
+// Returns false only when the browser refused to store a change.
+export function saveNow(): boolean {
   window.clearTimeout(pendingSave);
   pendingSave = undefined;
   const project = ProjectState.current;
-  if (!project) return;
+  if (!project) return true;
   const json = JSON.stringify(getSaveJson());
-  if (json === lastSaved) return;
+  if (json === lastSaved) return true;
+  if (isReadOnly()) {
+    refuseChange(json);
+    return true;
+  }
   try {
     writeStoredProjectFile(project.id, json, project.name);
     lastSaved = json;
     savedVersion++;
     notifyEditorChanged();
+    return true;
   } catch (e) {
     console.error("Can't autosave the project to local storage.", e);
+    return false;
   }
+}
+
+// The parts of the project file that differ, but for the custom chips, which come from this
+// browser's catalog rather than the project.
+function changedKeys(before: string | undefined, after: string): string[] {
+  const a = JSON.parse(before ?? "{}") as Record<string, unknown>;
+  const b = JSON.parse(after) as Record<string, unknown>;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter(key => key !== "customIcs" && JSON.stringify(a[key]) !== JSON.stringify(b[key]));
+}
+
+// The backstop behind every gate: in Preview nothing of the project is written. A change that got
+// past them is reported and the stored project put back, once for each time it's loaded, so that
+// something changing it again as it loads can't go round and round.
+function refuseChange(json: string) {
+  const keys = changedKeys(lastSaved, json);
+  if (!keys.length) {
+    lastSaved = json;
+    return;
+  }
+  console.warn(`Preview: not saving a change to the project's ${keys.join(", ")}.`);
+  if (putBack) return;
+  reloadOpenProject();
+  putBack = true;
+}
+
+// Before Preview is left: what it refused to save mustn't be saved once changes are again.
+export function discardRefusedChanges() {
+  if (ProjectState.current && changedKeys(lastSaved, JSON.stringify(getSaveJson())).length) reloadOpenProject();
 }
 
 // Timed from the first redraw after a save rather than the last, so a stream of redraws (moving
@@ -85,14 +125,19 @@ export function openProject(id: string): boolean {
   const name = getStoredProject(id)?.name ?? DEFAULT_PROJECT_NAME;
   saveNow();
   let skipped: number;
+  const leftMode = ModeState.mode;
   try {
+    // Before it's loaded, so that nothing done while loading changes a project in Preview.
+    ModeState.mode = readProjectMode(id);
     ({skipped} = loadProject(JSON.parse(readStoredProjectFile(id) ?? "null")));
   } catch (err) {
+    ModeState.mode = leftMode;
     console.error(err);
     void tell(`Couldn't open "${name}"`, whyUnreadable(err));
     return false;
   }
   lastSaved = JSON.stringify(getSaveJson());
+  putBack = false;
   setLastOpenProjectId(id);
   setCurrent({id, name});
   reportSkipped(name, skipped);
@@ -109,6 +154,7 @@ function createAndOpen(name: string, project: ProjectFile): boolean {
     console.error(e);
     void tell(`"${name}" isn't being saved`, "This browser won't store it (its storage may be full or turned off), so changes to it won't be kept. Use Save Project to File to keep a copy.");
     saveNow();
+    ModeState.mode = "edit";
     loadProject(project);
     setCurrent(undefined);
     return false;
@@ -184,6 +230,7 @@ export function duplicateProject(id: string) {
 }
 
 export function renameProject(id: string, name: string) {
+  if (isReadOnly() && ProjectState.current?.id === id) return;
   renameStoredProject(id, name);
   if (ProjectState.current?.id === id) setCurrent({id, name});
 }
@@ -217,6 +264,7 @@ export function reloadOpenProject() {
   if (!project) return;
   window.clearTimeout(pendingSave);
   pendingSave = undefined;
+  putBack = false;
   const name = getStoredProject(project.id)?.name ?? project.name;
   try {
     loadProject(JSON.parse(readStoredProjectFile(project.id) ?? "null"));
@@ -239,7 +287,8 @@ export function storedChangeAction(newValue: string | null, lastSavedJson: strin
 function onStorageChanged(event: StorageEvent) {
   const project = ProjectState.current;
   if (!project || event.storageArea !== localStorage || event.key !== storedProjectFileKey(project.id)) return;
-  const unsaved = pendingSave !== undefined && JSON.stringify(getSaveJson()) !== lastSaved;
+  // In Preview there's no edit of this tab's to keep.
+  const unsaved = !isReadOnly() && pendingSave !== undefined && JSON.stringify(getSaveJson()) !== lastSaved;
   if (storedChangeAction(event.newValue, lastSaved, unsaved) === "reload") reloadOpenProject();
 }
 

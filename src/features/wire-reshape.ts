@@ -7,6 +7,7 @@ import {SelectionState} from "../state/SelectionState";
 import {ToolState} from "../state/ToolState";
 import {lineLegs, linePoints, samePlace} from "./line-path";
 import {NewEnds, routeWire, styleOf} from "./tools/wire-tool";
+import {isReadOnly} from "./read-only";
 
 // Bending a selected wire by its handles, in Select mode (the board draws them: layers/wires.ts):
 // - drag a leg (anywhere along it, or its midpoint dot) to pull a new bend out of it, which
@@ -50,7 +51,7 @@ function distanceToLeg(x: number, y: number, [a, b]: [IDot, IDot]): number {
 // nearest leg.
 export function wireGripAt(x: number, y: number, finger: boolean): WireGrip | undefined {
   const line = SelectionState.line;
-  if (!line || ToolState.active.kind !== "select") return undefined;
+  if (isReadOnly() || !line || ToolState.active.kind !== "select") return undefined;
   const reach = (finger ? REACH.finger : REACH.mouse) * Canvas.drawingPerCssPx();
   // Touch targets overlap at low zoom, especially a bend half a step from an end.
   // Choose the closest handle so a bend can never steal a press on a pad or vice versa.
@@ -90,7 +91,7 @@ export function isReshaping(): boolean {
 // starts there).
 export function startReshape(grip: WireGrip, at: IDot | undefined) {
   const line = SelectionState.line;
-  if (!line) return;
+  if (isReadOnly() || !line) return;
   const original = {start: line.start, end: line.end, via: line.via};
   if (grip.kind === "leg") {
     // The new bend starts where the pointer is, or else on the leg's start (where it's invisible).

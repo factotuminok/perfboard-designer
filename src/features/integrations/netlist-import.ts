@@ -17,6 +17,7 @@ import {toggleRatsnest} from "../ratsnest-view";
 import {SchematicState} from "../../state/SchematicState";
 import {drawSchematicOf} from "../schematic/schematic-document";
 import {schematicShown} from "../schematic/workspace";
+import {isReadOnly} from "../read-only";
 
 // The editor's side of importing a schematic from another program (src/integrations): its netlist
 // read in whichever format it is, each part matched to one here, and, once the import dialog
@@ -90,6 +91,7 @@ export function previewNetlistImport(imported: NetlistImport, picks: Record<stri
 export async function applyNetlistImport(
   imported: NetlistImport, picks: Record<string, PartChoice>, remembered: Map<string, string>,
 ): Promise<boolean> {
+  if (isReadOnly()) return false;
   const current = RequirementsState.current;
   const schematic = SchematicState.current;
   const drawn = !!schematic || schematicShown();
@@ -108,6 +110,7 @@ export async function applyNetlistImport(
     );
     if (!replace) return false;
   }
+  if (isReadOnly()) return false;
   // Worked out now, against the board as it is when the import goes in.
   const {requirements} = previewNetlistImport(imported, picks);
   if (drawn) {

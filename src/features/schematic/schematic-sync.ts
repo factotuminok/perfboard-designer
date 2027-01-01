@@ -22,6 +22,13 @@ function sync() {
   if (syncWithBoard(boardSnapshot())) requestRedraw();
 }
 
+// The sync that's waiting, run now: before a project is locked in Preview.
+export function flushSchematicSync() {
+  if (pendingSync === undefined) return;
+  window.clearTimeout(pendingSync);
+  sync();
+}
+
 // A picked board net can touch several intended nets when there's a short. Show all of them.
 // Only react to a change in the originating selection, never feed a mirrored selection back.
 let lastBoard: typeof NetHighlightState.current;

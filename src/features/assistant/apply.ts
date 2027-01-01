@@ -17,9 +17,10 @@ import {lineFromWire, partFromEntry} from "../project/board-entries";
 import {boardSnapshot} from "../project/save-project";
 import {withSyncedSchematic} from "../schematic/schematic-document";
 import type {Preview} from "./edits";
+import {isReadOnly} from "../read-only";
 
 export function canEditBoard() {
-  return WorkspaceState.focus === "board" && !BuildState.on && !ViewState.solderSide;
+  return !isReadOnly() && WorkspaceState.focus === "board" && !BuildState.on && !ViewState.solderSide;
 }
 
 // Local only. Include the other layout's reserved references and the project identity.
@@ -30,6 +31,7 @@ export function editBase() {
 }
 
 export function applyEdits(preview: Preview, stamp: string) {
+  if (isReadOnly()) throw new Error("This project is in Preview. Switch to Edit to apply changes.");
   if (!canEditBoard() || editBase().stamp !== stamp) {
     throw new Error("The board changed. Ask for a fresh proposal in board view.");
   }

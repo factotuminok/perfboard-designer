@@ -4,6 +4,8 @@ import type {Program} from "../../project-file/programs";
 import {sketchBuilder} from "../../sketch-worker";
 import {Icon} from "../components/Icon";
 import {headerFor, isShipped, nameOf, versionOf} from "./libraries";
+import {isReadOnly} from "../../features/read-only";
+import {useEditor} from "../hooks/use-editor";
 
 // The libraries a sketch can use: the ones that come with the editor, to include with a click, and all of
 // Arduino's registry, which are downloaded from Arduino when they're added.
@@ -26,6 +28,8 @@ interface LibraryListProps {
 }
 
 export function LibraryList({kind, program, used, text, onText, onInclude, onAdd, onRemove}: LibraryListProps) {
+  // In Preview they're listed, not added or taken out.
+  const readOnly = useEditor(isReadOnly);
   const given = program?.libraries ?? [];
   const wanted = text.trim().toLowerCase();
   const shipped = librariesFor(kind).filter(({name, about, headers}) => !wanted || [name, about, ...headers].some(words => words.toLowerCase().includes(wanted)));
@@ -42,7 +46,7 @@ export function LibraryList({kind, program, used, text, onText, onInclude, onAdd
           <h4>In this sketch</h4>
           {mine.map(({id, name, version, given}) => (
             <Row key={id} name={name} version={version} about={given && !inUse.has(name) ? "Added, but the sketch doesn’t include it." : undefined}>
-              {given && <button type="button" className="library-act" onClick={() => onRemove(id)}>Remove</button>}
+              {given && !readOnly && <button type="button" className="library-act" onClick={() => onRemove(id)}>Remove</button>}
             </Row>
           ))}
         </section>
@@ -56,7 +60,7 @@ export function LibraryList({kind, program, used, text, onText, onInclude, onAdd
             return (
               <Row key={name} name={name} version={version} about={about}>
                 {inUse.has(name) ? <span className="library-in"><Icon name="check"/>Included</span>
-                  : header && <button type="button" className="library-act" onClick={() => onInclude(header)}>Include</button>}
+                  : header && !readOnly && <button type="button" className="library-act" onClick={() => onInclude(header)}>Include</button>}
               </Row>
             );
           })}
@@ -68,6 +72,7 @@ export function LibraryList({kind, program, used, text, onText, onInclude, onAdd
 }
 
 function Registry({kind, text, given, onAdd}: {kind: BoardKind; text: string; given: readonly string[]; onAdd: (library: RegistryLibrary) => Promise<void>}) {
+  const readOnly = useEditor(isReadOnly);
   const [found, setFound] = useState<{text: string; libraries: RegistryLibrary[]}>();
   const [failed, setFailed] = useState<string>();
   const [adding, setAdding] = useState<string>();
@@ -102,7 +107,7 @@ function Registry({kind, text, given, onAdd}: {kind: BoardKind; text: string; gi
         return (
           <Row key={name} name={name} version={version} about={about} note={boards.length ? `For ${boards.join(", ")}${boards.includes(kind) ? "" : ": not for this board, says its maker"}` : undefined}>
             {has ? <span className="library-in"><Icon name="check"/>Added</span>
-              : <button type="button" className="library-act" disabled={!!adding} onClick={() => add(library)}>{adding === name ? "Adding…" : "Add"}</button>}
+              : !readOnly && <button type="button" className="library-act" disabled={!!adding} onClick={() => add(library)}>{adding === name ? "Adding…" : "Add"}</button>}
           </Row>
         );
       })}

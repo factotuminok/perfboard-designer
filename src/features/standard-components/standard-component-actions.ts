@@ -8,6 +8,7 @@ import {formatComponentValue, parseComponentValue} from "../../parts/component-v
 import {commonNumbers} from "../../parts/datasheets";
 import {SelectionState} from "../../state/SelectionState";
 import {askText} from "../ask-dialog";
+import {isReadOnly} from "../read-only";
 
 export const VALUE_EXAMPLES: Record<ComponentUnit, string> = {
   "Ω": "e.g. 220, 4.7k, 1M",
@@ -34,7 +35,7 @@ function recordEdit(part: Part, from: ReturnType<typeof partFacts>) {
 
 export function setSelectedLedColor(color: LedColor | undefined) {
   const component = SelectionState.part;
-  if (component?.kind !== "standard-component" || !isLed(component.definitionId)) return;
+  if (isReadOnly() || component?.kind !== "standard-component" || !isLed(component.definitionId)) return;
   const from = partFacts(component);
   component.color = color;
   component.value = color ? ledColorLabel(color) : undefined;
@@ -47,7 +48,7 @@ export function setSelectedLedColor(color: LedColor | undefined) {
 export async function setSelectedComponentValue() {
   const selected = SelectionState.part;
   const component = selected?.kind === "ic" ? undefined : selected;
-  if (!component) return;
+  if (isReadOnly() || !component) return;
 
   const from = partFacts(component);
   const definition = component.getDefinition();
@@ -61,7 +62,7 @@ export async function setSelectedComponentValue() {
       placeholder: numbers.length ? numberExample(numbers) : "e.g. 220Ω, 10µF, 5V",
       ...(numbers.length ? {message: "Give its part number, and its datasheet is a click away.", suggestions: numbers} : {}),
     });
-    if (value !== null) {
+    if (value !== null && !isReadOnly()) {
       component.value = value.trim() ? value.trim() : undefined;
       recordEdit(component, from);
     }
@@ -78,7 +79,7 @@ export async function setSelectedComponentValue() {
       ? undefined
       : `Couldn't read "${text.trim()}" as a value. Try a format like ${VALUE_EXAMPLES[unit].replace("e.g. ", "")}.`,
   });
-  if (value === null) return;
+  if (value === null || isReadOnly()) return;
   const parsed = parseComponentValue(value, unit);
   component.value = !value.trim() ? undefined : parsed !== undefined ? formatComponentValue(parsed, unit) : value.trim();
   recordEdit(component, from);

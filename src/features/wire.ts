@@ -9,6 +9,7 @@ import {HistoryState} from "../state/HistoryState";
 import {LineState} from "../state/LineState";
 import type {ILine} from "../interfaces/line.interface";
 import type {WireSide} from "../project-file/project-file";
+import {isReadOnly} from "./read-only";
 
 export function setWireGrid(grid: "full" | "half") {
   ToolState.halfGridBends = grid === "half";
@@ -27,7 +28,7 @@ export function toggleRouteTool(kind: RouteTool["kind"]) {
 // (a colour still being picked). A solder path has no colour to set.
 export function setWireColor(color: string, applyToSelection = true) {
   ToolState.activeWireColor = color;
-  if (applyToSelection) {
+  if (applyToSelection && !isReadOnly()) {
     for (const line of SelectionState.lines) if (line.kind !== "solder" && line.kind !== "trace") line.color = color;
   }
   redrawCanvas();
@@ -42,7 +43,8 @@ export function setWireSide(side: typeof ToolState.wireSide) {
 // The thickness new wires get; the selected wires take it too. A solder path has no thickness.
 export function setWireWidth(width: number) {
   ToolState.selectedWireWidth = width;
-  for (const line of SelectionState.lines) if (line.kind !== "solder" && line.kind !== "trace") line.width = width;
+  const selected = isReadOnly() ? [] : SelectionState.lines;
+  for (const line of selected) if (line.kind !== "solder" && line.kind !== "trace") line.width = width;
   redrawCanvas();
 }
 
@@ -50,7 +52,7 @@ export function setWireWidth(width: number) {
 // colour, in its place in the drawing order. One undoable step. A solder path is always on the
 // copper side, so it has no face to change.
 export function moveSelectedWireToSide(side: WireSide) {
-  if (BoardState.isBreadboard || BoardState.isPcb) return;
+  if (isReadOnly() || BoardState.isBreadboard || BoardState.isPcb) return;
   const line = SelectionState.line;
   if (!line || line.kind === "solder" || line.kind === "trace" || (line.side === "bottom") === (side === "bottom")) return;
   const moved: ILine = {...line, side};
@@ -64,8 +66,10 @@ export function moveSelectedWireToSide(side: WireSide) {
 // Opens the browser's colour picker for the selected wire (a solder path has no colour).
 export function changeSelectedColor() {
   const line = SelectionState.line;
-  if (!line || line.kind === "solder" || line.kind === "trace") return;
+  if (isReadOnly() || !line || line.kind === "solder" || line.kind === "trace") return;
   pickColor(Utils.normalizeColor(line.color, "#a4a0a0"), color => {
+    // The picker can still be open once the board is in Preview.
+    if (isReadOnly()) return;
     line.color = color;
     redrawCanvas();
   });

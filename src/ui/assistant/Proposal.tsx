@@ -7,6 +7,7 @@ import type {IChange} from "../../interfaces/change.interface";
 import {BoardState} from "../../state/BoardState";
 import {Icon} from "../components/Icon";
 import {useEditor} from "../hooks/use-editor";
+import {isReadOnly} from "../../features/read-only";
 
 export interface Review {
   preview: Preview;
@@ -56,6 +57,7 @@ export const Proposal = memo(function Proposal({review}: {review: Review}) {
   const [error, setError] = useState("");
   const board = useEditor(() => canEditBoard() ? BoardState.setup.type : undefined);
   const status = useEditor(() => applied ? applied.status() : latestChange());
+  const readOnly = useEditor(isReadOnly);
   if (dismissed) return <small>Proposal dismissed</small>;
   if (status === "undone") return <small>Changes undone</small>;
   const otherBoard = board && board !== review.preview.project.board.type;
@@ -70,7 +72,7 @@ export const Proposal = memo(function Proposal({review}: {review: Review}) {
     </div>}
     {!change && <>
       {error || stale ? <p role="alert" className="ai-warning">{error || "The board changed. Ask for a fresh proposal."}</p>
-        : <small>{!board || otherBoard ? "Return to the " + review.preview.project.board.type + " layout to apply these changes."
+        : <small>{readOnly ? "This project is in Preview. Switch to Edit to apply these changes." : !board || otherBoard ? "Return to the " + review.preview.project.board.type + " layout to apply these changes."
           : "Check pinouts and ratings. Once it’s applied, Simulate shows how the circuit behaves."}</small>}
       <div className="ai-controls">
         <button type="button" onClick={() => dismiss(true)}>Dismiss</button>
