@@ -97,3 +97,18 @@ entry is not rewritten but linked from its successor.
   - TLS and per-user authentication are not provided by the HTTP entry; the README says to put it behind a TLS-terminating proxy | unassigned.
   - Projects are lost on restart; whether that is acceptable for the homelab | unassigned.
   - Owner of the deployment decision and of the Worker-versus-homelab choice | unassigned.
+
+## 2027-01-01 — Document save_to_server (MCP saves to the project storage server)
+
+- **Change set:** branch `feature/mcp-save-to-server`; uncommitted working tree; no driving issue number recorded; no commit or PR yet.
+- **Decisions:**
+  - The MCP server gets one tool, `save_to_server`, that saves a board to the project storage server the editor syncs with; no list or load tool. *Why:* the assignment's scope. *Owner:* Main, from the user's request (not stated in the code).
+  - The tool is offered only when `PERFBOARD_SERVER_URL` is set, on the stdio and HTTP entries, never on the hosted Worker. *Why:* `create-server.ts` and the tests. *Owner:* owner not stated.
+  - An update goes over the server's current revision; a held project remembers its server id (`HeldProject.serverId`). *Why:* the code in `server-storage-tool.ts`. *Owner:* owner not stated.
+  - An explicit `serverId` for a deleted or missing project fails and asks the caller to call again without it; an implicit held id that's gone becomes a new project silently. *Why:* the code. *Owner:* owner not stated.
+- **Alternatives rejected:** list and load tools (not built yet); reading the editor's boards from an agent (not built).
+- **Pages touched:** `CLAUDE.md` (MCP server: `save_to_server`, `HeldProject.serverId`, `PERFBOARD_SERVER_URL`), `ARCHITECTURE.md` (section 12), `docs/server-storage.md` (new section "Saving from the MCP server"), `docs/decision-log.md` (this entry).
+- **Open questions:**
+  - `mcp/README.md`, `save_to_server` row: says only that the name "defaults to the project's name here". The code's order is the given name, the held project's name, the server's current name on an update, then `Untitled (from MCP)`. | owner: README owner, via Main.
+  - The homelab's in-cluster `PERFBOARD_SERVER_URL` and the unauthenticated path are not verifiable from this repo. | unassigned.
+  - Whether the storage server stays unauthenticated beyond the private network. | planner or user.
