@@ -121,10 +121,10 @@ function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, in
   }
   const {width, height} = boardSizePx(project.board);
   const look = ink ? inkLook(project.board) : boardLookFor(project.board);
-  const parts = boardParts(project);
+  const parts = viewedParts(project, view);
   const wireLayout = layoutProjectWires(project);
   const {onBoard, leads, fittings} = wiresByPlace(project);
-  const headers = emptyHeaders(project, view.build);
+  const headers = view.hideParts ? undefined : emptyHeaders(project, view.build);
   const isGlass = glassParts(view);
   const lookOf = (part: BoardPart): PartLook => ({
     selected: isSelected(view, {kind: "part", ref: part.entry.ref}),
@@ -178,7 +178,7 @@ function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, in
   drawJunctions(painter, junctions.under);
   // 5. Every other part, standing above the wires; the wires and those dots show through, faded.
   drawLayer("over-wires");
-  drawWiresThroughParts(painter, project.wires, wireLayout.hops, view, junctions.under, undefined, onBoard);
+  if (!view.hideParts) drawWiresThroughParts(painter, project.wires, wireLayout.hops, view, junctions.under, undefined, onBoard);
   // 5b. Each part's pins, so a pin under a body still shows (under the labels, which stay readable).
   drawHeaders(painter, headers);
   for (const part of parts) if (!headers?.has(part.entry.ref)) artistFor(part).drawPinMarks?.(painter, part.entry, lookOf(part));
@@ -188,7 +188,7 @@ function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, in
   // fastened to a connector: into a screw terminal, a plug on a header (wire-fittings.ts).
   if (leads.size) drawLeads(painter, project.wires, fittings, index => leads.has(index), view);
   // 7. Refs and values.
-  if (view.partLabels) drawPartLabels(painter, parts, width, height, offBoardLabels(project, view), ink ? INK_LABEL_SIZE : undefined);
+  if (view.partLabels && !view.hideParts) drawPartLabels(painter, parts, width, height, offBoardLabels(project, view), ink ? INK_LABEL_SIZE : undefined);
   // 8. What goes over everything: a chip's pin numbers.
   for (const part of parts) artistFor(part).drawOverlay?.(painter, part.entry, lookOf(part));
   for (const part of parts) if (isGlass(part)) artistFor(part).drawGlassText?.(painter, part.entry, lookOf(part));
@@ -216,8 +216,8 @@ const GHOST_BOTTOM_WIRES = 0.35;
 function drawSolderSide(painter: Painter, project: ProjectFile, view: BoardView, ink: boolean) {
   const {holeLabels, highlight, build, ratsnest} = view;
   const {width, height} = boardSizePx(project.board);
-  const parts = boardParts(project);
-  const headers = emptyHeaders(project, build);
+  const parts = viewedParts(project, view);
+  const headers = view.hideParts ? undefined : emptyHeaders(project, build);
   const plainLook: PartLook = {selected: false, showRef: false};
   const drawLayer = (layer: "under-board" | "over-wires") => {
     for (const part of parts) {
@@ -256,7 +256,7 @@ function drawSolderSide(painter: Painter, project: ProjectFile, view: BoardView,
     });
     // The parts on this face, at full strength, on the solder under their ends; a step's
     // still to put on outlined.
-    drawPadJoints(painter, project, build);
+    if (!view.hideParts) drawPadJoints(painter, project, build);
     for (const part of copperParts) artistFor(part).draw(painter, part.entry, {...plainLook, selected: isPartSelected(part), fromBelow: true});
     const partFocus = build?.focus?.kind === "part" ? build.focus.ref : undefined;
     const todoParts = copperParts.filter(part => build?.todo.some(item => item.kind === "part" && item.ref === part.entry.ref));
@@ -275,8 +275,10 @@ function drawSolderSide(painter: Painter, project: ProjectFile, view: BoardView,
   // Outside the mirrored group, so the print reads the right way round.
   if (holeLabels) drawHoleLabels(painter, project.board, width, height, "bottom", !view.zoom);
   if (project.board.type === "stripboard" || project.board.panels) drawCutMarks(painter, panelCuts(project.board), width);
-  drawSolderJoints(painter, project, width, build);
-  drawSolderRefs(painter, project, width, ink ? INK_REF_SIZE : undefined);
+  if (!view.hideParts) {
+    drawSolderJoints(painter, project, width, build);
+    drawSolderRefs(painter, project, width, ink ? INK_REF_SIZE : undefined);
+  }
   // The editor's marks, over the joints.
   const sole = soleSelected(view);
   const handled = sole?.kind === "wire" ? project.wires[sole.index] : undefined;
@@ -304,12 +306,12 @@ const CIRCUIT_BOTTOM_WIRES = 0.55;
 // notes, selection, hover and a lit net show as they do there.
 function drawCircuitBoard(painter: Painter, project: ProjectFile, view: BoardView) {
   const {width, height} = boardSizePx(project.board);
-  const parts = boardParts(project);
+  const parts = viewedParts(project, view);
   const coloring = netColoring(project);
   const {hops} = layoutProjectWires(project);
   // Jumpers in their nets' colours, not their own.
   const wires = project.wires.map((wire, index) => ({...wire, color: coloring.wireColors[index]}));
-  const headers = emptyHeaders(project, view.build);
+  const headers = view.hideParts ? undefined : emptyHeaders(project, view.build);
   const isGlass = glassParts(view);
   const lookOf = (part: BoardPart): PartLook => ({
     selected: isSelected(view, {kind: "part", ref: part.entry.ref}),
@@ -351,7 +353,7 @@ function drawCircuitBoard(painter: Painter, project: ProjectFile, view: BoardVie
   drawWires(painter, wires, hops, view, "top", onBoard);
   // 4. Every other part, over the wires, which show through it faded.
   drawLayer("over-wires");
-  drawWiresThroughParts(painter, wires, hops, view, [], coloring.wireColors, onBoard);
+  if (!view.hideParts) drawWiresThroughParts(painter, wires, hops, view, [], coloring.wireColors, onBoard);
   // 5. Every hole a net reaches, in its colour; a pin joined to nothing hollow.
   drawHeaders(painter, headers);
   drawNetDots(painter, coloring);
@@ -361,12 +363,18 @@ function drawCircuitBoard(painter: Painter, project: ProjectFile, view: BoardVie
   drawHoleMarks(painter, project, view);
   // 7. Refs and values, then a chip's pin names, then the ratsnest and a lit net, as on the
   // realistic board.
-  if (view.partLabels) drawPartLabels(painter, parts, width, height, offBoardLabels(project, view));
+  if (view.partLabels && !view.hideParts) drawPartLabels(painter, parts, width, height, offBoardLabels(project, view));
   for (const part of parts) artistFor(part).drawOverlay?.(painter, part.entry, lookOf(part));
   for (const part of parts) if (isGlass(part)) artistFor(part).drawGlassText?.(painter, part.entry, lookOf(part));
   if (view.ratsnest?.length) drawRatsnest(painter, view.ratsnest);
   if (view.highlight) drawNetHighlight(painter, view.highlight);
   if (view.build) drawBuildMarks(painter, project, view.build);
+}
+
+// The parts to draw: none with the parts hidden (view.hideParts), whose pads, traces and vias are the PCB's copper,
+// drawn without them (layers/traces.ts).
+function viewedParts(project: ProjectFile, view: BoardView): BoardPart[] {
+  return view.hideParts ? [] : boardParts(project);
 }
 
 // The wires lying on the board (`onBoard`), and the leads hanging over it to parts off it, with
@@ -408,9 +416,9 @@ function holesUnderChips(project: ProjectFile, view: BoardView): Set<string> {
   const hidden = new Set<string>();
   const parts = partPins(project);
   for (const part of parts) {
-    if (part.kind === "ic" && !view.seeThrough?.includes(part.ref)) for (const [col, row] of part.coveredHoles) hidden.add(`${col},${row}`);
+    if (part.kind === "ic" && !view.hideParts && !view.seeThrough?.includes(part.ref)) for (const [col, row] of part.coveredHoles) hidden.add(`${col},${row}`);
   }
-  const boards = project.placedIcs.filter(chip => isBoard(chip) && !view.seeThrough?.includes(chip.ref) && !view.build?.sockets?.includes(chip.ref));
+  const boards = view.hideParts ? [] : project.placedIcs.filter(chip => isBoard(chip) && !view.seeThrough?.includes(chip.ref) && !view.build?.sockets?.includes(chip.ref));
   if (!boards.length) return hidden;
   const taken = new Set([
     ...parts.flatMap(part => part.pins.map(pin => pin.at)),

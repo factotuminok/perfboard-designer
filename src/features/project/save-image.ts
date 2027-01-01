@@ -1,6 +1,7 @@
 import {boardOverhang, boardSizePx, drawBoard, iconsUsedBy, renderBoardSvg} from "../../board-render";
 import type {BoardView} from "../../board-render";
 import {ViewState} from "../../state/ViewState";
+import {HidePartsState} from "../../state/HidePartsState";
 import {CanvasPainter} from "../board-canvas/canvas-painter";
 import {browserIcons} from "../board-canvas/browser-icons";
 import {embeddedIcons} from "./embedded-icons";
@@ -16,9 +17,10 @@ import {reportUsage} from "../analytics";
 const EXPORT_SCALE = 2;
 
 // What's on screen: the board's printed edge, part labels if they're on, the circuit view if it's on, or the
-// solder side if that's showing.
+// solder side if that's showing, and the bare board and its copper while a PCB's parts are hidden.
 const exportView = (): BoardView => ({
   style: ViewState.boardStyle, partLabels: ViewState.showPartLabels, holeLabels: true, solderSide: ViewState.solderSide,
+  ...(HidePartsState.active ? {hideParts: true} : {}),
 });
 
 function download(href: string, extension: string, suffix = "") {

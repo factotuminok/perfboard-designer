@@ -27,6 +27,8 @@ const ICONS = {
   "focus": <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>,
   // A chip in dashes, a wire showing through it.
   "see-through": <><rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="3 2.6"/><path d="M2 15h7l6-6h7"/></>,
+  // A chip struck through: the parts hidden, the etching alone.
+  "hide-parts": <><rect x="6" y="7" width="12" height="10" rx="1.5"/><path d="M9 7V4M12 7V4M15 7V4M9 17v3M12 17v3M15 17v3"/><path d="M3 3l18 18"/></>,
   "make-solid": <><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" fillOpacity=".35"/><path d="M2 15h2M20 9h2"/></>,
   "straighten": <><path d="M3 9l5-5 5 5 5-5" strokeDasharray="2 2.6"/><path d="M3 18h18"/><path d="M12 12v4"/></>,
   "to-bottom": <><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 20h16" strokeWidth="3.5" opacity=".5"/></>,

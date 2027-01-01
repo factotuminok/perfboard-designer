@@ -2,6 +2,7 @@ import {ActiveTool, ToolState} from "../state/ToolState";
 import {SelectionState} from "../state/SelectionState";
 import {redrawCanvas} from "./draw-canvas";
 import {BoardState} from "../state/BoardState";
+import {showParts} from "./hide-parts";
 
 const toolListeners: ((tool: ActiveTool) => void)[] = [];
 
@@ -15,6 +16,8 @@ export function onToolPicked(listener: (tool: ActiveTool) => void) {
 // other). The UI's highlights follow ToolState, so the redraw is all they need.
 export function setActiveTool(tool: ActiveTool) {
   if (BoardState.isBreadboard && tool.kind === "solder") return;
+  // A part is never placed out of sight: picking one to place shows the parts (hide-parts.ts).
+  if (tool.kind === "ic" || tool.kind === "standard-component" || tool.kind === "advanced-component") showParts();
   ToolState.active = facingBreadboard(tool);
   // Select more is for Select mode.
   if (tool.kind !== "select") SelectionState.adding = false;

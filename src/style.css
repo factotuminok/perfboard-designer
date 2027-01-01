@@ -5701,6 +5701,7 @@ button.ask-chip:hover {
   #canvasFullscreenTrigger,
   /* In the More sheet instead (ToolModes.tsx). */
   #seeThroughBtn,
+  #hidePartsBtn,
   #zoomInBtn,
   #zoomOutBtn,
   .zoom-level,

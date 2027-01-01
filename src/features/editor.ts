@@ -21,6 +21,7 @@ import {trackBoardNets} from "./board-nets";
 import {trackBuildMode} from "./build-mode";
 import {trackSimulation} from "./simulation/simulate-mode";
 import {trackSeeThrough} from "./see-through";
+import {trackHideParts} from "./hide-parts";
 import {listenForPlannedPlacements} from "./parts-to-place";
 import {DEFAULT_PERFBOARD_GRID} from "../project-file/board-size";
 import {createDotGrid} from "./project/resize-grid";
@@ -77,6 +78,7 @@ export function startEditor() {
   trackBuildMode();
   trackSimulation();
   trackSeeThrough();
+  trackHideParts();
   listenForPlannedPlacements();
   // Before the projects, so a first project made then is kept in the signed-in account too.
   startAccount();
