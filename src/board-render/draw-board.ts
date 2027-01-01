@@ -31,6 +31,7 @@ import {PAD_RADIUS, SELECTION_COLOR} from "./palette";
 import {BoardPart, PartLook} from "./artists/part-artist";
 import {isDrilledBoard, isPcbBoard} from "../project-file/board-kinds";
 import {drawPcbCopper} from "./layers/traces";
+import {drawPcbSilkscreen} from "./layers/silkscreen";
 import {drawPcbDrillsFromBelow} from "./layers/pcb-solder-side";
 
 // A whole board, drawn from its project file: the one place that knows what goes on top of what.
@@ -151,6 +152,8 @@ function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, in
   if (view.holeLabels && isDrilledBoard(project.board)) drawHoleLabels(painter, project.board, width, height, "top", !view.zoom);
   // 1b. A PCB's copper, pads, vias and traces, on the board before anything stands on it.
   drawPcbCopper(painter, project, view, {ink});
+  // 1c. With its parts hidden, the component side's legend printed over the copper, as the board house makes it.
+  if (view.hideParts) drawPcbSilkscreen(painter, project, {ink});
   // 2. Chips, lying flat under the holes.
   drawLayer("under-board");
   // 3. Holes, except those a chip's body covers.
@@ -237,6 +240,8 @@ function drawSolderSide(painter: Painter, project: ProjectFile, view: BoardView,
     substrates(painter, project.board, ink, true);
     // A PCB's copper from this face, the top's faint through the board, and the holes through it.
     drawPcbCopper(painter, project, view, {ink, fromBelow: true, handles: false});
+    // The legend of this face, its lettering mirrored in the marks so it reads right from below.
+    if (view.hideParts) drawPcbSilkscreen(painter, project, {ink, fromBelow: true});
     if (isPcbBoard(project.board)) drawPcbDrillsFromBelow(painter, project);
     painter.group({opacity: GHOST_PARTS, isolate: true}, () => drawLayer("under-board"));
     if (ink) drawWiresFromBelow(farWirePainter(painter), project.wires, hops, joints, "top");

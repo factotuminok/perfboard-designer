@@ -10,7 +10,7 @@ const {MM_PER_GRID} = await load("project-file/pcb/copper");
 const {pcbCopper} = await load("project-file/pcb/pcb-copper");
 const {pcbDrills} = await load("project-file/pcb/pcb-drills");
 const {gridToPx} = await load("project-file/grid");
-const {PX_PER_MM} = await load("board-render/palette");
+const {PCB_SILK_COLOR, PX_PER_MM} = await load("board-render/palette");
 const {drawBoard} = await load("board-render/index");
 
 // A recording painter: every call a board's drawing makes, in order, with its arguments, and none of the
@@ -96,10 +96,15 @@ for (const [name, view] of Object.entries(views)) {
   });
 }
 
-test("what hidden parts draw doesn't depend on the parts, only on the copper", () => {
+// What a picture draws in the silkscreen's white: the component legend, which is worked out from the parts.
+const isSilk = ({args}) => args.some(arg => arg && (arg.paint === PCB_SILK_COLOR || arg.fill === PCB_SILK_COLOR));
+
+test("what hidden parts draw doesn't depend on the parts, only on the copper and their legend", () => {
   const view = {partLabels: true, hideParts: true};
-  // A diode in place of the resistor has other artwork but the same two round pads.
-  assert.ok(sameOps(record(pcb("resistor"), view), record(pcb("diode"), view)));
+  // A diode in place of the resistor has other artwork but the same two round pads, and another legend.
+  const [resistor, diode] = [record(pcb("resistor"), view), record(pcb("diode"), view)];
+  assert.ok(sameOps(resistor.filter(op => !isSilk(op)), diode.filter(op => !isSilk(op))));
+  assert.ok(!sameOps(resistor, diode), "the legend is each part's own");
   // The same swap is seen with the parts showing, so the comparison means something.
   assert.ok(!sameOps(record(pcb("resistor"), {partLabels: true}), record(pcb("diode"), {partLabels: true})));
 });
