@@ -1,11 +1,12 @@
 # Users, sharing and API keys
 
-**Status: design. Only Edit / Preview (step 1 below) is built, without the lock for viewers.** It extends
+**Status: steps 1 to 3 below are built (Edit / Preview, accounts on the server and in the editor). API keys, sharing and
+view-only links are not.** What is built is described in `server/README.md` and [server storage](server-storage.md). It extends
 [server storage](server-storage.md), and turns its "no authentication" into an option.
 
 ## What it gives
 
-- People sign in with Discord, or with a username and password. Only invited people get an account.
+- People sign in with Discord, GitHub, or a username and password. Only invited people get an account.
 - Each project belongs to somebody. Its owner can let others edit it or only view it.
 - The MCP server is used with a person's own API key, and sees what that person sees.
 - Guests keep the editor as it is today: boards stay in their browser, and the server isn't asked for anything
@@ -24,7 +25,7 @@ flowchart LR
   E[Editor] -- session cookie --> S[Storage server]
   A[AI agent] -- API key --> M[MCP server]
   M -- the same key --> S
-  D[Discord] -- who signed in --> S
+  D[Discord or GitHub] -- who signed in --> S
   S --> Q[(SQLite)]
 ```
 
@@ -40,11 +41,14 @@ accept any Google account, and only share for viewing. Their dialogs and their l
 |---|---|
 | Username and password | Argon2id, 19 MiB, 2 passes, 1 lane (OWASP's minimum). At most two hashes at a time, since the container has 512 MB. Passwords have 12 characters or more. |
 | Discord | Authorization code flow with a client secret, `state` and PKCE. Scope `identify` only: an id and a name, no email. |
-| Both | One account can have both. Discord is added from the Account dialog while signed in. |
+| GitHub | The same flow, with an OAuth app and no scope at all: the public profile only. |
+| More than one | An account can have any of them together. Discord and GitHub are added from the Account dialog while signed in, and the last way to sign in can't be removed. |
 
-- **An invite is the only way in.** An admin makes a link that works once and for 7 days. Opening it offers both
-  ways to sign up. Discord sign-in without an account or an invite is refused.
-- **Accounts are never joined by a matching name.** Only someone signed in can add Discord to their account.
+Discord's and GitHub's access tokens are used once, to ask who it is, and not kept.
+
+- **An invite is the only way in.** An admin makes a link that works once and for 7 days. Opening it asks for a
+  username and offers every way to sign up. Discord or GitHub without an account or an invite is refused.
+- **Accounts are never joined by a matching name.** Only someone signed in can add Discord or GitHub to their account.
 - **The first admin.** With `AUTH=on` and no users, the server prints a one-time invite for an admin to its log.
 - **A forgotten password.** There is no email, so an admin makes a one-time reset link.
 - **Sessions.** A random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, 30 days. Only its SHA-256 is stored,
@@ -98,6 +102,7 @@ The sync was written for one person. With several, its rules for "the server has
 | Access to a project was taken away | The server has no such project, so the browser sends it again as new | The list says `removed`. An unchanged copy goes. A changed one is kept as a project of one's own, with a new id. |
 | Another person signs in on the same browser | Every project in the browser is sent to them | The sync record says whose it is. Only that person's are synced. |
 | Someone signs in who has guest projects | Same | They are asked once which to keep in the account. |
+| Two tabs, and another person signs in on one | The other tab sends its person's projects to them | Each request says who it is for, and the server refuses it for anyone else. |
 | Signed out, or the session ran out | A deletion refused with any 4xx is forgotten | Only 404 and 409 settle a deletion. 401 stops the sync, and the chip says "Signed out: saved here". |
 | A shared project is deleted by someone who doesn't own it | It is deleted for everybody | It is left. |
 | Two people change one project at once | The second keeps both: theirs, and "(server copy)" | The same, with the other person's name on the copy. |
@@ -124,10 +129,12 @@ Added by one migration, appended to `MIGRATIONS`:
 
 | Table | Holds |
 |---|---|
-| `users` | id, username (unique in any case), name, admin, password hash, Discord id (unique), created, blocked |
+| `users` | id, username (unique in any case), admin, password hash, created, last seen, blocked |
+| `logins` | provider, the provider's id for the person (unique together), user, name to show |
+| `oauth_flows` | a sign-in under way: state hash, browser hash, provider, purpose, PKCE verifier, expires |
 | `sessions` | token hash, user, created, expires |
 | `api_keys` | id, user, name, token hash, last 4, scope, created, last used |
-| `invites` | token hash, kind (join, reset), user (for a reset), admin, created by, expires, used |
+| `invites` | token hash, kind (join, reset), user (for a reset), admin, created by, expires; a used one is deleted |
 | `project_members` | project, user, role (viewer, editor), removed at |
 | `project_links` | project, key hash, created |
 | `projects` | gains `owner_id` |
@@ -139,18 +146,18 @@ and its entries gain `role`, `owner` and, for a project no longer shared, `remov
 
 | Request | For |
 |---|---|
-| `GET /me` | who is signed in, or `401`; also which ways to sign in there are |
+| `GET /me` | who is signed in, if anyone, and which ways to sign in there are |
 | `POST /sign-in`, `POST /sign-out` | password sign-in; `{everywhere: true}` ends every session |
-| `GET /discord/start`, `GET /discord/callback` | Discord sign-in, sign-up with an invite, and adding it to an account |
-| `GET`, `POST /invites/:token` | what an invite is for; using it |
-| `PUT /me/password`, `DELETE /me/discord` | the last way to sign in can't be removed |
+| `POST /oauth/:provider/start`, `GET /oauth/:provider/callback` | Discord and GitHub: sign-in, sign-up with an invite, and adding one to an account |
+| `POST /invites/check`, `POST /invites/use` | what an invite is for; using it |
+| `PUT /me/password`, `DELETE /me/logins/:provider` | the last way to sign in can't be removed |
 | `GET`, `POST /me/keys`, `DELETE /me/keys/:id` | API keys |
 | `GET /projects/:id/members`, `PUT`, `DELETE /projects/:id/members/:username` | sharing |
 | `PUT`, `DELETE /projects/:id/link`, `GET /shared/:key` | the view-only link |
-| `GET`, `PATCH`, `DELETE /admin/users…`, `POST /admin/invites` | people |
+| `GET`, `PATCH`, `DELETE /admin/users…`, `POST`, `DELETE /admin/invites…` | people |
 
-Secrets never go in the log. The path is logged without its query today; tokens in paths (`/invites/`, `/shared/`) are
-to be masked too.
+Secrets never go in the log. The path is logged without its query, and an invite is sent in a body or an address's
+fragment, never in a path. The view-only link's key (`/shared/`) is to be masked.
 
 ## Settings
 
@@ -159,6 +166,7 @@ to be masked too.
 | `AUTH` | `on` for users; anything else is as today |
 | `PUBLIC_URL` | the editor's address, for cookies, the `Origin` check, invites and Discord's redirect; must be https, except on localhost |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord sign-in, offered only when both are set |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the same for GitHub |
 | `TRUST_PROXY` | how many proxies are in front |
 | `MAX_USER_PROJECTS`, `MAX_USER_BYTES` | limits per person |
 
@@ -168,14 +176,24 @@ Each step is a pull request that leaves the app working.
 
 1. Edit / Preview. Needs no server. **Built.** A viewer's lock will be a second source for `isReadOnly()`
    (`src/features/read-only.ts`).
-2. Server: users, both sign-ins, invites, sessions, owners, limits, the slow-upload fix.
-3. Editor: sign-in, the Account dialog, the sync changes above.
+2. Server: users, both sign-ins, invites, sessions, owners, limits, the slow-upload fix. **Built.**
+3. Editor: sign-in, the Account dialog, the sync changes above. **Built.** The MCP server's storage tools don't work
+   with `AUTH=on` until step 4.
 4. API keys, and the MCP server using them. **From here it can be put on the internet.**
 5. Sharing with people, and viewers' forced Preview.
-6. View-only links, and the admin page.
+6. View-only links.
+
+Inviting, blocking and removing people comes with steps 2 and 3, as nobody could be let in without it.
 
 Before step 4 is deployed: a review of the server by someone who didn't write it, and tests that try every request as a
-guest, a stranger, a viewer, an editor, an owner, a blocked user, and with each kind of key.
+guest, a stranger, a viewer, an editor, an owner, a blocked user, and with each kind of key. Steps 2 and 3 have had both.
+
+To put it on the internet behind one proxy:
+
+- `AUTH=on`, `PUBLIC_URL` as the https address, `TRUST_PROXY=1`, and only the proxy able to reach the server's port:
+  with `TRUST_PROXY` set, anyone who connects directly can make up their own address.
+- Whatever serves `/app/` sends `Content-Security-Policy: frame-ancestors 'self'`, as `deploy/nginx.conf` does.
+- The first admin's link in the log is used before the address is public: whoever opens it first is the admin.
 
 ## License
 
@@ -188,3 +206,5 @@ link to it in the About or Help menu, and what is deployed has to be pushed.
 - [Node.js: crypto.argon2](https://nodejs.org/docs/latest/api/crypto.html)
 - [Discord: OAuth2](https://docs.discord.com/developers/topics/oauth2), and PKCE in its
   [change log](https://docs.discord.com/developers/change-log)
+- [GitHub: authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps),
+  [PKCE](https://github.blog/changelog/2025-07-14-pkce-support-for-oauth-and-github-app-authentication)

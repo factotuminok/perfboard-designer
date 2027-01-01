@@ -144,3 +144,28 @@ entry is not rewritten but linked from its successor.
   - A sign-in proxy in front (Authelia, basic auth): it says who may come in, but gives no owners, no sharing and no keys per person.
 - **Pages touched:** `docs/users-and-sharing.md` (new), `docs/decision-log.md` (this entry).
 - **Open questions:** Michael's agreement to the design and the order of work | Thomas.
+
+## 2027-01-01 — User accounts: work starts, with GitHub sign-in added
+
+- **Change set:** branch `feature/user-auth`.
+- **Decisions:**
+  - The design in `docs/users-and-sharing.md` is approved, with sign-in by GitHub added beside Discord and a password. *Owner:* Michael and Thomas.
+  - Invites and resets are in an address's fragment and in request bodies only, so no server or proxy log holds one. *Owner:* Carmen.
+  - Each project request names the user it is for, and the server refuses it for another: two tabs of one browser share a cookie. *Owner:* Carmen.
+  - Inviting, blocking and removing people is built with sign-in rather than with the last step, as nobody could be let in otherwise. *Owner:* Carmen.
+- **Alternatives rejected:** joining accounts by a matching email or name (someone else's Discord or GitHub account could take one over).
+- **Pages touched:** `docs/users-and-sharing.md`, `docs/decision-log.md`.
+- **Open questions:** none.
+
+## 2027-01-01 — User accounts built: what the reviews changed
+
+- **Change set:** branch `feature/user-auth`: `server/src/auth/`, `src/features/server/`, the account dialogs, `deploy/nginx.conf`.
+- **Decisions:**
+  - A local copy of a project is only removed when the server has just confirmed it holds exactly that version for that person, or the user asked for that project to be deleted. What the browser remembers of the server is no proof. *Owner:* Carmen, after the sync review.
+  - `AUTH` with a value other than `on` or `off` stops the server from starting: a typo must not mean no accounts. *Owner:* Carmen.
+  - Blocking, demoting or removing an admin cancels every invite and reset link they made. *Owner:* Carmen, after the security review.
+  - Deleted projects count toward their owner's history limit, and at most 1,000 of an owner's deletions are remembered. A browser that was away for more than that can miss one. *Owner:* Carmen, after the security review.
+  - A board from before accounts that the server gave to the first admin is taken into her account unasked only if nothing in it has changed, and goes back to being nobody's when somebody else is there. *Owner:* Carmen, after the sync review.
+- **Alternatives rejected:** believing a 404 from `/me` to mean "no accounts" (a proxy's 404 would switch them off).
+- **Pages touched:** `server/README.md`, `docs/server-storage.md`, `docs/users-and-sharing.md`, `docs/testing-with-agents.md`, `CLAUDE.md`, `ARCHITECTURE.md`, `guide/index.html`.
+- **Open questions:** Discord and GitHub have only been tried against stand-ins, not the real services | Thomas, who has to register the two apps.
