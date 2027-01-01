@@ -17,7 +17,9 @@ import {httpProjectStorage, projectsBaseUrl} from "./stored-projects";
 //
 // Settings, all environment variables: MCP_API_KEY (required, at least 32 characters), PORT (8090),
 // HOST (0.0.0.0), PERFBOARD_EDITOR_URL (where share links open), PERFBOARD_IMAGE_URL and
-// PERFBOARD_PROJECTS_URL (the hosted extras, left off unless set), PERFBOARD_MCP_SIMULATION.
+// PERFBOARD_PROJECTS_URL (the hosted extras, left off unless set), PERFBOARD_SERVER_URL (the project
+// storage server in server/, e.g. http://perfboard-designer-server:8081: with it, save_to_server puts
+// boards in the user's editor project list; left off unless set), PERFBOARD_MCP_SIMULATION.
 
 const MIN_KEY_LENGTH = 32;
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -48,6 +50,7 @@ const optional = (setting: string | undefined) => {
 };
 const imageUrl = optional(process.env.PERFBOARD_IMAGE_URL);
 const projectsUrl = optional(process.env.PERFBOARD_PROJECTS_URL);
+const projectServer = optional(process.env.PERFBOARD_SERVER_URL);
 const storage = projectsUrl ? httpProjectStorage(projectsBaseUrl(projectsUrl)) : undefined;
 
 // Digests of one length, so the comparison takes the same time whatever the key a caller sends.
@@ -145,6 +148,7 @@ async function handleMcp(request: IncomingMessage, response: ServerResponse): Pr
     editorUrl: process.env.PERFBOARD_EDITOR_URL,
     imageUrl,
     storage,
+    projectServer,
   });
   const transport = new StreamableHTTPServerTransport({sessionIdGenerator: undefined, enableJsonResponse: true});
   response.once("close", () => {

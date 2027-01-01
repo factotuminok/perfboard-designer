@@ -2796,6 +2796,12 @@ environment: `PERFBOARD_IMAGE_URL` (`make_share_link`'s `image`) and `PERFBOARD_
 (`store`), each the public one unless set, `off` for none. `createServer()` takes both as optional,
 and `make_share_link` offers agents only the ones there are.
 
+When `PERFBOARD_SERVER_URL` is set, the stdio and HTTP servers (never the Worker) also offer
+`save_to_server` (`mcp/src/tools/server-storage-tool.ts`): it saves a board to the project storage server
+that the editor syncs with. A held project keeps the server id it was saved under
+(`HeldProject.serverId`, `mcp/src/project-handles.ts`), and an update goes over that project's revision.
+The rules are in [docs/server-storage.md](docs/server-storage.md#saving-from-the-mcp-server).
+
 Tool code must not use Node APIs, because it also runs on the Worker. **It depends on the editor,
 never the other way round**, and only `mcp/src/editor.ts` imports the editor's source, so that
 dependency is listed in one place.

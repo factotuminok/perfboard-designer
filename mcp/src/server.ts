@@ -24,9 +24,14 @@ const hosted = (setting: string | undefined, publicUrl: string) => (setting?.tri
 const imageUrl = hosted(process.env.PERFBOARD_IMAGE_URL, PUBLIC_IMAGE_URL);
 const projectsUrl = hosted(process.env.PERFBOARD_PROJECTS_URL, STORED_PROJECTS_URL);
 
+// The project storage server of a private deployment (server/), for save_to_server: offered only
+// when set.
+const projectServer = process.env.PERFBOARD_SERVER_URL?.trim();
+
 await createServer({
   simulationFlag: process.env.PERFBOARD_MCP_SIMULATION,
   editorUrl: process.env.PERFBOARD_EDITOR_URL,
   imageUrl,
+  projectServer: projectServer === "off" ? undefined : projectServer,
   storage: projectsUrl ? httpProjectStorage(projectsBaseUrl(projectsUrl)) : undefined,
 }).connect(new StdioServerTransport());

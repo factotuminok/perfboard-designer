@@ -126,6 +126,35 @@ first, then lists the revisions, newest first. Choosing one opens it as a new pr
 Nothing is overwritten. If the server no longer has the revision, the editor says "That version is gone". If the server can't be
 reached, the dialog says that and the project stays safe in this browser.
 
+## Saving from the MCP server
+
+The MCP server's `save_to_server` tool (`mcp/src/tools/server-storage-tool.ts`) saves a board to this server,
+where the editor's own sync (above) brings it into the user's project list. The tool is offered only when the
+MCP server has `PERFBOARD_SERVER_URL` set: the stdio and HTTP entries, never the hosted Worker. Without it the
+tool is not registered.
+
+- **Name.** The `name` given (1 to 200 characters), else the held project's name, else, on an update, the
+  server's current name, else `Untitled (from MCP)`.
+- **Which project.** A save over a project the MCP server holds updates the id it was saved under
+  (`HeldProject.serverId`). An explicit `serverId` saves to that project instead. If that project was deleted on
+  the server, or was never saved there, an explicit `serverId` fails with an error that says to call again without
+  it, which saves the board as a new project. An implicit held id that is gone becomes a new project silently.
+- **New ids.** `mcp-` and 12 lowercase letters or digits.
+- **Revisions.** An update is sent over the revision the server has. If another save lands in between, the tool
+  retries once, then asks the caller to call again. `saved` is `new`, `updated`, or `unchanged` (the server
+  already had that revision).
+- **Limits.** A project may take at most 6 MiB (larger ones are refused, 413). Each request gives up after 20 seconds.
+  An unreachable server is reported by its address.
+- **Board errors** do not stop a save. The reply's `check` says how many the board has.
+- **Earlier versions** are listed in File › Restore Earlier Version, subject to the retention rules in
+  [Earlier versions](#earlier-versions).
+- **Timing.** The editor picks up a server-only project on its next refresh (within a minute, or when the
+  tab is next shown) and imports it as a project of its own. It is not opened.
+- **A project changed in both places** follows the reconcile table above: the server's copy becomes
+  `<name> (server copy)` when the browser's copy has changed too.
+- **No authentication.** As in [Security](#security), anyone who can reach this server can save to it through
+  the MCP server.
+
 ## Security
 
 There is no application authentication. The server is meant for a private network, where anyone who can reach
