@@ -1,5 +1,6 @@
 import {Icon} from "../components/Icon";
 import {Menu, MenuBar, MenuCheckbox, MenuControl, MenuDivider, MenuItem, MenuLink} from "./Menu";
+import {ProjectBuildMenu} from "./ProjectBuildMenu";
 import {ProjectNameButton} from "./ProjectNameButton";
 import {ServerSyncChip} from "./ServerSyncChip";
 import {hasEarlierVersions} from "../../features/server/server-restore";
@@ -125,6 +126,7 @@ export function AppHeader() {
             </Menu>
             <ProjectNameButton/>
             <ServerSyncChip/>
+            {PUBLISHING && <ProjectBuildMenu control={menu}/>}
           </>
         )}
       </MenuBar>

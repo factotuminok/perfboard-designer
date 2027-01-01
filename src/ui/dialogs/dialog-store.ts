@@ -20,9 +20,11 @@ export type CustomPartEditor =
   // A new custom part in a built-in part's package (a transistor's, say), or one being edited.
   | {kind: "custom-shape"; editing?: CustomPartSpec; fromChooser?: CustomPartChooser};
 
+export type ShareSelection = {tab: "full" | "short" | "live"; target: "page" | "editor"};
+
 export type OpenDialog =
   | {kind: "projects"; startNew: boolean}
-  | {kind: "share"}
+  | {kind: "share"; selection?: ShareSelection}
   // The open project's earlier saves on the server, to open one as a copy (RestoreVersionDialog.tsx).
   | {kind: "restore-version"}
   // The example projects, to open one (ExampleProjectsDialog.tsx).
@@ -31,9 +33,11 @@ export type OpenDialog =
   // every step of its build guide is ticked off, so it says so.
   | {kind: "publish"; postId?: string; built?: boolean}
   // The builds this account has published.
+  | {kind: "original-build"; postId: string}
+  | {kind: "compare-build"; postId: string}
   | {kind: "my-builds"}
   // The project's description; `fromShare`: opened from the Share dialog, so it goes back there.
-  | {kind: "description"; fromShare?: boolean}
+  | {kind: "description"; fromShare?: ShareSelection}
   | {kind: "part-list"}
   | {kind: "export-pdf"}
   // The PCB's Gerber and Excellon files, to download as a ZIP (FabExportDialog.tsx).

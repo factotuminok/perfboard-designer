@@ -131,15 +131,24 @@ rest of the UI reaches them only through `src/ui/integrations/`.
     pads in a row), marking guesses `sure: false`.
   - `match-parts.ts`: `matchParts()` gathers each part's pads and matches it (the format's rules,
     then the fallback), using a board part with its ref as it is if it could be the same part (same
-    kind and pin count); `partChoices()` lists what else it could be, for the dialog.
+    kind and pin count). `importBoard()` looks across both layouts and counts each identity once.
+    A custom part with that ref can match across kinds when each pad maps to
+    a distinct pin. If it has spare pins, reuse is an explicit choice. `partChoices()` includes
+    compatible entries from the user's library. `customSuggestion()` offers a single name match
+    or, for a guess, a single exact pin count match. `matchingFootprintPicks()` applies a choice
+    to other undecided refs with the same footprint, using each one's own pad mapping.
+    `rememberedPicks()` preselects a saved choice
+    only while it still fits, giving placed parts and exclusions priority.
   - `part-pins.ts`: `requiredPartPins()` and `mapPads()`, a part's pads to its pins: by name where
     every pad's name is one of the part's, by the format's `polarizedPads`, by a leading number in
     the pin's name (a relay's "4 COM"), else by number; a 6 mm tactile switch drawn as two pins
-    takes diagonally opposite legs.
+    takes diagonally opposite legs. For a custom module or chip with numbered pads,
+    `customPadMap()` uses the saved pin order regardless of labels or geometry. Nonnumeric
+    pads use unique labels. Reimporting a turned header follows `transposedPinNumber()`.
   - `netlist-requirements.ts`: `importRequirements()` builds the requirements with the parts as
     picked: each net of two or more pins a required net named as the format says, each pin alone or
-    marked no-connect an unused pin, a new part's ref the schematic's unless the board has it, a
-    board part used as it is given its own entry as what to place (`boardPartPlan()`), so it goes
+    marked no-connect an unused pin, a new part's ref the schematic's unless the project has it
+    (the dialog reads the final ref from `padMaps`), a reused part given its own entry as what to place (`placedPartPlan()`), so it goes
     back to To place if it's deleted as a placed part does, and the pads that couldn't come through
     (`lost`).
   - `kicad/`: KiCad's format (`KICAD` in `index.ts`). `kicad-netlist.ts` reads KiCad's own netlist
@@ -154,9 +163,11 @@ rest of the UI reaches them only through `src/ui/integrations/`.
 - **`src/features/integrations/netlist-import.ts`** is the editor's side: read a file and match it
   against the board, preview the result for picks, and apply it as one undoable `set` of the
   requirements (`replaceRequirements()`), asking first when it replaces required connections and
-  turning the ratsnest on; the `import_netlist` analytics event says which format.
-- **`src/ui/integrations/`**: `NetlistImportDialog.tsx` (each part beside a picker of what it
-  becomes, the guesses first in amber, the summary of what's left out), and `import-netlist.ts`,
+  turning the ratsnest on. After a successful import it saves opted-in custom choices in
+  localStorage by format and full footprint name. The `import_netlist` analytics event says which format.
+- **`src/ui/integrations/`**: `NetlistImportDialog.tsx` (searchable list of matches and alternatives,
+  guesses first in amber), `NetlistPinMap.tsx` (the preview's actual pad assignments, nets and
+  custom module pin locations), and `import-netlist.ts`,
   the ways in that the rest of the UI calls (File › Import … Netlist, Required connections, the
   empty board's card, a netlist file dropped on the page in `ProjectFileDrop.tsx`), worded from the
   formats there are (`importSources()`: "KiCad").
@@ -531,6 +542,7 @@ at https://perfboarddesigner.com.
 | `/watch/simulator-tour/` | `watch/simulator-tour/index.html`, `src/watch/` | The three-and-a-half-minute tour of the circuit simulator (`assets/video/circuit-simulator-tour.*`, the web copy of `demo/series/05-circuit-simulator.mp4`), beside the one-minute 555 demo at `/watch/circuit-simulator/`. Both pages, their captions and sitemap entries are maintained by hand. The notice shown before a simulation starts (`src/simulation-notice.ts`) links to the tour. |
 | `/watch/multi-board/` | `watch/multi-board/index.html`, `src/watch/` | The 57-second multi-board tour links to the two-board blinker. Keep `assets/video/multi-board.*`, the transcript and the sitemap in sync with `demo/multi-board-demo.mp4` and its captions. |
 | `/watch/breadboards/` | `watch/breadboards/index.html`, `src/watch/` | The 25-second breadboard demo (`assets/video/breadboards.*`) links to the LED chaser shown in the video. The page, captions and sitemap entry are maintained by hand. |
+| `/watch/share-your-build/` | `watch/share-your-build/index.html`, `src/watch/` | The four-minute Community Builds story (`assets/video/share-your-build.*`, the web copy of `demo/series/08-community-builds.mp4`), opened from the Share dialog's Community tab too. `node demo/make.cjs web --series 08` writes what follows from the video, as for `/watch/`; `SITE_VIDEOS` in `demo/make.cjs` lists the series' videos that have a page. |
 | `/watch/community-builds/` | `watch/community-builds/index.html`, `src/watch/` | The short video on publishing a build (`assets/video/community-builds.*`), on the same styles and script. Written by hand, its chapters, captions, structured data and sitemap entry too: `demo/make.cjs` doesn't make it. |
 | `/moderate/` | `moderate/index.html`, `src/moderate-page/` | Looking after the builds people publish, for the site's maintainers (Build posts, section 8). `noindex`; the server refuses anyone else. A small React page that borrows the editor's account, plain components and look, and knows nothing of a board. |
 | `/sign-in/` | `sign-in/index.html`, `src/sign-in-page/` | Where the builds site's readers sign in to react and comment, in a small window it opens, or sign out. `noindex`. It tells only the builds site, and goes back only there. |
@@ -600,7 +612,7 @@ src/
     integrations/      the schematic import's dialog and its ways in, for the rest of the UI
     schematic/         the schematic editor's UI: its workspace, panel, palette and dialogs
     simulation/        Simulate mode's UI: its button, what lies over the picture, its panel
-    posts/             publishing a build: the Publish dialog, the card's preview, My builds
+    posts/             publishing a build, live previews and My builds
   state/               the editor core's state, as static fields on plain classes (the "stores")
   interfaces/          shared editor types: dots, lines, placed parts, undo changes
   features/            the editor core: one concern per module, as plain functions
@@ -1637,8 +1649,10 @@ isn't taken for the build guide; on screen it's a *community build*, or just a b
 - Its first picture is the board in 3D, by `src/viewer-3d/turntable.ts`: a board on a stage of its own, also
   the `embed/` page's, and posed by hand in the dialog (`BoardPoser.tsx`). `makerMark()`
   (`src/board-render/maker-mark.ts`) draws an author's mark from their name, on the site and in the preview.
-- The UI is `src/ui/posts/`: `PublishDialog.tsx`, with the card as the gallery will show it beside the
-  fields, and `MyBuildsDialog.tsx`. It's opened from the Share dialog, the File menu, a finished build guide,
+- The UI is `src/ui/posts/`. The full-screen publishing editor shows a private preview of the article or
+  gallery card using `src/build-page/`, shared with the public site. `draft-store.ts` keeps drafts and
+  compressed photos in IndexedDB, keyed by project for new posts and by post for updates.
+  `PublishDialog.tsx` is opened from the Share dialog, the File menu, a finished build guide,
   a project's card and the builds site's links (`open-from-address.ts`: `#publish`, `#my-builds`).
 - Readers react and comment with an account, signing in on the main site's `sign-in/` page, which the builds site opens
   in a small window (`src/sign-in-page/`).
