@@ -241,3 +241,250 @@ test("The tool is offered only where a project server is set", async () => {
   const tool = (await client.listTools()).tools.find(({name}) => name === "save_to_server");
   assert.equal(tool.title, "Save to the editor's project list");
 });
+
+// list_server_projects, load_from_server and server_project_history: what the server holds, read.
+const pause = () => new Promise(resolve => setTimeout(resolve, 5));
+// A project the way the editor saves it: under an id of its own, straight to the server.
+async function editorSaves(id, name, project) {
+  const {status} = await api(`/projects/${id}`, {
+    method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name, project, baseRevision: 0}),
+  });
+  assert.equal(status, 200);
+  await pause();
+}
+const blank = async () => (await call("get_project", {projectId: await newProject()})).project;
+
+test("list_server_projects lists agents' and the editor's boards, newest first, and cuts at the limit", async () => {
+  assert.deepEqual(await call("list_server_projects", {}), {projects: [], total: 0, shown: 0, note: "Nothing matches."});
+  const board = await blank();
+  await editorSaves("editor-one", "Amp stage", board);
+  const mine = await call("save_to_server", {projectId: await newProject("Mine"), name: "My 555 blinker"});
+  await pause();
+  await editorSaves("editor-two", "Power supply", board);
+  const listed = await call("list_server_projects", {});
+  assert.deepEqual(listed.projects.map(item => [item.serverId, item.source]), [["editor-two", "editor"], [mine.serverId, "agent"], ["editor-one", "editor"]]);
+  assert.equal(listed.total, 3);
+  assert.equal(listed.shown, 3);
+  assert.equal(listed.note, undefined);
+  const [first] = listed.projects;
+  assert.deepEqual([first.name, first.revision], ["Power supply", 1]);
+  assert.match(first.updatedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.ok(first.sizeKB > 0);
+  assert.equal(first.deleted, undefined);
+
+  // A name's text, in any case.
+  const found = await call("list_server_projects", {query: "  BLINKER "});
+  assert.deepEqual(found.projects.map(item => item.serverId), [mine.serverId]);
+  assert.equal(found.total, 1);
+  assert.equal((await call("list_server_projects", {query: "nothing like it"})).shown, 0);
+
+  // The limit cuts the list, and the reply says so.
+  const cut = await call("list_server_projects", {limit: 2});
+  assert.deepEqual([cut.shown, cut.total, cut.projects.length], [2, 3, 2]);
+  assert.deepEqual(cut.projects.map(item => item.serverId), ["editor-two", mine.serverId]);
+  assert.match(cut.note, /2 most recently changed of 3/);
+  assert.match(await refused("list_server_projects", {limit: 201}), /limit/);
+  assert.match(await refused("list_server_projects", {limit: 0}), /limit/);
+});
+
+test("list_server_projects leaves deleted projects out unless asked", async () => {
+  await editorSaves("kept", "Kept", await blank());
+  await editorSaves("gone", "Gone", await blank());
+  assert.equal((await api("/projects/gone?baseRevision=1", {method: "DELETE"})).status, 200);
+  const plain = await call("list_server_projects", {});
+  assert.deepEqual(plain.projects.map(item => item.serverId), ["kept"]);
+  assert.equal(plain.total, 1);
+  const all = await call("list_server_projects", {includeDeleted: true});
+  assert.deepEqual(all.projects.map(item => item.serverId), ["gone", "kept"]);
+  const [gone] = all.projects;
+  assert.deepEqual([gone.deleted, gone.revision, gone.sizeKB, gone.name], [true, 2, 0, "Gone"]);
+  assert.equal((await call("list_server_projects", {includeDeleted: true, query: "kept"})).total, 1);
+});
+
+test("load_from_server opens a saved board as it was stored, bound to its server project", async () => {
+  const projectId = await newProject("Blinker");
+  await call("edit_project", {projectId, ops: [{op: "add_part", part: "resistor", from: [1, 1], to: [4, 1]}]});
+  const held = (await call("get_project", {projectId})).project;
+  const saved = await call("save_to_server", {projectId});
+
+  // A fresh state: a second connection, its own held projects.
+  const fresh = await connect({projectServer: url});
+  const loaded = await call("load_from_server", {serverId: saved.serverId}, fresh);
+  assert.notEqual(loaded.projectId, projectId);
+  assert.deepEqual([loaded.serverId, loaded.name, loaded.revision, loaded.loadedRevision, loaded.head], [saved.serverId, "Blinker", 1, 1, 1]);
+  assert.equal(loaded.skipped, undefined);
+  assert.match(loaded.note, /current version \(revision 1\)/);
+  assert.deepEqual(loaded.project, held);
+  assert.deepEqual((await call("get_project", {projectId: loaded.projectId}, fresh)).project, held);
+  assert.equal(readProjectFile(loaded.project).skipped, 0);
+
+  // Edited and saved, it updates the same server project.
+  await describe(loaded.projectId, "Changed here.");
+  await call("edit_project", {projectId: loaded.projectId, ops: [{op: "add_part", part: "resistor", from: [1, 3], to: [4, 3]}]}, fresh);
+  const again = await call("save_to_server", {projectId: loaded.projectId}, fresh);
+  assert.deepEqual([again.serverId, again.saved, again.revision, again.name], [saved.serverId, "updated", 2, "Blinker"]);
+  assert.equal((await api("/projects")).body.projects.length, 1);
+  assert.equal((await api(`/projects/${saved.serverId}`)).body.project.description, "Changed here.");
+});
+
+test("load_from_server opens a board the editor saved, with what the reader made of it", async () => {
+  const board = await blank();
+  // An entry no reader keeps: the reply counts it rather than dropping it quietly.
+  await editorSaves("drawn-by-hand", "Drawn in the editor", {...board, wires: [{from: [0, 0], to: [99999, 99999]}, ...(board.wires ?? [])]});
+  const loaded = await call("load_from_server", {serverId: "drawn-by-hand"});
+  assert.equal(loaded.name, "Drawn in the editor");
+  assert.ok(loaded.skipped >= 1, `skipped: ${loaded.skipped}`);
+  assert.equal(readProjectFile(loaded.project).skipped, 0);
+});
+
+test("An earlier revision opens as that version and saving it puts it back as the newest", async () => {
+  const projectId = await newProject("Versions");
+  const one = await call("save_to_server", {projectId});
+  await describe(projectId, "Second.");
+  await call("save_to_server", {projectId});
+  await describe(projectId, "Third.");
+  await call("save_to_server", {projectId});
+
+  const old = await call("load_from_server", {serverId: one.serverId, revision: 1});
+  assert.deepEqual([old.revision, old.loadedRevision, old.head, old.name], [1, 1, 3, "Versions"]);
+  assert.equal(old.note, "This is revision 1 of 3. Saving it with save_to_server puts it back as the newest version (the later versions stay in the history).");
+  assert.equal(old.project.description, undefined);
+  const restored = await call("save_to_server", {projectId: old.projectId});
+  assert.deepEqual([restored.serverId, restored.saved, restored.revision], [one.serverId, "updated", 4]);
+  const {body: head} = await api(`/projects/${one.serverId}`);
+  assert.equal(head.project.description, undefined);
+  // The later versions are still there.
+  assert.equal((await api(`/projects/${one.serverId}/revisions/3`)).body.project.description, "Third.");
+  // The head asked for by its number is the head.
+  const same = await call("load_from_server", {serverId: one.serverId, revision: 4});
+  assert.match(same.note, /current version/);
+});
+
+test("Boards, revisions and deletions the server can't open are said plainly", async () => {
+  assert.match(await refused("load_from_server", {serverId: "never-saved"}), /no saved project "never-saved".*list_server_projects/);
+  assert.match(await refused("load_from_server", {serverId: "  "}), /serverId/);
+  assert.match(await refused("server_project_history", {serverId: "never-saved"}), /no saved project "never-saved".*list_server_projects/);
+
+  const projectId = await newProject("Short-lived");
+  const {serverId} = await call("save_to_server", {projectId});
+  assert.match(await refused("load_from_server", {serverId, revision: 2}), /no revision 2.*newest is 1/);
+  await api(`/projects/${serverId}?baseRevision=1`, {method: "DELETE"});
+  assert.match(await refused("load_from_server", {serverId}), /deleted in the editor.*can't be opened/);
+});
+
+test("A revision the server no longer keeps is said so", async () => {
+  const projectId = await newProject("Many");
+  const {serverId} = await call("save_to_server", {projectId});
+  for (let n = 2; n <= 30; n++) {
+    await describe(projectId, `Version ${n}.`);
+    await call("save_to_server", {projectId});
+  }
+  const kept = new Set((await api(`/projects/${serverId}/revisions`)).body.revisions.map(item => item.revision));
+  const pruned = [...Array(30).keys()].map(n => n + 1).find(n => !kept.has(n));
+  assert.ok(pruned, "the server thinned a project saved 30 times");
+  assert.equal(await refused("load_from_server", {serverId, revision: pruned}), "That revision is no longer kept: server_project_history lists what is.");
+  const history = await call("server_project_history", {serverId});
+  assert.deepEqual(history.revisions.map(item => item.revision), [...kept].sort((a, b) => b - a));
+  assert.ok(!history.revisions.some(item => item.revision === pruned));
+});
+
+test("server_project_history lists the versions newest first with the current one marked", async () => {
+  const projectId = await newProject("Board");
+  const {serverId} = await call("save_to_server", {projectId});
+  await pause();
+  await describe(projectId, "More.");
+  await call("save_to_server", {projectId, name: "Board v2"});
+  await pause();
+  await describe(projectId, "Even more.");
+  await call("save_to_server", {projectId});
+
+  const history = await call("server_project_history", {serverId});
+  assert.deepEqual([history.serverId, history.name, history.head, history.deleted], [serverId, "Board v2", 3, undefined]);
+  assert.deepEqual(history.revisions.map(({revision, name, current}) => [revision, name, current]), [[3, "Board v2", true], [2, "Board v2", false], [1, "Board", false]]);
+  for (const item of history.revisions) {
+    assert.match(item.updatedAt, /^\d{4}-\d\d-\d\dT/);
+    assert.ok(item.sizeKB > 0);
+  }
+  assert.ok(history.revisions[0].updatedAt >= history.revisions[2].updatedAt);
+  assert.match(history.note, /load_from_server's revision.*newest 20.*one per hour for 48 hours.*one per day for 30 days/);
+});
+
+test("A deleted project's history still lists its versions, and says it was deleted", async () => {
+  const projectId = await newProject("Doomed");
+  const {serverId} = await call("save_to_server", {projectId});
+  await describe(projectId, "Last words.");
+  await call("save_to_server", {projectId});
+  assert.equal((await api(`/projects/${serverId}?baseRevision=2`, {method: "DELETE"})).status, 200);
+
+  const history = await call("server_project_history", {serverId});
+  assert.equal(history.deleted, true);
+  assert.equal(history.head, 2, "the last version saved, as the deletion has none");
+  assert.deepEqual(history.revisions.map(item => [item.revision, item.current]), [[2, false], [1, false]]);
+  assert.match(history.note, /deleted in the editor \(at revision 3\).*90 days.*makes a new project/);
+
+  // Its versions open as copies; saving one makes a new project, never reviving the deleted one.
+  const copy = await call("load_from_server", {serverId, revision: 2});
+  assert.equal(copy.head, undefined);
+  assert.equal(copy.project.description, "Last words.");
+  assert.match(copy.note, /revision 2 of a project that was deleted.*new project/);
+  const saved = await call("save_to_server", {projectId: copy.projectId});
+  assert.notEqual(saved.serverId, serverId);
+  assert.equal(saved.saved, "new");
+  assert.equal(saved.name, "Doomed");
+});
+
+test("The three tools only read: no request of theirs is anything but a GET", async () => {
+  const projectId = await newProject("Read only");
+  const {serverId} = await call("save_to_server", {projectId});
+  await describe(projectId, "Two.");
+  await call("save_to_server", {projectId});
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (input, init) => {
+    sent.push(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`);
+    return realFetch(input, init);
+  };
+  try {
+    await call("list_server_projects", {includeDeleted: true});
+    await call("load_from_server", {serverId});
+    await call("load_from_server", {serverId, revision: 1});
+    await call("server_project_history", {serverId});
+    await called("load_from_server", {serverId: "nope"});
+    await called("server_project_history", {serverId: "nope"});
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.ok(sent.length >= 6, sent.join("\n"));
+  assert.deepEqual(sent.filter(request => !request.startsWith("GET ")), []);
+});
+
+test("The three tools name an unreachable server as save_to_server does", async () => {
+  const closed = await startServer({port: 0, host: "127.0.0.1", file: ":memory:", log: () => undefined});
+  const gone = `http://127.0.0.1:${closed.port}`;
+  await closed.close();
+  const lonely = await connect({projectServer: gone});
+  const message = `The project storage server isn't reachable at ${gone}.`;
+  assert.equal(await refused("list_server_projects", {}, lonely), message);
+  assert.equal(await refused("load_from_server", {serverId: "x"}, lonely), message);
+  assert.equal(await refused("server_project_history", {serverId: "x"}, lonely), message);
+});
+
+test("The three tools are offered only where a project server is set, as read-only, with their titles", async () => {
+  const wanted = {
+    list_server_projects: "List the editor's saved projects",
+    load_from_server: "Open a saved project to work on it",
+    server_project_history: "Earlier versions of a saved project",
+  };
+  const without = (await (await connect({})).listTools()).tools.map(tool => tool.name);
+  const blankSetting = (await (await connect({projectServer: "  "})).listTools()).tools.map(tool => tool.name);
+  const offered = (await client.listTools()).tools;
+  for (const [name, title] of Object.entries(wanted)) {
+    assert.ok(!without.includes(name) && !blankSetting.includes(name), `${name} offered without the setting`);
+    const tool = offered.find(item => item.name === name);
+    assert.ok(tool, `${name} missing`);
+    assert.equal(tool.title, title);
+    assert.equal(tool.annotations.openWorldHint, false);
+    assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.annotations.destructiveHint, false);
+  }
+});
