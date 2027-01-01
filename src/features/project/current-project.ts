@@ -15,8 +15,8 @@ import {emptyProjectOn, lastNewBoard, NewBoard, rememberNewBoard} from "./new-bo
 import {ProjectFileError, readProjectFile, ReadProjectResult} from "../../project-file/read-project-file";
 import {
   createStoredProject, deleteStoredProject, getLastOpenProjectId, getStoredProject, listStoredProjects,
-  migrateLegacySave, readProjectMode, readStoredProjectFile, renameStoredProject, setLastOpenProjectId, storedProjectFileKey,
-  unusedProjectName, writeStoredProjectFile,
+  migrateLegacySave, NOTICE_KEY, ProjectNotice, readProjectMode, readStoredProjectFile, rememberOwner, renameStoredProject,
+  setLastOpenProjectId, storedProjectFileKey, unusedProjectName, writeStoredProjectFile,
 } from "./project-store";
 
 // Which stored project the board is, and keeping it saved. Every change to the board ends in a
@@ -139,6 +139,7 @@ export function openProject(id: string): boolean {
   lastSaved = JSON.stringify(getSaveJson());
   putBack = false;
   setLastOpenProjectId(id);
+  rememberOwner(id);
   setCurrent({id, name});
   reportSkipped(name, skipped);
   return true;
@@ -248,9 +249,52 @@ export function deleteProjects(ids: string[], forAccount = true) {
     setCurrent(undefined);
   }
   ids.forEach(id => deleteStoredProject(id, forAccount));
-  if (!wasOpen) return;
+  if (wasOpen) openAnother();
+}
+
+// In place of an open project that has gone.
+function openAnother() {
   const next = listStoredProjects()[0];
   if (!next || !openProject(next.id)) newProject(unusedProjectName(DEFAULT_PROJECT_NAME));
+}
+
+// The open project was given a new id (the server said the old one is somebody else's): the same
+// board, still open, under it.
+export function followMovedProject(from: string, to: string) {
+  const project = ProjectState.current;
+  if (project?.id !== from) return;
+  setLastOpenProjectId(to);
+  setCurrent({id: to, name: getStoredProject(to)?.name ?? project.name});
+}
+
+// Another tab took projects out of this browser (signing out). If the open one is among them it's
+// left without being saved, which would bring it back. Unless the board holds a change that isn't
+// stored: that is never thrown away, so it stays here, as its owner's.
+function leaveRemovedProjects(ids: string[], owner: string | undefined) {
+  const project = ProjectState.current;
+  if (!project || !ids.includes(project.id)) return;
+  if (!isReadOnly() && changedKeys(lastSaved, JSON.stringify(getSaveJson())).length) {
+    rememberOwner(project.id, owner);
+    const stored = saveNow();
+    void tell(`"${project.name}" stays in this browser`, stored
+      ? "It was taken out in another tab, but had a change here that wasn't saved yet."
+      : "It has changes this browser couldn't store. Use Save Project to File to keep a copy.");
+    return;
+  }
+  window.clearTimeout(pendingSave);
+  pendingSave = undefined;
+  setCurrent(undefined);
+  openAnother();
+}
+
+export function hearOfProjects(notice: string) {
+  try {
+    const {moved, removed, owner} = JSON.parse(notice) as ProjectNotice;
+    if (moved) followMovedProject(moved.from, moved.to);
+    if (removed) leaveRemovedProjects(removed, owner);
+  } catch (e) {
+    console.error("Can't read what another tab did to the projects.", e);
+  }
 }
 
 export function deleteProject(id: string) {
@@ -285,6 +329,7 @@ export function storedChangeAction(newValue: string | null, lastSavedJson: strin
 }
 
 function onStorageChanged(event: StorageEvent) {
+  if (event.storageArea === localStorage && event.key === NOTICE_KEY && event.newValue !== null) return hearOfProjects(event.newValue);
   const project = ProjectState.current;
   if (!project || event.storageArea !== localStorage || event.key !== storedProjectFileKey(project.id)) return;
   // In Preview there's no edit of this tab's to keep.

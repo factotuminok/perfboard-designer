@@ -2,7 +2,8 @@
 
 Optional. An editor built with a server address also saves each project to a server on your own network.
 The browser stays the working copy, so the editor works the same without the server, and nothing is sent
-unless the build says where the server is.
+unless the build says where the server is. The server can also have [accounts](#accounts); without them, which
+is the default, everyone who reaches it shares one list of projects.
 
 ## Build setting
 
@@ -32,6 +33,7 @@ cd server && PORT=8081 node src/server.ts     # http://127.0.0.1:8081
 | `HOST` | `127.0.0.1` | Address to bind. The Docker image sets `0.0.0.0`. |
 | `DATA_DIR` | `./data` | Holds `projects.sqlite` (and its `-wal` and `-shm` files). |
 | `BASE_PATH` | none | Only when a proxy keeps a path prefix on the way in. |
+| `AUTH` | off | `on` for [accounts](#accounts). Its other settings (`PUBLIC_URL` and the rest) are in `server/README.md`. |
 
 `SIGTERM` and `SIGINT` stop accepting requests, drain the ones in flight and close the database.
 
@@ -100,7 +102,8 @@ until it is dismissed.
 A project open in this tab is not deleted here when the server deletes it: it goes once the user has moved on,
 and an edit before then revives it on the server. When another tab saves the open project, this tab reloads it,
 unless this tab has an edit not yet saved. If this browser's storage is full, only that project is refused here;
-the others keep syncing.
+the others keep syncing. The note of a deletion is kept until the server has made it, no longer has the project,
+or says it changed since; any other refusal leaves it to be sent again.
 
 Blank projects are not synced. A project is blank when its name is still the default ("Untitled project",
 optionally with a number after it) and it has an empty board, layouts, schematic, requirements, build,
@@ -118,6 +121,80 @@ Status, as the chip next to the project name shows it:
 
 On the Projects dialog a project's card reads "saved to server" when the server has its latest version, and
 "not on server yet" otherwise. Blank projects show neither.
+
+## Accounts
+
+With the server's `AUTH=on`, people sign in and each project on the server belongs to one of them
+([users and sharing](users-and-sharing.md) says why; `server/README.md` has the API). The editor learns this
+from `GET /me`.
+
+> **Rule: a copy in the browser is only removed when the server has just confirmed it holds exactly that
+> version for that person, or the user asked for that very project to be deleted.** What this browser recorded
+> about the server is a memory, not proof.
+
+**Whether there are accounts.** `{"auth": false}` says no, and everything above applies. So does a 404 with the
+server's own `not-found` (a server from before accounts), but only to a browser that has never seen accounts.
+Any other answer, another 404 included, is "couldn't be reached". **Nothing under `/projects` is asked until
+`/me` has answered.** A browser remembers that the server had accounts (`server-accounts`) and who signed in
+last (`server-session`), so started with the server out of reach it shows that person and sends nothing until
+`/me` says they're still signed in.
+
+**Whose a project is.** `project-server:<id>` and `project-server-deleted:<id>` carry the user's id. Projects
+made while signed in (new, imported, duplicated, from a link) are that user's from the start, and so is a blank
+project already there when they sign in. One made before `/me` has answered in that tab only records who it may
+be (`maybe`: who signed in here last). It is theirs when `/me` names that same person, and otherwise nobody's;
+typing a password or using an invite never settles it. A project removed under an open tab and saved again
+keeps its owner, or stays nobody's.
+
+A project with no record, or one from before accounts, is this browser's only. One the server lists as the
+signed-in user's (the first admin is given the old projects) and that is unchanged on both sides since it was in
+step is theirs without asking, and marked `unasked`, as the browser may be somebody else's. Such a project is only
+theirs while they're here: once `/me`, a sign-in or an invite names anyone else or nobody (signing out and a
+session running out included), it's nobody's again, to be asked about. One deleted from the account stays in the
+browser, nobody's. For the rest, after
+a sync the editor asks which to keep: once per user and project, so one that turns up later is asked about too.
+The answer counts only for the person the question named. Each card offers **Keep in account** later. An old record keeps its revision and hash, so a project the server already has isn't
+sent again as another. Keeping marks the record `adopted` until the server is seen to have the project: a
+deletion made elsewhere doesn't remove it (it's revived), and it doesn't count as sent.
+
+| Signed in here as U, a project that is | Synced | Its card says |
+| --- | --- | --- |
+| U's | As in [How a project syncs](#how-a-project-syncs), and only U's deletions are sent. | saved to server / not on server yet |
+| nobody's | Never, and a server project of the same id is left alone. | in this browser only |
+| another user's | Never. Deleting it removes this browser's copy only. | another account's |
+| blank | Nothing, as above. | nothing |
+
+Only an owner's deletion is noted for the server. Removing another's copy, or nobody's, is never a deletion
+there, also if accounts are switched off later. Records keep their owner while accounts are off.
+
+| Who is here | Requests under `/projects` | The chip | Projects in the browser |
+| --- | --- | --- | --- |
+| A guest | None | None. **Signed out: saved here** when a project here has been on the server | Stay; new ones are nobody's. |
+| Signed in | With `X-Perfboard-User: <id>` | As above; **This browser only** on a project that isn't theirs | As in the table above. |
+| `/me` not reachable | None | Offline: saved here (none for a guest) | Stay; new ones may be the last user's (above). |
+| The session ended by itself | None | **Signed out: saved here**, which opens the sign-in dialog | Nothing is removed; new ones are nobody's, and `unasked` ones too. |
+| Signed out | None | As for a guest | See below. |
+
+- A pass notes who it is for when it starts, and gives up, writing and sending nothing more, once anybody signs
+  in or out (in any tab). `401 signed-out`, `403 blocked`, `409 other-user` and `400 user-required` stop it at
+  once and make the editor ask `/me` again.
+- `403 id-taken` (the id is another account's): the browser's copy gets a new id, with everything kept beside
+  it (`moveStoredProject()` in `project-store.ts`) but a Google account's record, and is sent under that. No
+  deletion is noted.
+- `413 project-limit` and `storage-full` refuse that project only; the chip's tooltip says why.
+- Tabs hear of each other's sign-ins through `storage` events and ask `/me` again when shown. `project-notice`
+  tells them of a project given a new id or taken out, which they may have open. A board with a change that
+  isn't stored is not dropped: it stays, as its owner's.
+- **Signing out** first stores the open board (if the browser can't, nothing happens and it says so) and sends
+  what's unsent, then asks whether to take the account's projects out of this browser (the default). With the
+  others' syncs held, it lists the account's projects on the server, fetches each one listed live at the
+  recorded revision, and removes only those the server sends back with the very name and content stored here,
+  and empty projects nothing was ever set in (the default board, no name). The rest stay and are named; if the
+  list can't be had, all stay. An `unasked` project also stays unless ticked in the question (unticked to start
+  with), and goes back to being nobody's. It stops if somebody else has signed in meanwhile. Taking projects out never deletes them on the server. It
+  needs the server: the session cookie can't be removed without it.
+- Leaving for Discord or GitHub needs the open board stored too.
+- An `#invite=<token>` or `#auth=<result>` address is read and taken out before share links are.
 
 ## Earlier versions
 
@@ -172,13 +249,13 @@ Three more tools, offered under the same condition, only ever send `GET`s, so th
   tab is next shown) and imports it as a project of its own. It is not opened.
 - **A project changed in both places** follows the reconcile table above: the server's copy becomes
   `<name> (server copy)` when the browser's copy has changed too.
-- **No authentication.** As in [Security](#security), anyone who can reach this server can save to it through
-  the MCP server.
+- **No authentication.** As in [Security](#security), anyone who can reach a server without accounts can save
+  to it through the MCP server. A server with accounts refuses the MCP server, which can't sign in yet.
 
 ## Security
 
-There is no application authentication. The server is meant for a private network, where anyone who can reach
-it can read and change every project. Authentication at the proxy is planned for later and is not built.
+Without `AUTH=on` there is no authentication: the server is meant for a private network, where anyone who can
+reach it can read and change every project. With it, see [Accounts](#accounts) and `server/README.md`.
 
 ## Backups
 
@@ -190,7 +267,8 @@ SQLite's own backup, for example `sqlite3 data/projects.sqlite ".backup backup.s
 
 - `cd server && npm run typecheck && npm test` runs the server's tests: its own server on an ephemeral port
   with a temporary database.
-- `tests/server-sync.test.mjs` is one of the editor's `npm test` files (`tests/*.test.mjs`).
+- `tests/server-sync.test.mjs` and `tests/server-accounts.test.mjs` are among the editor's `npm test` files
+  (`tests/*.test.mjs`).
 - `.github/workflows/ci.yaml`, check job: the server's typecheck and tests run with the editor's checks.
 - Image job: three images are built. `perfboard-designer-fork` (`deploy/Dockerfile`), `perfboard-designer-server`
   (`server/Dockerfile`) and `perfboard-designer-mcp` (`mcp/Dockerfile`, the MCP server's Node HTTP entry, `mcp/src/http.ts`),
@@ -207,8 +285,11 @@ and builds off (`PERFBOARD_PROJECTS_URL=off PERFBOARD_GOOGLE_CLIENT_ID=off PERFB
 - `server/src/server.ts`: listening, request bodies, logging (to stdout, never with bodies) and shutdown.
 - `server/src/api.ts`: routing and the handlers.
 - `server/src/store.ts`: the SQLite store (`node:sqlite`, migrations through `meta.user_version`, transactional writes).
-- `src/features/server/`: the config, the client (`server-api.ts`), the reconciliation, the sync loop, and the
-  earlier-versions code.
-- `src/state/ServerSyncState.ts`: the sync status the UI reads.
-- `src/ui/header/ServerSyncChip.tsx`, `src/ui/dialogs/RestoreVersionDialog.tsx`, and the server mark on
+- `src/features/server/`: the config, the client (`server-api.ts`), the reconciliation, the sync loop, the
+  earlier-versions code, and for accounts their API (`server-account-api.ts`), who's signed in
+  (`server-session.ts`, `server-account.ts`), whose each project is (`server-ownership.ts`) and signing out
+  (`server-sign-out.ts`).
+- `src/state/ServerSyncState.ts` and `ServerAccountState.ts`: what the UI reads.
+- `src/ui/header/ServerSyncChip.tsx`, `ServerAccountButton.tsx`, `src/ui/dialogs/RestoreVersionDialog.tsx`,
+  the account dialogs (`src/ui/dialogs/Server*.tsx`, `KeepProjectsDialog.tsx`), and the server mark on
   `src/ui/dialogs/ProjectCard.tsx`.

@@ -14,14 +14,19 @@ import type {ServerEntry} from "./server-api";
 //   a project         live, newer revision      unchanged here          → replace it here
 //                                               changed here            → keep both
 //   a project         live, older revision      (the server is behind)  → put over the server's revision
-//   a project         a tombstone               unchanged here, and
-//                                               not older than the last
-//                                               revision                → delete it here
+//   a project         a tombstone               unchanged here, not
+//                                               older than the last
+//                                               revision, and not
+//                                               just adopted            → delete it here
 //                                               otherwise               → revive it: put over the tombstone
 //
 // "Keep both": the server's version becomes a new project here, and this one goes over the head.
 // A blank project with the default name (blank-project.ts) is left out of all of it: nothing is done
 // with it, whatever the server holds, until it has something on it or a name of its own.
+//
+// A local copy is only ever removed when the server has just confirmed it holds exactly that version
+// for that person (serverHolds()), or the user asked for that very project to be deleted (a
+// tombstone is that request, made elsewhere). A record in storage is a memory, not proof.
 
 export interface LocalFacts {
   // The hash of the project's name and content as stored now (server-hash.ts).
@@ -33,6 +38,8 @@ export interface LocalFacts {
 export interface LastInStep {
   revision: number;
   hash: string;
+  // Just said to be kept in an account (server-ownership.ts): the server hasn't been seen to have it.
+  adopted?: boolean;
 }
 
 export type Action =
@@ -43,13 +50,19 @@ export type Action =
   | {kind: "keep-both"}
   | {kind: "delete-local"};
 
+// Whether `remote`, an entry of a list the server has just given the project's owner, is this very
+// version: live, at the revision last in step, with what's here being what was in step then.
+export function serverHolds(local: LocalFacts, last: LastInStep | undefined, remote: ServerEntry | undefined): boolean {
+  return !!last && !!remote && !remote.deleted && remote.revision === last.revision && local.hash === last.hash;
+}
+
 export function decide(local: LocalFacts | undefined, last: LastInStep | undefined, remote: ServerEntry | undefined): Action {
   if (!local) return remote && !remote.deleted ? {kind: "import"} : {kind: "none"};
   if (local.blank) return {kind: "none"};
   if (!remote) return {kind: "put", baseRevision: 0};
   const changed = !last || last.hash !== local.hash;
   if (remote.deleted) {
-    if (last && !changed && remote.revision >= last.revision) return {kind: "delete-local"};
+    if (last && !changed && !last.adopted && remote.revision >= last.revision) return {kind: "delete-local"};
     return {kind: "put", baseRevision: remote.revision};
   }
   if (!last) return {kind: "keep-both"};

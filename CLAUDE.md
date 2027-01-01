@@ -909,6 +909,30 @@ and change the articles with them (`npm run learn-links` updates the articles' l
 
 **Server storage** (optional; `docs/server-storage.md` has the build setting, the API and the sync rules). An editor built with `PERFBOARD_SERVER_URL` (unset, empty or `off` is the default: none) also saves each project to a self-hosted server: the zero-dependency Node service in `server/` (`node:sqlite`, one SQLite file; API in `server/README.md`). `src/features/server/` is the editor's side: `server-config.ts` (the build setting), `server-reconcile.ts` (`decide()`: one project's step from its local and server revisions; a project changed on both sides is kept twice, the server's copy as `<name> (server copy)`), `server-sync.ts` (the loop: a push 2 s after a change, a refresh every 60 s while visible, backoff to 5 min when unreachable, Web Lock `perfboard-server-sync`) and `server-restore.ts` (File › Restore Earlier Version... opens a server revision as a new project). `src/state/ServerSyncState.ts` holds the status `src/ui/header/ServerSyncChip.tsx` shows. The browser stays the working copy, so the editor works without the server; blank untitled projects are never sent. No application authentication yet: the server is for the LAN, and proxy auth comes later.
 
+**Server accounts** (optional, the server's `AUTH=on`; `docs/server-storage.md`, Accounts, has the rules and
+the state table). Not the Google accounts below, which self-hosted builds leave off. `GET /me` says whether
+there are any, and nothing under `/projects` is asked before it has answered; `{"auth": false}` or a 404 is a
+server without, and the sync is as above. `server-session.ts` keeps who signed in last (every tab sees it),
+`server-account.ts` asks, signs in and reads the `#invite=` and `#auth=` addresses, `server-account-api.ts` is
+the HTTP API, `server-ownership.ts` says whose each project is and `server-sign-out.ts` signs out.
+`ServerAccountState` holds what the UI reads. Keep to these:
+- A local copy is only removed when the server has just confirmed it holds exactly that version for that person
+  (sign-out fetches each one and compares), or the user asked for that very project to be deleted. A record in
+  storage is a memory, not proof.
+- A `project-server:<id>` record and a deletion note carry the user's id (`createStoredProject()` stamps it).
+  Before `/me` has answered the record only says `maybe`, which only that answer settles (`settleMaybes()`). A
+  pass syncs only the signed-in user's, sends nothing signed out, and gives up once `sessionStamp()` changes:
+  call `pass.check()` after anything awaited, before writing.
+- Nothing is taken into an account without its person saying so, but a project unchanged on both sides that the
+  server already lists as theirs. That is marked `unasked`, is theirs only while they're here
+  (`releaseUnasked()`), and is never removed by a deletion or, unless ticked, by signing out.
+- Only an owner's deletion is noted for the server.
+- Don't leave the page, or drop a board, while it holds a change that isn't stored (`saveNow()` says).
+- A new key kept beside a project goes in `PROJECT_PREFIXES` (`project-store.ts`), or a project given a new id
+  (`403 id-taken`) leaves it behind.
+- Taking projects out of a browser (`deleteProjects(ids, false)`) must never note a deletion.
+- Sync and account changes come from outside, so they work in Preview: they don't ask `isReadOnly()`.
+
 **Saving from the MCP server** (`mcp/src/tools/server-storage-tool.ts`, `save_to_server`; its siblings `list_server_projects`, `load_from_server` and `server_project_history` in `server-projects-tools.ts`, sharing `server-storage-api.ts`): where `PERFBOARD_SERVER_URL` is set, the stdio and HTTP servers (never the Worker) save a board to the project storage server above, so it shows in the editor's project list within about a minute. Each save over a project the server already has goes over its revision; `HeldProject.serverId` (`mcp/src/project-handles.ts`) remembers the id a held project was saved under. The other three tools only read over the same HTTP API (never the database file): they list what the server holds (the user's own boards as well as agents'), open one, or an earlier revision, as a held project bound to its `serverId` (so `save_to_server` then updates it, as the newest version), and list a project's revisions. The editor's own sync (`decide()`) brings a server-only project in as a project of its own, like any other. Details in `docs/server-storage.md`.
 
 **MCP server** (`mcp/`): a separate npm package (`perfboard-designer-mcp`, own `package.json`, Node

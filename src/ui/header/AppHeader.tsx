@@ -6,6 +6,7 @@ import {ServerSyncChip} from "./ServerSyncChip";
 import {hasEarlierVersions} from "../../features/server/server-restore";
 import {ProjectState} from "../../state/ProjectState";
 import {AccountButton} from "./AccountButton";
+import {ServerAccountButton} from "./ServerAccountButton";
 import {AssistantButton} from "../assistant/Assistant";
 import {openDialog} from "../dialogs/dialog-store";
 import {openProjectsDialog} from "../dialogs/ProjectsDialog";
@@ -126,6 +127,8 @@ export function AppHeader() {
                 Join the Discord
               </MenuLink>
               <MenuLink href="https://github.com/MaurerKrisztian/perfboard-designer/issues">Report a Bug</MenuLink>
+              {/* The AGPL asks that whoever uses this copy over a network can get its source. */}
+              <MenuLink href="https://github.com/factotuminok/perfboard-designer">Source code</MenuLink>
               <MenuLink href="../terms/">Simulator Terms</MenuLink>
               <MenuLink href="../privacy/">Privacy Policy</MenuLink>
               {hasConsentSettings() && <MenuItem onClick={openConsentSettings}>Cookie Settings...</MenuItem>}
@@ -150,6 +153,7 @@ export function AppHeader() {
         </button>
         <Board3dButton/>
         <AccountButton/>
+        <ServerAccountButton/>
       </div>
     </header>
   );

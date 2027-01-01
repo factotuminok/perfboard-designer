@@ -2,10 +2,12 @@
 // (src/features/server/). The server is an extra: the editor works from this browser's storage
 // whatever these say.
 
-// "off": no server. "idle": every change has reached it. "syncing": sending or fetching, or a change
-// waiting to be sent. "offline": it couldn't be reached, changes wait here. "error": it answered
-// with a problem. "conflict-kept": changed here and elsewhere since they were in step, both kept.
-export type ServerSyncStatus = "off" | "idle" | "syncing" | "offline" | "conflict-kept" | "error";
+// "off": no server, or nobody signed in to one with accounts. "signed-out": the session ended by
+// itself, changes wait here. "idle": every change has reached it. "syncing": sending or fetching, or a
+// change waiting to be sent. "offline": it couldn't be reached, changes wait here. "error": it
+// answered with a problem. "conflict-kept": changed here and elsewhere since they were in step, both
+// kept.
+export type ServerSyncStatus = "off" | "signed-out" | "idle" | "syncing" | "offline" | "conflict-kept" | "error";
 
 export class ServerSyncState {
   static status: ServerSyncStatus = "off";

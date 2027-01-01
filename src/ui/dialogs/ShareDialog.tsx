@@ -565,7 +565,7 @@ function CopyButton({text, label, title}: {text: string; label: string; title: s
 }
 
 // One link with a Copy button (and for a page, Preview); `selected` selects it as it appears, ready to copy.
-function CopyRow({label, value, placeholder, selected = false, preview = false, onCopied}: {
+export function CopyRow({label, value, placeholder, selected = false, preview = false, onCopied}: {
   label: string; value: string; placeholder?: string; selected?: boolean; preview?: boolean; onCopied?: () => void;
 }) {
   const [copied, setCopied] = useState(false);

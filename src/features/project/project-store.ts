@@ -7,7 +7,8 @@
 //                       account, the revision it last had from there, and whether it's changed since
 //   project-deleted:<id> a project of an account deleted here, until the account hears of it
 //   project-server:<id>  for a project kept on the self-hosted server (server/server-sync.ts): the
-//                       revision and content hash it last had in step with the server
+//                       revision and content hash it last had in step with the server, and where the
+//                       server has accounts, whose it is
 //   project-server-deleted:<id>  a project of the server deleted here, until the server hears of it
 //   project-build:<id>  build mode's progress on it (build-mode.ts): whether it's on, the step
 //                       showing and what's been ticked off (only once it's been built a bit)
@@ -19,9 +20,11 @@
 //   project-post:<id>   the build published from it (build-posts/build-posts.ts): which one, the board it
 //                       has, and what's been written for it and not sent yet
 // "current-project" holds the id of the project open last, to reopen on the next visit.
+// "project-notice" tells other tabs of a project given a new id or taken out (announceProjects()).
 // Storage only, no editor state. Writes throw when storage is turned off or full.
 
-import {writeDraft} from "../build-posts/draft-store";
+import {moveDraft, writeDraft} from "../build-posts/draft-store";
+import {accountsSeen, newProjectOwner, readSession} from "../server/server-session";
 import type {ProjectMode} from "../../state/ModeState";
 import {STORED_ID} from "../../project-file/share-link";
 import type {SimulationRecord} from "../simulation/simulation-state";
@@ -46,6 +49,10 @@ const MODE_PREFIX = "project-mode:";
 const SIMULATION_PREFIX = "project-simulation:";
 const POST_PREFIX = "project-post:";
 const LAST_OPEN_KEY = "current-project";
+export const NOTICE_KEY = "project-notice";
+// Every key a stored project may have beside it, for giving it a new id.
+const PROJECT_PREFIXES = [DATA_PREFIX, META_PREFIX, LINKS_PREFIX, SYNC_PREFIX, SERVER_PREFIX, BUILD_PREFIX,
+  SEE_THROUGH_PREFIX, MODE_PREFIX, SIMULATION_PREFIX, POST_PREFIX];
 // Where the one board was kept before there were projects.
 const LEGACY_SAVE_KEY = "save";
 
@@ -104,9 +111,33 @@ export function readStoredProjectFile(id: string): string | null {
 // Writes a project's file and marks it edited now. Keeps the stored name, which another tab may
 // have changed; `name` is only for a project deleted in another tab meanwhile, which comes back.
 export function writeStoredProjectFile(id: string, json: string, name: string) {
+  const meta = readMeta(id);
   localStorage.setItem(DATA_PREFIX + id, json);
-  writeMeta({id, name: readMeta(id)?.name ?? name, updatedAt: Date.now()});
+  writeMeta({id, name: meta?.name ?? name, updatedAt: Date.now()});
+  if (meta) {
+    rememberOwner(id);
+  } else {
+    // Removed meanwhile (in another tab, or by a sync), it comes back as whose it was, nobody's too.
+    const owner = owners.get(id);
+    if (owner === undefined) stampNew(id);
+    else if (owner !== null) writeServerRecord(id, {revision: 0, hash: "", user: owner});
+  }
   markChanged(id);
+}
+
+// Whose each project was when this tab last saw it, null for nobody's, for one removed under it.
+const owners = new Map<string, string | null>();
+
+// `user`: whose it is, where that's known from elsewhere than its record.
+export function rememberOwner(id: string, user = readServerRecord(id)?.user) {
+  owners.set(id, user ?? null);
+}
+
+// A project made while signed in to the editor's own server is theirs from the start.
+function stampNew(id: string) {
+  const owner = newProjectOwner();
+  if (owner) writeServerRecord(id, {revision: 0, hash: "", ...owner});
+  else owners.set(id, null);
 }
 
 export function createStoredProject(name: string, json: string, restoredId?: string): StoredProject {
@@ -115,18 +146,69 @@ export function createStoredProject(name: string, json: string, restoredId?: str
     [DATA_PREFIX, META_PREFIX, SYNC_PREFIX, DELETED_PREFIX].some(prefix => localStorage.getItem(prefix + restoredId) !== null))) {
     throw new Error("This project already exists or is still syncing. Try opening it again.");
   }
-  const project = {id: restoredId || Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, updatedAt: Date.now()};
+  const project = {id: restoredId || newProjectId(), name, updatedAt: Date.now()};
   try {
     localStorage.setItem(DATA_PREFIX + project.id, json);
     writeMeta(project);
+    stampNew(project.id);
   } catch (e) {
     localStorage.removeItem(DATA_PREFIX + project.id);
+    localStorage.removeItem(META_PREFIX + project.id);
     throw e;
   }
   // Made while signed in: kept in the account too.
   if (linkNewTo) writeSyncRecord(project.id, {account: linkNewTo, revision: 0, changed: true});
   changed(project.id);
   return project;
+}
+
+function newProjectId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// Gives a project a new id, with everything kept beside it, for one whose id the server says is
+// somebody else's: `record` is how it stands with the server under the new one. Nothing is noted as
+// deleted. All or nothing: if the browser won't write it, it stays as it was.
+export function moveStoredProject(from: string, record: ServerRecord): string {
+  const to = newProjectId();
+  const kept = PROJECT_PREFIXES.flatMap(prefix => {
+    const value = localStorage.getItem(prefix + from);
+    return value === null ? [] : [{prefix, value}];
+  });
+  // Out before in, so a full browser needn't hold the project twice.
+  kept.forEach(({prefix}) => localStorage.removeItem(prefix + from));
+  try {
+    // A Google account's record names its copy of the old id: it doesn't go with the project.
+    kept.filter(({prefix}) => prefix !== SYNC_PREFIX).forEach(({prefix, value}) => localStorage.setItem(prefix + to, value));
+    writeServerRecord(to, record);
+  } catch (e) {
+    PROJECT_PREFIXES.forEach(prefix => localStorage.removeItem(prefix + to));
+    kept.forEach(({prefix, value}) => localStorage.setItem(prefix + from, value));
+    throw e;
+  }
+  if (kept.some(({prefix}) => prefix === POST_PREFIX)) void moveDraft("project:" + from, "project:" + to).catch(() => undefined);
+  if (getLastOpenProjectId() === from) setLastOpenProjectId(to);
+  changed(from);
+  changed(to);
+  return to;
+}
+
+// Tells other tabs, which hear of it as a `storage` event on NOTICE_KEY, what became of projects one
+// of them may have open.
+export interface ProjectNotice {
+  moved?: {from: string; to: string};
+  removed?: string[];
+  // Whose the removed ones were.
+  owner?: string;
+}
+
+export function announceProjects(notice: ProjectNotice) {
+  try {
+    // Never the same text twice, or there's no event.
+    localStorage.setItem(NOTICE_KEY, JSON.stringify({...notice, at: Math.random()}));
+  } catch (e) {
+    console.error("Can't tell the other tabs about a project.", e);
+  }
 }
 
 export function renameStoredProject(id: string, name: string) {
@@ -161,7 +243,10 @@ export function deleteStoredProject(id: string, forAccount = true) {
       console.error("Can't note the deletion for the account in local storage.", e);
     }
   }
-  if (server && forAccount && server.revision > 0) noteServerDeletion(id, server.revision);
+  // With accounts, only its owner's deletion is one for the server. Another account's project, or
+  // nobody's, is only leaving this browser, also if accounts are switched off later.
+  const others = accountsSeen() && (server?.user === undefined || server.user !== readSession()?.user.id);
+  if (server && forAccount && server.revision > 0 && !others) noteServerDeletion(id, server.revision, server.user);
   changed(id);
 }
 
@@ -196,34 +281,55 @@ export function writeProjectFromServer(id: string, name: string, json: string, r
 // How a project stands with the server: the revision it last had in step there, and a hash of its
 // name and content then (server-hash.ts). Different from what's stored now: changed here since.
 export interface ServerRecord {
+  // 0, with an empty hash, for a project that is somebody's and not sent yet.
   revision: number;
   hash: string;
+  // Where the server has accounts: the id of the one it belongs to.
+  user?: string;
+  // Said to be kept in that account, and the server not yet seen to have it: a deletion there
+  // doesn't remove it, and it doesn't count as sent.
+  adopted?: true;
+  // Taken into the account without asking, as the server listed it as theirs: signing out leaves it
+  // in the browser unless they say otherwise.
+  unasked?: true;
+  // Made before the server had said who was here: whose it is if that turns out to be them. Never
+  // beside `user`.
+  maybe?: string;
 }
 
 export function readServerRecord(id: string): ServerRecord | undefined {
   try {
     const record = JSON.parse(localStorage.getItem(SERVER_PREFIX + id) ?? "null") as Partial<ServerRecord> | null;
     if (typeof record?.revision !== "number" || typeof record.hash !== "string") return undefined;
-    return {revision: record.revision, hash: record.hash};
+    return {
+      revision: record.revision, hash: record.hash, ...(typeof record.user === "string" ? {user: record.user} : {}),
+      ...(record.adopted === true ? {adopted: true as const} : {}),
+      ...(record.unasked === true ? {unasked: true as const} : {}),
+      ...(typeof record.maybe === "string" ? {maybe: record.maybe} : {}),
+    };
   } catch {
     return undefined;
   }
 }
 
 export function writeServerRecord(id: string, record: ServerRecord | undefined) {
+  owners.set(id, record?.user ?? null);
   if (record) localStorage.setItem(SERVER_PREFIX + id, JSON.stringify(record));
   else localStorage.removeItem(SERVER_PREFIX + id);
 }
 
-// The projects deleted here that the server still has, with the revision it had them at.
-export function pendingServerDeletions(): {id: string; revision: number}[] {
-  const pending: {id: string; revision: number}[] = [];
+// The projects deleted here that the server still has, with the revision it had them at, and whose
+// they were.
+export function pendingServerDeletions(): {id: string; revision: number; user?: string}[] {
+  const pending: {id: string; revision: number; user?: string}[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (!key?.startsWith(SERVER_DELETED_PREFIX)) continue;
     try {
-      const note = JSON.parse(localStorage.getItem(key) ?? "null") as {revision?: unknown} | null;
-      if (typeof note?.revision === "number") pending.push({id: key.slice(SERVER_DELETED_PREFIX.length), revision: note.revision});
+      const note = JSON.parse(localStorage.getItem(key) ?? "null") as {revision?: unknown; user?: unknown} | null;
+      if (typeof note?.revision === "number") {
+        pending.push({id: key.slice(SERVER_DELETED_PREFIX.length), revision: note.revision, ...(typeof note.user === "string" ? {user: note.user} : {})});
+      }
     } catch {
       // Not one of ours.
     }
@@ -233,9 +339,9 @@ export function pendingServerDeletions(): {id: string; revision: number}[] {
 
 // A project deleted here while it was on its way to the server: the server hears of it as of the
 // revision it made.
-export function noteServerDeletion(id: string, revision: number) {
+export function noteServerDeletion(id: string, revision: number, user?: string) {
   try {
-    localStorage.setItem(SERVER_DELETED_PREFIX + id, JSON.stringify({revision}));
+    localStorage.setItem(SERVER_DELETED_PREFIX + id, JSON.stringify({revision, user}));
   } catch (e) {
     console.error("Can't note the deletion for the server in local storage.", e);
   }

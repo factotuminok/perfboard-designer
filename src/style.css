@@ -4601,7 +4601,13 @@ button.server-chip:hover {
   box-shadow: inset 0 0 0 2px var(--copper-line);
 }
 
+.server-chip.is-local .server-chip-dot {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--silk-faint);
+}
+
 .server-chip.is-offline .server-chip-dot,
+.server-chip.is-signed-out .server-chip-dot,
 .server-chip.is-conflict-kept .server-chip-dot {
   background-color: var(--warn);
 }
@@ -4946,6 +4952,148 @@ button.signin-guest:hover {
 .account-more .account-actions,
 .account-more .account-links {
   margin-top: 0.6rem;
+}
+
+/* Accounts on the editor's own server (ServerSignInDialog.tsx and the dialogs beside it). */
+.server-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.server-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--silk-dim);
+}
+
+/* 16px: a phone zooms the page in on a field with smaller text. */
+input.server-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  background-color: var(--ink-0);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  color: var(--silk);
+  font: inherit;
+  font-size: 16px;
+}
+
+input.server-input:focus {
+  border-color: var(--copper);
+  outline: 2px solid var(--copper-wash);
+}
+
+.server-providers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.server-logins,
+.server-keep,
+.people-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.server-logins li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.server-logins li > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.server-logins li > span > span {
+  color: var(--silk-dim);
+  font-size: 0.82rem;
+}
+
+label.server-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+.people-card {
+  max-width: 620px;
+}
+
+/* A scrolling column must not squeeze what's in it. */
+.people-card .modal-body > * {
+  flex-shrink: 0;
+}
+
+.people-invite,
+.people-link,
+.people-list li,
+.people-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.people-invite .account-actions {
+  align-items: center;
+}
+
+.people-list li {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+}
+
+.people-list li.is-blocked {
+  border-style: dashed;
+}
+
+.people-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.people-tag {
+  padding: 0 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--silk-dim);
+  font-size: 0.72rem;
+}
+
+.people-tag.is-warning {
+  color: var(--warn);
+}
+
+.people-remove {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.people-remove p {
+  margin: 0;
+  font-size: 0.9rem;
 }
 
 /* The users list, for the site's maintainers (UsersDialog.tsx). */
@@ -6478,4 +6626,21 @@ button.ask-chip:hover {
   .app-header:has(.build-menu) { padding-inline: 0.2rem; }
   .app-header:has(.build-menu) button.menu-trigger { padding-inline: 0.18rem; }
   .app-header:has(.build-menu) .header-actions { gap: 0.08rem; }
+}
+
+/* An editor whose server has accounts has one button more (ServerAccountButton.tsx): the others give
+   up their words sooner, and on a phone stand closer, so the project's name keeps its room. */
+@media (min-width: 769px) and (max-width: 1800px) {
+  .app-header:has(.server-account) .workspace-switch .btn-label { display: none; }
+}
+@media (min-width: 769px) and (max-width: 1320px) {
+  .app-header:has(.server-account) .btn-label { display: none; }
+}
+@media (max-width: 520px) {
+  .app-header:has(.server-account) .header-actions { gap: 0.1rem; }
+  .app-header:has(.server-account) .header-actions button { padding-inline: 0.28rem; }
+}
+@media (max-width: 355px) {
+  .app-header:has(.server-account) { padding-inline: 0.2rem; }
+  .app-header:has(.server-account) button.menu-trigger { padding-inline: 0.22rem; }
 }

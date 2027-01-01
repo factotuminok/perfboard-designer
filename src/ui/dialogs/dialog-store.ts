@@ -58,6 +58,13 @@ export type OpenDialog =
   | {kind: "account"; source?: "welcome" | "reminder" | "projects"}
   // The users list, for the site's maintainers (UsersDialog.tsx).
   | {kind: "users"}
+  // Accounts on the editor's own server (src/features/server/): signing in, an invite or reset link,
+  // the signed-in account, its people for an admin, and which projects to keep in the account.
+  | {kind: "server-sign-in"}
+  | {kind: "server-invite"}
+  | {kind: "server-account"}
+  | {kind: "server-people"}
+  | {kind: "server-keep"}
   // The demo video (DemoVideoDialog.tsx); `firstVisit`: opened by itself, not from Help.
   | {kind: "demo-video"; firstVisit?: boolean}
   // The invitation to the Discord server, asked once (DiscordInviteDialog.tsx).
