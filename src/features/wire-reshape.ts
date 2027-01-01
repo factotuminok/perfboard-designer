@@ -77,6 +77,11 @@ export function reshapingJumperBend(): boolean {
   return reshape?.grip.kind === "bend" && reshape.line.kind !== "solder";
 }
 
+// A trace's end or bend is being dragged: its points all lie on the half grid.
+export function reshapingTrace(): boolean {
+  return reshape?.line.kind === "trace";
+}
+
 export function isReshaping(): boolean {
   return !!reshape;
 }
@@ -91,7 +96,7 @@ export function startReshape(grip: WireGrip, at: IDot | undefined) {
     // The new bend starts where the pointer is, or else on the leg's start (where it's invisible).
     const [legStart] = lineLegs(line)[grip.index];
     line.via = [...(line.via ?? [])];
-    line.via.splice(grip.index, 0, at ?? legStart);
+    line.via.splice(grip.index, 0, at && !(line.kind === "trace" && at.offBoard) ? at : legStart);
     reshape = {line, grip: {kind: "bend", index: grip.index}, original};
     return;
   }
@@ -104,9 +109,11 @@ export function startReshape(grip: WireGrip, at: IDot | undefined) {
 export function reshapeTo(dot: IDot | undefined): boolean {
   if (!reshape || !dot) return false;
   const {line, grip} = reshape;
+  const trace = line.kind === "trace";
+  if (trace && dot.offBoard) return false;
   if (grip.kind === "end") {
-    const hole = wireEndHole(dot, line);
-    if (!hole || hole === line.start || hole === line.end) return false;
+    const hole = trace ? dot : wireEndHole(dot, line);
+    if (!hole || samePlace(hole, line.start) || samePlace(hole, line.end)) return false;
     line[grip.at] = hole;
     return true;
   }

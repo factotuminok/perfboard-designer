@@ -243,8 +243,8 @@ function SymbolDialog({symbol}: {symbol: SchematicSymbol}) {
           deleteSchematicItems([{kind: "symbol", id: symbol.id}]);
         }}>Delete</button>
         {onBoard
-          ? <button type="button" className="btn" onClick={() => goTo(() => showSymbolOnBoard(symbol.id))}>Show on {build === "breadboard" ? "breadboard" : "board"}</button>
-          : <button type="button" className="btn" onClick={() => goTo(() => placeSymbolOnBoard(symbol.id))}>Place on {build === "breadboard" ? "breadboard" : "board"}</button>}
+          ? <button type="button" className="btn" onClick={() => goTo(() => showSymbolOnBoard(symbol.id))}>Show on {build === "breadboard" || build === "PCB" ? build : "board"}</button>
+          : <button type="button" className="btn" onClick={() => goTo(() => placeSymbolOnBoard(symbol.id))}>Place on {build === "breadboard" || build === "PCB" ? build : "board"}</button>}
         <button type="button" className="btn" onClick={stopEditingSymbol}>Cancel</button>
         <button type="submit" className="btn-primary">Save</button>
       </div>

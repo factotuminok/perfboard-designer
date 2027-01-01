@@ -1,22 +1,24 @@
 import type {ProjectFile, SavedBoard} from "./project-file";
-import {buildSteps, describeWire} from "./build-order";
+import type {GridPos} from "./grid";
+import {buildSteps, describeVia, describeWire} from "./build-order";
 import {computeNets} from "./nets";
 import {pluggedParts} from "./plugged-parts";
 import {csvText} from "./part-list";
 import {isSolderPath} from "./wire-path";
-import {END_ALLOWANCES, HUMP_MM, WireKind, WireLength, wireLengths, wireStripText} from "./wire-lengths";
+import {END_ALLOWANCES, HUMP_MM, PCB_THICKNESS_MM, viaLength, WireKind, WireLength, wireLengths, wireStripText} from "./wire-lengths";
 import {isBreadboardBoard} from "./board-kinds";
+import {pcbViaPieces} from "./pcb/pcb-drills";
 
 // The board's wires as a cut list: every piece of wire to cut, with how long and how much to strip at
 // each end (wire-lengths.ts), named as the build guide names it, the pieces from one reel together (a
 // kind of wire in one colour and gauge) and each reel's in the order they go on the board. Worked out from a
 // project file alone, like the nets, so the editor's Component List, the project PDF and the view
-// page agree. Solder bridges are only solder, so they aren't on it.
+// page agree. Solder bridges are only solder, so they aren't on it. On an unplated PCB each via is a piece of
+// bare wire too, and has a row of its own.
 
-export interface WireListRow {
-  // The wire's index in the project's wires.
-  index: number;
-  // As the build guide names it: "E10 to C10".
+// What every piece has, a wire's or a via's.
+interface WireListPiece {
+  // As the build guide names it: "E10 to C10", "Via C4".
   name: string;
   // "Wire link", "Wire link on the copper side", "Bare wire", "Wire off the board",
   // "Jumper between boards".
@@ -35,6 +37,21 @@ export interface WireListRow {
   colorName?: string;
   length: WireLength;
 }
+
+// A piece cut for a wire: its index in the project's wires.
+export interface WireListWire extends WireListPiece {
+  index: number;
+  via?: undefined;
+}
+
+// A piece cut for a via of an unplated PCB (pcb/pcb-drills.ts's pcbViaPieces()): the via's place, on the half
+// grid. No wire of the project's, so no `index`; its `length` is viaLength()'s (`via: true`, bare wire).
+export interface WireListVia extends WireListPiece {
+  via: GridPos;
+  index?: undefined;
+}
+
+export type WireListRow = WireListWire | WireListVia;
 
 // The pieces cut from one reel: one kind of wire in one colour and gauge.
 export interface WireListTotal {
@@ -88,12 +105,17 @@ const reelOf = (row: WireListRow) => `${row.length.kind}${row.length.betweenBoar
 // on the board, and each reel's pieces in the build guide's order.
 export function wireList(project: ProjectFile): WireListRow[] {
   const lengths = wireLengths(project);
-  if (!lengths.some(Boolean)) return [];
+  const vias = pcbViaPieces(project);
+  if (!lengths.some(Boolean) && !vias.length) return [];
   const netlist = computeNets(project);
   const plugged = new Set(pluggedParts(project).keys());
-  // The build guide's order.
-  const order = buildSteps(project).flatMap(step => step.items.flatMap(item => item.kind === "wire" ? [item.index] : []));
-  const rank = new Map(order.map((index, i) => [index, i]));
+  // The build guide's order: each wire by its index, each via by its place.
+  const order = buildSteps(project).flatMap(step => step.items.flatMap(item => item.kind === "wire" ? [`wire${item.index}`] : item.kind === "via" ? [item.key] : []));
+  const rank = new Map(order.map((key, i) => [key, i]));
+  const viaRows = vias.map((at): WireListVia => {
+    const text = describeVia(project, at);
+    return {via: at, name: text.name, what: text.what, ...(text.where ? {where: text.where} : {}), cutText: text.length ?? "", length: viaLength()};
+  });
   const rows = lengths.flatMap((length, index): WireListRow[] => {
     if (!length) return [];
     const wire = project.wires[index];
@@ -106,7 +128,9 @@ export function wireList(project: ProjectFile): WireListRow[] {
       ...(insulated && wire.color && PLAIN_COLOR.test(wire.color) ? {color: wire.color} : {}), ...(colorName ? {colorName} : {}), length,
     }];
   });
-  const built = (row: WireListRow) => rank.get(row.index) ?? order.length + row.index;
+  const built = (row: WireListRow) => row.via
+    ? rank.get(`via:${row.via[0]},${row.via[1]}`) ?? order.length : rank.get(`wire${row.index}`) ?? order.length + 1 + row.index;
+  rows.push(...viaRows);
   const firstOfReel = new Map<string, number>();
   for (const row of [...rows].sort((a, b) => built(a) - built(b))) if (!firstOfReel.has(reelOf(row))) firstOfReel.set(reelOf(row), built(row));
   return rows.sort((a, b) => (firstOfReel.get(reelOf(a)) as number) - (firstOfReel.get(reelOf(b)) as number) || built(a) - built(b));
@@ -183,7 +207,7 @@ export function wireListCsv(rows: WireListRow[]): string {
 // numbers wire-lengths.ts works with.
 export function wireListNote(rows: WireListRow[], board: Pick<SavedBoard, "type">): string {
   const kinds = new Set(rows.map(row => row.length.kind));
-  const {hole, joint, bare, pin, screw, plug, breadboard} = END_ALLOWANCES;
+  const {hole, joint, bare, pin, screw, plug, breadboard, via} = END_ALLOWANCES;
   const sentences = ["Each piece is its run from hole to hole, plus what its ends take."];
   if (kinds.has("link")) {
     sentences.push(isBreadboardBoard(board)
@@ -191,7 +215,12 @@ export function wireListNote(rows: WireListRow[], board: Pick<SavedBoard, "type"
       : `A link goes down through each hole to be soldered below: strip ${hole.strip} mm at each end, so its insulation runs from hole to hole.`);
   }
   if (kinds.has("copper-link")) sentences.push(`A link on the copper side is tacked onto the joints: strip ${joint.strip} mm at each end.`);
-  if (kinds.has("bare")) sentences.push(`Bare wire runs ${bare.extra} mm on past each end hole, across its joint.`);
+  if (rows.some(row => row.length.kind === "bare" && !row.length.via)) {
+    sentences.push(`Bare wire runs ${bare.extra} mm on past each end hole, across its joint.`);
+  }
+  if (rows.some(row => row.length.via)) {
+    sentences.push(`A via's wire piece goes through the ${PCB_THICKNESS_MM} mm board and ${via.extra} mm out of each side, to take its solder: trim it flush after soldering.`);
+  }
   if (rows.some(row => row.length.humps)) sentences.push(`A link takes about ${HUMP_MM} mm more for each wire or pin it rises over.`);
   if (rows.some(row => row.length.betweenBoards)) {
     sentences.push(`A wire between boards is measured as drawn: cut it longer, for some slack. Strip ${hole.strip} mm for a hole, ${screw.strip} mm for a screw terminal and ${plug.strip} mm to crimp into a plug.`);

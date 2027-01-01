@@ -14,7 +14,7 @@ import {SpectrumPicker} from "./SpectrumPicker";
 // Show the selected jumpers' gauge, leaving all buttons unpressed for a mixed selection.
 // Selecting an existing wire doesn't change the gauge of the next one drawn.
 function displayedWidth() {
-  const wires = SelectionState.lines.filter(line => line.kind !== "solder");
+  const wires = SelectionState.lines.filter(line => line.kind !== "solder" && line.kind !== "trace");
   if (!wires.length) return ToolState.selectedWireWidth;
   const width = wires[0].width ?? DEFAULT_WIRE_WIDTH;
   return wires.every(line => (line.width ?? DEFAULT_WIRE_WIDTH) === width) ? width : undefined;
@@ -32,6 +32,7 @@ export function WireSection() {
   const halfGrid = useEditor(() => ToolState.halfGridBends);
   const side = useEditor(() => ToolState.wireSide);
   const breadboard = useEditor(() => BoardState.isBreadboard);
+  const pcb = useEditor(() => BoardState.isPcb);
   const hint = breadboard && width !== undefined ? breadboardHint(wireGauge(width)?.awg) : undefined;
   const [customColorOpen, setCustomColorOpen] = useState(false);
 
@@ -39,7 +40,7 @@ export function WireSection() {
 
   return (
     <SidebarSection id="wire" bodyId="wireSection" icon="wire" title="Wire" extra={badge} remember>
-      {!breadboard && (
+      {!breadboard && !pcb && (
         <div role="group" aria-label="New wire side" title="Auto draws on the side you’re viewing">
           <div className="wire-side-label">New wire side</div>
           <SegmentedControl id="wireSideSelector" value={side} onChange={setWireSide} options={[

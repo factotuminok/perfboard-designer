@@ -10,12 +10,12 @@ function cuttingGroups(rows: WireListRow[]): WireListRow[][] {
   const groups = new Map<string, WireListRow[]>();
   const leads: WireListRow[][] = [];
   for (const row of rows) {
-    const {cut, kind, strip, asDrawn} = row.length;
+    const {cut, kind, strip, asDrawn, via} = row.length;
     if (asDrawn) {
       leads.push([row]);
       continue;
     }
-    const key = `${kind}|${cut}|${strip}`;
+    const key = `${kind}|${cut}|${strip}|${via ? "via" : ""}`;
     const group = groups.get(key);
     if (group) group.push(row);
     else groups.set(key, [row]);
@@ -43,10 +43,10 @@ function template({cut, strip}: WireLength, width: number, scale: number): strin
 function cuttingRow(group: WireListRow[], width: number, scale: number): string {
   const {length, name, stripText} = group[0];
   const colors = wireListTotals(group).map(({kind, color, colorName, count, awg}) => {
-    const label = kind === "bare" ? "Bare wire" : `${colorName ?? "Other"}${awg ? ` ${awg} AWG` : ""}`;
+    const label = kind === "bare" ? (length.via ? "Bare wire pieces" : "Bare wire") : `${colorName ?? "Other"}${awg ? ` ${awg} AWG` : ""}`;
     return `<span class="cut-color"><span class="box"></span>${wireSwatch(kind, color)}<b>${count}×</b> ${escapeHtml(label)}</span>`;
   }).join("");
-  const detail = length.asDrawn ? escapeHtml(name) : length.kind === "copper-link" ? "Copper side" : "";
+  const detail = length.asDrawn ? escapeHtml(name) : length.kind === "copper-link" ? "Copper side" : length.via ? "Through a via" : "";
   return `<tr><td>
     <div class="cut-label">
       <strong>${length.asDrawn ? "≥ " : ""}${length.cut} mm</strong>

@@ -9,14 +9,13 @@ const TABLE = Uint32Array.from({length: 256}, (_, i) => {
 
 const checksum = (bytes: Uint8Array) => (bytes.reduce((sum, byte) => TABLE[(sum ^ byte) & 255] ^ (sum >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
 
-/** An archive of files by their paths, with "/" between folders. */
-export function zipped(files: ReadonlyMap<string, string>): Uint8Array {
+/** An archive of files by their paths, with "/" between folders, each stamped with `when` (local time, to two seconds). */
+export function zipped(files: ReadonlyMap<string, string>, when: Date = new Date()): Uint8Array {
   const text = new TextEncoder();
   const parts: Uint8Array[] = [], list: Uint8Array[] = [];
   let at = 0;
-  const now = new Date();
-  const time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
-  const day = Math.max(0, now.getFullYear() - 1980) << 9 | now.getMonth() + 1 << 5 | now.getDate();
+  const time = when.getHours() << 11 | when.getMinutes() << 5 | when.getSeconds() >> 1;
+  const day = Math.max(0, when.getFullYear() - 1980) << 9 | when.getMonth() + 1 << 5 | when.getDate();
   for (const [path, code] of files) {
     const name = text.encode(path), data = text.encode(code);
     // What the archive says of a file before it, and again in its list at the end.

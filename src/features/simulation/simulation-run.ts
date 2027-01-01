@@ -1,4 +1,5 @@
 import type {ProjectFile} from "../../project-file/project-file";
+import {layoutField} from "../../project-file/layouts";
 import {SCHEMATIC_GRID_PX} from "../../project-file/schematic/schematic-file";
 import {type SimulationCircuit, type SimulationSettings, type SimulationSource, simulationSourceFor} from "../../simulation";
 import {probesOn, SimulationPicture, SimulationSound} from "../../simulation-player";
@@ -144,8 +145,10 @@ function followSoon() {
 
 function keyOf(project: ProjectFile, source: SimulationSource): string {
   const {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents, programs} = project;
-  return source + (programs ?? []).map(({part}) => part).join() + JSON.stringify(source === "schematic" ? project.schematic : source === "breadboard" ? project.breadboard
-    : [board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents]);
+  // A build's own layout field (the board's, the file itself, has none), or the schematic.
+  const field = source === "schematic" ? undefined : layoutField(source);
+  return source + (programs ?? []).map(({part}) => part).join() + JSON.stringify(source === "schematic" ? project.schematic
+    : field ? (project as unknown as Record<string, unknown>)[field] : [board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents]);
 }
 
 // The sides on the page, each running what it has now.

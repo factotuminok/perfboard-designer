@@ -8,6 +8,7 @@ import type {WireSide} from "../project-file/project-file";
 import {ViewState} from "./ViewState";
 import {BoardState} from "./BoardState";
 import type {RequiredPart, RequiredPin} from "../project-file/requirements";
+import {PCB_DEFAULTS} from "../project-file/pcb/rules";
 
 export type Rotation = 0 | 90 | 180 | 270;
 
@@ -53,15 +54,24 @@ export type ActiveTool =
   // Only grid-sizable parts (header pins) take two clicks; the rest place on one. `custom`: a
   // user-made part's spec (src/parts/custom-parts.ts), whose definitionId is "custom".
   | {kind: "advanced-component"; definitionId: string; rotation: Rotation; start?: IDot; custom?: CustomPartSpec; planned?: PlannedPlacement}
+  // A PCB with two sides only: a click puts a via there (a place of the half grid), or takes the one
+  // there out again (src/features/tools/via-tool.ts).
+  | {kind: "via"}
   // Picks the pins of a required net (the Nets panel's Required connections) by clicking them:
   // the net `netId` being edited, or a new one. Nothing changes until it's saved (Enter).
   | {kind: "required-net"; netId?: string; picked: PickedPin[]};
 
-// The tools that draw a wire's route hole by hole: jumper wires and solder paths.
+// The tools that draw a wire's route hole by hole: jumper wires and solder paths (on a PCB, copper traces).
 export type RouteTool = Extract<ActiveTool, {kind: "wire" | "solder"}>;
 
 export function isRouteTool(tool: ActiveTool): tool is RouteTool {
   return tool.kind === "wire" || tool.kind === "solder";
+}
+
+// The solder path tool on a PCB draws traces: copper, at a width, on a side (ILine.kind "trace"), whose ends and
+// bends all lie on the half grid.
+export function isTraceTool(tool: ActiveTool): boolean {
+  return tool.kind === "solder" && BoardState.isPcb;
 }
 
 // The toolbar's mode buttons. Everything else is a placement tool.
@@ -76,9 +86,26 @@ export class ToolState {
   static activeWireColor = "#3b82f6";
   static halfGridBends = false;
   static wireSide: WireSide | "auto" = "auto";
+  // A PCB's new traces: the copper side they go on (a board of one layer has only the bottom), and whether
+  // they're the signal width or the narrow one that runs between pads (the board's rules).
+  static traceSide: WireSide = "bottom";
+  static traceWidth: "trace" | "narrow" = "trace";
+
+  static get newTraceSide(): WireSide {
+    // Seen from below (the solder side, or the 3D board turned over) the copper that's drawn on is the bottom's.
+    const fromBelow = ViewState.board3d ? ViewState.board3dFromBelow : ViewState.solderSide;
+    return BoardState.setup.pcb?.layers === 1 || fromBelow ? "bottom" : ToolState.traceSide;
+  }
+
+  // In mm, by the open PCB's own rules.
+  static get newTraceWidthMm(): number {
+    const rules = BoardState.setup.pcb?.rules ?? PCB_DEFAULTS;
+    return ToolState.traceWidth === "narrow" ? rules.narrowTrace : rules.trace;
+  }
 
   static get newWireSide(): WireSide {
-    if (BoardState.isBreadboard) return "top";
+    // A breadboard's jumpers and a PCB's links are all on the component side.
+    if (BoardState.isBreadboard || BoardState.isPcb) return "top";
     if (ToolState.wireSide !== "auto") return ToolState.wireSide;
     const fromBelow = ViewState.board3d ? ViewState.board3dFromBelow : ViewState.solderSide;
     return fromBelow ? "bottom" : "top";

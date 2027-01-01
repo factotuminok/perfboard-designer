@@ -599,7 +599,7 @@ button.symbol-led {
 
   .app-header .workspace-steps {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     width: 100%;
   }
 
@@ -617,8 +617,9 @@ button.symbol-led {
     display: block;
   }
 
-  @media (max-width: 355px) {
-    .workspace-steps .icon { display: none; }
+  /* Four sides don't fit with their words on a narrow phone: icons alone (each button has its name as its label). */
+  @media (max-width: 480px) {
+    .workspace-steps .btn-label { display: none; }
   }
 
   #controls[data-view="add"] #schematicToolModes {

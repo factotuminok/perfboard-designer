@@ -1,5 +1,5 @@
 import {breadboardBoard, type BreadboardSetup, BreadboardSize, DEFAULT_BREADBOARD_SIZE} from "./breadboard";
-import type {ProjectFile, SavedBreadboardLayout, SavedPcbLayout} from "./project-file";
+import type {ProjectFile, SavedBreadboardLayout, SavedBuildPlan, SavedPcbLayout} from "./project-file";
 import {isBreadboardBoard, isPcbBoard} from "./board-kinds";
 import {isNewPcb, pcbBoard} from "./pcb/pcb-board";
 
@@ -12,8 +12,9 @@ import {isNewPcb, pcbBoard} from "./pcb/pcb-board";
 // this union.
 export type LayoutKind = "board" | "breadboard" | "pcb";
 
-// What a layout holds: its board, the notes on its holes, its wires and its parts.
-export type LayoutEntries = Pick<ProjectFile, "board" | "pads" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents">;
+// What a layout holds: its board, the notes on its holes, its wires and its parts, and where its build has
+// its own order (`build`, a PCB's: layoutBuildPlan()) the order to build it in.
+export type LayoutEntries = Pick<ProjectFile, "board" | "pads" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents" | "build">;
 
 // One build in the list.
 export interface LayoutDefinition {
@@ -31,9 +32,9 @@ export interface LayoutDefinition {
   // Whether a layout with nothing on it is worth keeping in the file (a breadboard of a size other than a
   // new one's).
   keepsWhenEmpty?: (entries: LayoutEntries) => boolean;
-  // false: the editor has no way to switch to this build yet, so it offers it nowhere (as another build to
-  // take a circuit from, or to show progress of), though the file and the list have it. Absent: it does.
-  inEditor?: false;
+  // Whether the build has a build order of its own to set (the file's `build` for the board, the layout's
+  // `build` for another). A build without one is built in the automatic order, and can't be changed.
+  buildPlan?: true;
 }
 
 // A breadboard with nothing on it, of a size, or several side by side.
@@ -47,13 +48,13 @@ export function emptyPcb(setup: Parameters<typeof pcbBoard>[0] = {}): SavedPcbLa
 }
 
 const LAYOUTS: LayoutDefinition[] = [
-  {kind: "board", name: board => board.type === "stripboard" ? "stripboard" : "perfboard", label: "Board"},
+  {kind: "board", name: board => board.type === "stripboard" ? "stripboard" : "perfboard", label: "Board", buildPlan: true},
   {
     kind: "breadboard", name: () => "breadboard", label: "Breadboard", field: "breadboard", boardType: "breadboard", empty: () => emptyBreadboard(),
     keepsWhenEmpty: ({board}) => isBreadboardBoard(board) && (!!board.arrangement || board.size !== DEFAULT_BREADBOARD_SIZE || !!board.offBoardSpace),
   },
   {
-    kind: "pcb", name: () => "PCB", label: "PCB", field: "pcb", boardType: "pcb", empty: () => emptyPcb(), inEditor: false,
+    kind: "pcb", name: () => "PCB", label: "PCB", field: "pcb", boardType: "pcb", empty: () => emptyPcb(), buildPlan: true,
     keepsWhenEmpty: ({board}) => isPcbBoard(board) && !isNewPcb(board),
   },
 ];
@@ -109,14 +110,23 @@ export function hasLayout(project: object, kind: LayoutKind): boolean {
   return !layout.field || !!layoutIn(project, layout);
 }
 
-// Whether the editor can switch to a build (every one but a PCB, until the editor has its button).
-export function layoutInEditor(kind: LayoutKind): boolean {
-  return definitionOf(kind).inEditor !== false;
-}
-
 // The project file's field that holds a build's layout: undefined for the board, whose layout is the file itself.
 export function layoutField(kind: LayoutKind): string | undefined {
   return definitionOf(kind).field;
+}
+
+// Whether a build has a build order of its own to set: the board and the PCB do, the breadboard (nothing is soldered
+// on it) doesn't.
+export function layoutHasBuildPlan(kind: LayoutKind): boolean {
+  return !!definitionOf(kind).buildPlan;
+}
+
+// A build's own build order in a project, if it has one set: the board's is the file's `build`, another's its
+// layout's.
+export function layoutBuildPlan(project: Pick<ProjectFile, "build">, kind: LayoutKind): SavedBuildPlan | undefined {
+  const layout = definitionOf(kind);
+  if (!layout.buildPlan) return undefined;
+  return layout.field ? layoutIn(project, layout)?.build : project.build;
 }
 
 // The type a build's board has to be, where it has to be one ("breadboard"); undefined for the board.

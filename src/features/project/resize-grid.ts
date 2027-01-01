@@ -79,11 +79,17 @@ export async function resizeBoard(cols: number, rows: number, space = BoardState
   const places = resizedPlaces(project, cols, rows, space);
   const droppedWires = places.wires.filter(route => !route).length;
   const droppedParts = PartState.parts.length - places.parts.size;
-  if (droppedWires + droppedParts > 0) {
+  // A PCB's vias past the new edge go with it, as the reader would drop them.
+  const {pcb} = BoardState.setup;
+  const newBoard = {cols, rows};
+  const keptVias = pcb ? pcb.vias.filter(at => copperOnBoard(newBoard, at)) : [];
+  const droppedVias = pcb ? pcb.vias.length - keptVias.length : 0;
+  if (droppedWires + droppedParts + droppedVias > 0) {
     const what = [
       droppedWires ? `${droppedWires} wire${droppedWires === 1 ? "" : "s"}` : "",
       droppedParts ? `${droppedParts} part${droppedParts === 1 ? "" : "s"}` : "",
-    ].filter(Boolean).join(" and ");
+      droppedVias ? `${droppedVias} via${droppedVias === 1 ? "" : "s"}` : "",
+    ].filter(Boolean).reduce((said, item, i, all) => i === 0 ? item : `${said}${i === all.length - 1 ? " and " : ", "}${item}`, "");
     const resized = cols !== old.cols || rows !== old.rows;
     const question = resized
       ? {title: "Resize the board?", message: `Resizing will remove ${what} that no longer fit on the board. Undo restores them.`, action: "Resize"}
@@ -114,9 +120,7 @@ export async function resizeBoard(cols: number, rows: number, space = BoardState
       return route ? [{...wire, from: route[0], to: route[route.length - 1], via: route.slice(1, -1)}] : [];
     }),
   });
-  // A PCB's vias past the new edge go with it, as the reader would drop them.
-  const {pcb} = BoardState.setup;
-  layout.setup = pcb ? {...BoardState.setup, pcb: {...pcb, vias: pcb.vias.filter(at => copperOnBoard(board, at))}} : BoardState.setup;
+  layout.setup = pcb ? {...BoardState.setup, pcb: {...pcb, vias: keptVias}} : BoardState.setup;
   // Cuts on a board temporarily shown as perfboard are absent from its file.
   // Keep them and the last strip direction if it is switched back to stripboard.
   if (board.type === "perfboard") {

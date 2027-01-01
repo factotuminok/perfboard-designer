@@ -1,7 +1,9 @@
 import {wireDotAt} from "./wire-grid";
 import {mountOccupied, spacerMountAt} from "./spacer-mounts";
-import {BoardState} from "../state/BoardState";
-import {gridToPx, toGridPos, wireGridPos} from "../project-file/grid";
+import {BoardSetup, BoardState} from "../state/BoardState";
+import {GRID_PITCH_PX, gridToPx, holesAlong, toGridPos, wireGridPos} from "../project-file/grid";
+import {copperOnBoard} from "../project-file/pcb/pcb-board";
+import {moveVias, setupChangeSince, viasOnTraces} from "./pcb-change";
 import {contactCheck, landingDot} from "./breadboard-holes";
 import {pinsFrom} from "./pins-from";
 import {IDot} from "../interfaces/dot.interface";
@@ -19,6 +21,10 @@ import {isOnBoardPoint, isSmdPart, pinsStraddleEdge} from "./off-board";
 
 // Moving placed parts by dragging them, hole to hole: one part, or with several things selected,
 // every selected part and wire together. One undoable step either way.
+
+// The board's setup as the drag picked things up: a PCB's vias go with the traces they lie on, and the
+// drag's step records them (moveChange()) from here.
+let setupOrigin: BoardSetup | undefined;
 
 export function isDragging(): boolean {
   return DragState.parts.length > 0 || DragState.lines.length > 0;
@@ -51,6 +57,7 @@ export function beginDrag(parts: Part[], lines: ILine[], x: number, y: number, p
   DragState.pickedUpAt = grabDot;
   DragState.partOrigins = movable.map(part => part.getAnchorDots());
   DragState.lineOrigins = lines.map(linePoints);
+  setupOrigin = BoardState.setup;
   DragState.dotIndex = buildDotIndex();
   DragState.moved = false;
   DragState.pressed = pressed;
@@ -117,7 +124,8 @@ function landAcrossBreadboard(pointer: IDot): boolean | undefined {
 // the holes there: a drag's step, or an arrow key's (nudge-selection.ts). Refuses the whole step,
 // changing nothing and returning false, if a hole anything covers would fall off the grid, or a
 // part would come to sit across the board's edge (off-board.ts): from the board to the space round
-// it, a part goes in one step, all of it, but for a surface-mount part, which stays on the board.
+// it, a part goes in one step, all of it, but for a surface-mount part, which stays on the board. A PCB's
+// traces stay on the board, and the vias on them move with them.
 export function shiftItems(parts: Part[], lines: ILine[], deltaX: number, deltaY: number, dotIndex: Map<string, IDot>): boolean {
   // Holes that are *already* off the grid are exempt: placement never checked that a part fits,
   // so a part placed overhanging an edge would otherwise be impossible to move anywhere at all.
@@ -157,17 +165,26 @@ export function shiftItems(parts: Part[], lines: ILine[], deltaX: number, deltaY
       : dots[0].noHole || dots[dots.length - 1].noHole))) return false;
   }
 
+  if (BoardState.isPcb) {
+    const board = {cols: holesAlong(Canvas.gridWidth), rows: holesAlong(Canvas.gridHeight)};
+    if (lineMoves.some((dots, i) => lines[i].kind === "trace" && dots?.some(dot => !copperOnBoard(board, wireGridPos(dot))))) return false;
+  }
+
+  const vias = viasOnTraces(lines);
   parts.forEach((part, i) => part.setAnchorDots(partMoves[i] as IDot[]));
   lines.forEach((line, i) => setLinePoints(line, lineMoves[i] as IDot[]));
+  moveVias(vias, deltaX / GRID_PITCH_PX, deltaY / GRID_PITCH_PX);
   return true;
 }
 
 // The history entry for moving `parts` and `lines` from where they were (each part's anchor
-// dots, each wire's points) to where they are now: one `move`, or a `batch` of them.
-export function moveChange(parts: Part[], partOrigins: IDot[][], lines: ILine[], lineOrigins: IDot[][]): IChange {
+// dots, each wire's points) to where they are now: one `move`, or a `batch` of them, with the change to
+// the board's setup since `setupBefore` (a PCB's vias that went with its traces).
+export function moveChange(parts: Part[], partOrigins: IDot[][], lines: ILine[], lineOrigins: IDot[][], setupBefore: BoardSetup = BoardState.setup): IChange {
   const changes: IChange[] = [
     ...parts.map((part, i): IChange => ({type: 'move', kind: 'part', part, from: partOrigins[i], to: part.getAnchorDots()})),
     ...lines.map((line, i): IChange => ({type: 'move', kind: 'line', line, from: lineOrigins[i], to: linePoints(line)})),
+    ...setupChangeSince(setupBefore),
   ];
   return changes.length === 1 ? changes[0] : {type: 'batch', kind: 'batch', changes};
 }
@@ -187,12 +204,13 @@ function clearDrag() {
   DragState.dotIndex = undefined;
   DragState.moved = false;
   DragState.pressed = undefined;
+  setupOrigin = undefined;
 }
 
 export function endDrag() {
   const {parts, lines, partOrigins, lineOrigins, moved, pressed} = DragState;
   if (moved) {
-    HistoryState.record(moveChange(parts, partOrigins, lines, lineOrigins));
+    HistoryState.record(moveChange(parts, partOrigins, lines, lineOrigins, setupOrigin));
   } else if (pressed && isDragging()) {
     SelectionState.current = pressed;
   }
@@ -204,6 +222,7 @@ export function cancelDrag() {
   if (DragState.moved) {
     DragState.parts.forEach((part, i) => part.setAnchorDots(DragState.partOrigins[i]));
     DragState.lines.forEach((line, i) => setLinePoints(line, DragState.lineOrigins[i]));
+    if (setupOrigin) BoardState.setup = setupOrigin;
   }
   clearDrag();
 }

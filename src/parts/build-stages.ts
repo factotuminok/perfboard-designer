@@ -8,6 +8,10 @@ import {CategoryId, getCategoryPath} from "./catalog-categories";
 // the build guide's own (src/project-file/build-order.ts lays a board's build out from them).
 
 export type BuildStage =
+  // A home-etched PCB's copper etched and its holes drilled (build-order.ts: only a PCB whose holes aren't plated).
+  | "etch"
+  // A wire piece through each via of such a board, soldered on both sides.
+  | "vias"
   // A stripboard's strips cut at the marked holes, from the copper side.
   | "cuts"
   // Resistors and diodes, lying flat.
@@ -56,6 +60,10 @@ export interface BuildStageInfo {
 
 // In the order they're done.
 export const BUILD_STAGES: readonly BuildStageInfo[] = [
+  {id: "etch", title: "Etch and drill the board",
+    note: "Etch the copper to the pattern, clean it, then drill each hole at the size on its line. Check every trace against the design before going on."},
+  {id: "vias", title: "Via wires",
+    note: "The holes aren't plated, so a via is a wire piece: push it through, solder it to the pad on each side and trim it flush, before any part goes over it."},
   {id: "cuts", title: "Cut the strips", copperSide: true,
     note: "From the copper side, twist a 3 to 4 mm drill bit in each marked hole until the copper is cut right through."},
   {id: "low", title: "Resistors and diodes",

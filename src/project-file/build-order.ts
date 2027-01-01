@@ -15,7 +15,9 @@ import {BUILD_STAGES, BuildStage, buildStageFor, buildStageInfo, buildStageRank}
 import {isOnBoard, offBoardRefs} from "./off-board";
 import {betweenBoards, isLead, fittingText, wireFittings} from "./wire-fittings";
 import {pluggedParts} from "./plugged-parts";
-import {WireLength, wireLengths, wireLengthText} from "./wire-lengths";
+import {viaLength, WireLength, wireLengths, wireLengthText} from "./wire-lengths";
+import {isPcbBoard} from "./board-kinds";
+import {pcbDrillCounts, pcbDrills, pcbDrillText, pcbViaPieces} from "./pcb/pcb-drills";
 
 // A board's build guide: the steps to build it in, each a few things to put on the board, worked out
 // from a project file alone (like the nets), so the editor's build mode, the view page, the project
@@ -45,7 +47,11 @@ export type BuildItem =
   // A stripboard's strip cut at a hole.
   | {kind: "cut"; key: string; at: GridPos; stage: "cuts"}
   // The board looked over and tested before the chips (and the parts on female headers) go in.
-  | {kind: "test"; key: string; stage: "finish"};
+  | {kind: "test"; key: string; stage: "finish"}
+  // A home-etched PCB's copper etched and its holes drilled, before anything goes on it (pcb/pcb-drills.ts).
+  | {kind: "etch"; key: "etch"; stage: "etch"}
+  // A wire piece through a via of such a board (a place on the half grid), soldered to both sides.
+  | {kind: "via"; key: string; at: GridPos; stage: "vias"};
 
 export interface BuildStep {
   title: string;
@@ -127,6 +133,13 @@ export function boardBuildItems(project: ProjectFile): BuildItem[] {
 
   if (project.board.type === "stripboard" || project.board.panels) {
     for (const at of panelCuts(project.board).slice().sort(byPosition)) items.push({kind: "cut", key: `cut:${holeKey(at)}`, at, stage: "cuts"});
+  }
+
+  // A board etched at home is made before anything goes on it, and its vias are wire pieces. A board
+  // house's plated one comes made.
+  if (isPcbBoard(project.board) && !project.board.plated) {
+    items.push({kind: "etch", key: "etch", stage: "etch"});
+    for (const at of pcbViaPieces(project).slice().sort(byPosition)) items.push({kind: "via", key: `via:${holeKey(at)}`, at, stage: "vias"});
   }
 
   const seenEnds = new Map<string, number>();
@@ -310,7 +323,7 @@ function sortItems(items: BuildItem[], project: ProjectFile, rows: Map<string, P
     if (isBottomWire(wire)) return 2;
     return isSolderPath(wire) && onRail(index) ? 0 : 1;
   };
-  const kindRank: Record<BuildItem["kind"], number> = {cut: 0, wire: 1, test: 2, chip: 3, part: 4};
+  const kindRank: Record<BuildItem["kind"], number> = {etch: 0, via: 0, cut: 0, wire: 1, test: 2, chip: 3, part: 4};
   // Off the board, a part goes on the case before the wires to it.
   const rankIn = (item: BuildItem) => item.stage === "offboard" && item.kind === "part" ? -1 : kindRank[item.kind];
 
@@ -318,7 +331,7 @@ function sortItems(items: BuildItem[], project: ProjectFile, rows: Map<string, P
     const stages = buildStageRank(a.stage) - buildStageRank(b.stage);
     if (stages) return stages;
     if (a.kind !== b.kind) return rankIn(a) - rankIn(b);
-    if (a.kind === "cut" && b.kind === "cut") return byPosition(a.at, b.at);
+    if ((a.kind === "cut" && b.kind === "cut") || (a.kind === "via" && b.kind === "via")) return byPosition(a.at, b.at);
     if (a.kind === "wire" && b.kind === "wire") {
       const [wa, wb] = [project.wires[a.index], project.wires[b.index]];
       return (a.stage === "wiring" ? wireRank(a.index) - wireRank(b.index) : 0) || byPosition(wa.from, wb.from) || byPosition(wa.to, wb.to);
@@ -399,6 +412,8 @@ function findItem(saved: SavedBuildItem, items: BuildItem[], taken: Set<BuildIte
     })());
   }
   if ("cut" in saved) return items.find(item => item.kind === "cut" && free(item) && sameHole(item.at, saved.cut));
+  if ("etch" in saved) return items.find(item => item.kind === "etch" && free(item));
+  if ("via" in saved) return items.find(item => item.kind === "via" && free(item) && sameHole(item.at, saved.via));
   return items.find(item => item.kind === "test" && free(item));
 }
 
@@ -470,6 +485,8 @@ export function savedBuildItem(item: BuildItem, project: ProjectFile): SavedBuil
     }
     case "cut": return {cut: item.at};
     case "test": return {test: true};
+    case "etch": return {etch: true};
+    case "via": return {via: item.at};
   }
 }
 
@@ -499,12 +516,23 @@ export function fingerprint(text: string): string {
 // What a tick is kept by: the item, as it's placed. A part moved, turned or given another value
 // after it was ticked off is a part to put in again, so its tick no longer counts.
 export function buildTickKey(item: BuildItem, project: ProjectFile): string {
+  // A PCB's ticks are its own: the same part is built on the board and on the PCB, each once.
+  const own = isPcbBoard(project.board) ? "pcb:" : "";
   if (item.kind === "part" || item.kind === "chip") {
     const entry = partEntry(project, item.ref);
-    return `${item.key}:${fingerprint(JSON.stringify({...entry, ref: undefined, instanceId: undefined}))}`;
+    return `${own}${item.key}:${fingerprint(JSON.stringify({...entry, ref: undefined, instanceId: undefined}))}`;
   }
-  if (item.kind === "wire") return `${item.key}:${fingerprint(JSON.stringify(project.wires[item.index]))}`;
-  return item.key;
+  if (item.kind === "wire") return `${own}${item.key}:${fingerprint(JSON.stringify(project.wires[item.index]))}`;
+  // The board etched and drilled is the copper's pattern and its holes: a change to them is etching again.
+  if (item.kind === "etch") {
+    const {board} = project;
+    const design = {
+      board: isPcbBoard(board) ? {cols: board.cols, rows: board.rows, layers: board.layers, rules: board.rules, vias: board.vias} : undefined,
+      traces: project.wires.filter(isTrace), drills: pcbDrills(project).map(({at, diameter}) => [at, diameter]),
+    };
+    return `${own}${item.key}:${fingerprint(JSON.stringify(design))}`;
+  }
+  return `${own}${item.key}`;
 }
 
 // Every tick's key before and after the boards were moved, turned or resized (edit-panels.ts), in the
@@ -536,6 +564,7 @@ export function buildItemHoles(item: BuildItem, project: ProjectFile): GridPos[]
       return isSolderPath(wire) ? solderPathHoles(wire) : [wire.from, wire.to];
     }
     case "cut": return [item.at];
+    case "via": return [item.at];
     default: return [];
   }
 }
@@ -547,6 +576,12 @@ export interface BuildStepView {
   todo: BuildMark[];
   // Chips not plugged in yet: drawn as their empty sockets.
   sockets: string[];
+  // A PCB's whole design, as `project` is only what's on it at the step: its copper and drills are the final
+  // ones from the first step on (the board is etched whole). Absent on any other board.
+  design?: ProjectFile;
+  // An unplated PCB's vias with their wire pieces through by now: those of the steps before and of this one's
+  // already done.
+  fittedVias?: GridPos[];
 }
 
 // The board during step `index`: everything the steps before it put on the board and everything
@@ -559,6 +594,7 @@ export function buildStepView(project: ProjectFile, steps: BuildStep[], index: n
   const plugged = new Set<string>();
   const wireIndexes: number[] = [];
   const cuts: GridPos[] = [];
+  const vias: GridPos[] = [];
   for (const item of shown) {
     if (item.kind === "part") partRefs.add(item.ref);
     else if (item.kind === "chip") {
@@ -567,7 +603,12 @@ export function buildStepView(project: ProjectFile, steps: BuildStep[], index: n
       plugged.add(item.ref);
     } else if (item.kind === "wire") wireIndexes.push(item.index);
     else if (item.kind === "cut") cuts.push(item.at);
+    else if (item.kind === "via") vias.push(item.at);
   }
+  // A PCB's traces are etched with the board, so they're on it whatever the step (they're no item).
+  if (isPcbBoard(project.board)) project.wires.forEach((wire, index) => {
+    if (isTrace(wire)) wireIndexes.push(index);
+  });
   wireIndexes.sort((a, b) => a - b);
   const newIndex = new Map(wireIndexes.map((index, i) => [index, i]));
   const keep = <T extends {ref: string}>(entries: T[]) => entries.filter(entry => partRefs.has(entry.ref));
@@ -587,12 +628,17 @@ export function buildStepView(project: ProjectFile, steps: BuildStep[], index: n
     if (done(item)) continue;
     if (item.kind === "part" || item.kind === "chip") todo.push({kind: "part", ref: item.ref});
     else if (item.kind === "wire") todo.push({kind: "wire", index: newIndex.get(item.index) as number});
-    else if (item.kind === "cut") todo.push({kind: "hole", at: item.at});
+    else if (item.kind === "cut" || item.kind === "via") todo.push({kind: "hole", at: item.at});
   }
   // Show the empty sockets or headers until the chip or module goes in.
   const sockets = steps.flatMap(step => step.items.flatMap(item =>
     item.kind === "chip" && !item.into && partRefs.has(item.ref) && !plugged.has(item.ref) ? [item.ref] : []));
-  return {project: built, todo, sockets};
+  const pending = new Set(todo.flatMap(mark => mark.kind === "hole" ? [holeKey(mark.at)] : []));
+  const pcb = isPcbBoard(project.board);
+  return {
+    project: built, todo, sockets,
+    ...(pcb ? {design: project, fittedVias: vias.filter(at => !pending.has(holeKey(at)))} : {}),
+  };
 }
 
 // --- In words ---
@@ -697,6 +743,24 @@ export function describeWire(
   };
 }
 
+// A via's place in words: the hole it's in, or between the holes round it when it's on the half grid
+// ("between B3 and B4", "between B3, B4, C3 and C4").
+export function viaName(board: NamedBoard, at: GridPos): string {
+  const cols = [...new Set([Math.floor(at[0]), Math.ceil(at[0])])];
+  const rows = [...new Set([Math.floor(at[1]), Math.ceil(at[1])])];
+  const names = rows.flatMap(row => cols.map(col => holeName(board, [col, row])));
+  return names.length === 1 ? names[0] : `between ${andList(names)}`;
+}
+
+// A via's wire piece in words: where it goes and how to cut it, as its line in the build guide and the wire
+// list say it. `name` starts "Via".
+export function describeVia(project: ProjectFile, at: GridPos): BuildItemText {
+  return {
+    name: `Via ${viaName(project.board, at)}`, what: "Via wire", where: "through the board, soldered to the pad on each side",
+    length: wireLengthText(viaLength()),
+  };
+}
+
 // An item in words, for the step lists of the editor, the view page and the PDF. `netlist` names the
 // pins a wire joins (in a hole a part is plugged into, one of `plugged`, that part's pin rather than
 // its header's), and `lengths` says how long to cut each wire; all worked out once by the caller for
@@ -709,6 +773,11 @@ export function describeBuildItem(
     return {name: "Test the board", what: `Look over every joint, then power it up for the first time${testedWithout(project)}`};
   }
   if (item.kind === "cut") return {name: `Cut at ${holeName(project.board, item.at)}`, what: "Strip cut"};
+  if (item.kind === "etch") {
+    const counts = pcbDrillCounts(pcbDrills(project));
+    return {name: "Etch and drill the board", what: "Etch the copper, then drill every hole", where: `drill ${pcbDrillText(counts)}`};
+  }
+  if (item.kind === "via") return describeVia(project, item.at);
   if (item.kind === "wire") return describeWire(project, item.index, netlist, plugged, lengths[item.index]);
   const row = rows.get(item.ref);
   const what = [row?.part ?? "Part", row?.value].filter(Boolean).join(" ");
@@ -841,8 +910,11 @@ function shortText(value: unknown, max: number): string | undefined {
 
 // A file's build order, checked: steps without a list are dropped and entries that name nothing
 // skipped, and positions must be on the board (`hole` gives them back, or undefined). Undefined when
-// nothing usable is left.
-export function readBuildPlan(raw: unknown, hole: (value: unknown) => GridPos | undefined): SavedBuildPlan | undefined {
+// nothing usable is left. A PCB's order also has etching and vias (`copper` gives a via's place on the half
+// grid, or undefined): every other board's order has neither, so those entries are skipped there.
+export function readBuildPlan(
+  raw: unknown, hole: (value: unknown) => GridPos | undefined, copper?: (value: unknown) => GridPos | undefined,
+): SavedBuildPlan | undefined {
   if (!raw || typeof raw !== "object" || !Array.isArray((raw as {steps?: unknown}).steps)) return undefined;
   let total = 0;
   const steps: SavedBuildStep[] = [];
@@ -852,7 +924,7 @@ export function readBuildPlan(raw: unknown, hole: (value: unknown) => GridPos | 
     const items: SavedBuildItem[] = [];
     for (const entry of step.items) {
       if (total >= MAX_ITEMS) break;
-      const item = readBuildItem(entry, hole);
+      const item = readBuildItem(entry, hole, copper);
       if (item) {
         items.push(item);
         total++;
@@ -865,7 +937,9 @@ export function readBuildPlan(raw: unknown, hole: (value: unknown) => GridPos | 
   return steps.length ? {steps} : undefined;
 }
 
-function readBuildItem(value: unknown, hole: (value: unknown) => GridPos | undefined): SavedBuildItem | undefined {
+function readBuildItem(
+  value: unknown, hole: (value: unknown) => GridPos | undefined, copper?: (value: unknown) => GridPos | undefined,
+): SavedBuildItem | undefined {
   if (!value || typeof value !== "object") return undefined;
   const entry = value as Record<string, unknown>;
   const ref = shortText(entry.ref, MAX_ID);
@@ -881,6 +955,11 @@ function readBuildItem(value: unknown, hole: (value: unknown) => GridPos | undef
   if (entry.cut !== undefined) {
     const at = hole(entry.cut);
     return at ? {cut: at} : undefined;
+  }
+  if (copper && entry.etch === true) return {etch: true};
+  if (copper && entry.via !== undefined) {
+    const at = copper(entry.via);
+    return at ? {via: at} : undefined;
   }
   return entry.test === true ? {test: true} : undefined;
 }

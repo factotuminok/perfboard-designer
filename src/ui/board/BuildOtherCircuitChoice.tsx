@@ -11,7 +11,7 @@ import {useEditor} from "../hooks/use-editor";
 
 // An empty layout's first choice while another of the project's layouts has a circuit built on it and
 // there's no schematic or required connections yet: build that circuit here (its parts to place,
-// its connections as the ratsnest), the breadboard's on the perfboard or the other way round. With
+// its connections as the ratsnest), the breadboard's on the perfboard or the other way round, or either one's on the PCB. With
 // several other builds, a small choice says which one's circuit, the most populated first and picked.
 interface Source {
   kind: LayoutKind;
@@ -39,7 +39,7 @@ export function BuildOtherCircuitChoice({onChosen}: {onChosen?: () => void}) {
         reportUsage({name: "empty_board_choice", start_choice: "place"});
         if (buildOtherCircuit(kind)) onChosen?.();
       }}>
-        <Icon name={name === "breadboard" ? "breadboard" : "board"} className="icon empty-board-choice-icon"/>
+        <Icon name={kind === "breadboard" ? "breadboard" : kind === "pcb" ? "pcb" : "board"} className="icon empty-board-choice-icon"/>
         <span className="empty-board-choice-text">
           <strong>Build the {name}&apos;s circuit here</strong>
           <span>Its {parts} part{parts === 1 ? "" : "s"} wait to be placed, and dashed lines show each connection to wire. {sources.length > 1 ? "Every build is" : "Both builds are"} checked against it from then on.</span>

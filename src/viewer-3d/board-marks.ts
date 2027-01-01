@@ -3,6 +3,7 @@ import {
   MeshBasicMaterial, Object3D, PlaneGeometry, RingGeometry, ShaderMaterial, SphereGeometry, Texture, Vector3,
 } from "three";
 import type {BoardItem, BoardPart} from "../board-render";
+import type {ProjectFile} from "../project-file/project-file";
 import {GridPos, gridToPx} from "../project-file/grid";
 import {columnLabel, NamedBoard, rowLabel} from "../project-file/hole-names";
 import {BOARD_BOTTOM_Y, BoardFrame, LABEL_FONT, paintedTexture, PITCH, SceneKit, tubeGeometry} from "./scene-kit";
@@ -47,6 +48,9 @@ export interface BoardMarks {
   box?: {left: number; top: number; right: number; bottom: number};
   // The handles of the one selected wire: its ends and bends.
   handles?: GridPos[];
+  // A PCB in build mode: the board's full etched design under the staged parts (its copper is etched
+  // before anything goes on it), and the vias that have had their wire put through by this step.
+  pcbBuild?: {design: ProjectFile; fittedVias?: GridPos[]};
 }
 
 export const SELECT_COLOR = "#38bdf8";
@@ -221,13 +225,13 @@ export class BoardMarksLayer {
       if (!had || TONE_RANK[tone] > TONE_RANK[had]) wanted.set(object, tone);
     };
     const objectOf = (item: BoardItem) => {
-      if (item.kind !== "part") return item.kind === "wire" ? this.model.wireObject(item.index) : undefined;
+      if (item.kind !== "part") return item.kind === "wire" ? this.model.routeObject(item.index) : undefined;
       const object = this.model.partObject(item.ref);
       if (object && !this.fromBelow && this.model.partIsUnder(item.ref)) hidden.add(object);
       return object;
     };
     for (const item of marks.hovered ?? []) want(objectOf(item), marks.hoverTone === "erase" ? "erase" : "hover");
-    for (const index of marks.highlight?.wires ?? []) want(this.model.wireObject(index), "net");
+    for (const index of marks.highlight?.wires ?? []) want(this.model.routeObject(index), "net");
     for (const item of marks.selected ?? []) want(objectOf(item), "selected");
 
     const glowFor = (object: Object3D, tone: Tone) => (hidden.has(object) ? this.throughGlows : this.glows)[tone];

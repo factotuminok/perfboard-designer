@@ -6,6 +6,10 @@ import {ActiveTool} from "../../state/ToolState";
 import {selectAt, selectLine} from "../board-selection";
 import {addDescriptionToDot} from "../dot-notes";
 import {findPartAt, removePart} from "../placed-parts";
+import {BoardState} from "../../state/BoardState";
+import {wireGridPos} from "../../project-file/grid";
+import {hasVia} from "../../project-file/pcb/pcb-setup";
+import {changePcbSetup} from "../pcb-change";
 import {ToolBehavior} from "./tool";
 
 // The tool rail's three modes (and Cut, in cut-tool.ts).
@@ -17,10 +21,10 @@ export const selectTool: ToolBehavior<Extract<ActiveTool, {kind: "select"}>> = {
     selectAt(x, y, true);
     return true;
   },
-  statusText: () => "Select [Drag from a pad to draw a wire • Shift-drag to select several]",
+  statusText: () => `Select [Drag from a pad to draw a ${BoardState.isPcb ? "trace" : "wire"} • Shift-drag to select several]`,
 };
 
-// Removes the topmost part under the pointer, else the wire, else the hole's note.
+// Removes the topmost part under the pointer, else the wire, else a PCB's via there, else the hole's note.
 export const eraserTool: ToolBehavior<Extract<ActiveTool, {kind: "eraser"}>> = {
   onPointerDown(_tool, {x, y, hoverDot}) {
     const part = findPartAt(x, y);
@@ -37,11 +41,18 @@ export const eraserTool: ToolBehavior<Extract<ActiveTool, {kind: "eraser"}>> = {
       SelectionState.clear();
       return true;
     }
+    // On a PCB the eraser also reaches the places between holes, where a via may be.
+    const vias = BoardState.setup.pcb?.vias;
+    if (hoverDot && vias && hasVia(vias, wireGridPos(hoverDot))) {
+      const at = wireGridPos(hoverDot);
+      changePcbSetup({vias: vias.filter(via => via[0] !== at[0] || via[1] !== at[1])});
+      return true;
+    }
     // The solder side view shows no notes, so it takes none away.
     if (hoverDot?.description && !ViewState.solderSide) hoverDot.description = undefined;
     return true;
   },
-  statusText: () => "Erase [Click a part, wire or note to remove it]",
+  statusText: () => BoardState.isPcb ? "Erase [Click a part, trace, via or note to remove it]" : "Erase [Click a part, wire or note to remove it]",
 };
 
 export const noteTool: ToolBehavior<Extract<ActiveTool, {kind: "note"}>> = {

@@ -44,6 +44,19 @@ export const LABEL_HALO = {color: "rgba(2,6,23,0.9)", width: 3};
 // The plate behind a name over the bare board (label-plate.ts).
 export const LABEL_PLATE = "rgba(6,18,20,0.74)";
 
+// An etched PCB (board-looks/pcb-look.ts, layers/traces.ts): the bare board, and its copper on each side. These copy
+// the editor's stylesheet tokens (style.css) as the 3D viewer's do, since the renderer reads no CSS: the
+// board is a shade lighter than --ink-1, the bottom copper is --copper, and the top copper a paler gold so
+// the two tell apart where they cross.
+export const PCB_BOARD_COLOR = "#1e3a2f";
+export const PCB_TOP_COPPER = "#f0c070";
+export const PCB_BOTTOM_COPPER = "#d08c4c";
+// The drill through a pad, and the faint mark at each place of the grid where a pad or trace may go.
+export const PCB_DRILL_COLOR = "#0a110f";
+export const PCB_GRID_DOT = "rgba(255,255,255,0.16)";
+// Bottom copper seen through the board from above, where no top copper is over it.
+export const PCB_BOTTOM_OPACITY = 0.85;
+
 // The see-through look of a part about to be placed (a tool's preview).
 export const GHOST_OPACITY = 0.55;
 export const GHOST_DASH = [6, 4];

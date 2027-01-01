@@ -51,7 +51,9 @@ export type WireEnd =
   // Crimped into a plug pushed onto a header or into a female header (a dupont or JST housing).
   | "plug"
   // Pushed into a breadboard's contact.
-  | "breadboard";
+  | "breadboard"
+  // A via's wire piece through an unplated PCB, soldered to the pad on each side.
+  | "via";
 
 // How much wire each end takes beyond its hole's centre (mm), and how much of it is stripped bare.
 export const END_ALLOWANCES: Readonly<Record<WireEnd, {extra: number; strip?: number}>> = {
@@ -70,7 +72,12 @@ export const END_ALLOWANCES: Readonly<Record<WireEnd, {extra: number; strip?: nu
   plug: {extra: 2, strip: 2},
   // Down into the contact, gripped well clear of its top: the 6 to 8 mm breadboards ask for.
   breadboard: {extra: 7, strip: 7},
+  // Bare wire, a millimetre proud of the pad on each side to take its solder, trimmed flush after.
+  via: {extra: 1},
 };
+
+// How thick an etched board is (mm): a via's wire piece is cut to go through it.
+export const PCB_THICKNESS_MM = 1.6;
 
 export interface WireLength {
   // The wire's index in the project's wires.
@@ -94,6 +101,17 @@ export interface WireLength {
   // slack between two boards (`betweenBoards`).
   asDrawn?: true;
   betweenBoards?: true;
+  // A via's wire piece (viaLength()), bare wire through an unplated PCB: no wire of the project's has it, so its
+  // `index` is -1.
+  via?: true;
+}
+
+// The piece of bare wire for one via of an unplated PCB: the board's thickness and what each end takes. Every
+// via's is the same.
+export function viaLength(): WireLength {
+  const span = Math.round(PCB_THICKNESS_MM);
+  const {extra} = END_ALLOWANCES.via;
+  return {index: -1, kind: "bare", route: PCB_THICKNESS_MM, humps: 0, ends: ["via", "via"], span, cut: span + 2 * extra, via: true};
 }
 
 // A solder path of two holes: a blob of solder, no wire.
@@ -192,6 +210,7 @@ export function wireStripText([a, b]: [number, number], ends?: [string, string])
 // lead, "cut at least 46 mm, more to reach the case; strip ...". `ends` names its ends, as the build
 // guide does.
 export function wireLengthText(length: WireLength, ends?: [string, string]): string {
+  if (length.via) return `cut ${mm(length.cut)} of bare wire, solder both ends and trim flush`;
   const strip = length.strip ? wireStripText(length.strip, ends) : "";
   const piece = `${mm(length.cut)}${length.awg ? ` of ${length.awg} AWG wire` : ""}`;
   if (length.betweenBoards) return `cut at least ${piece}, allow slack between boards${strip ? `; ${strip}` : ""}`;
@@ -201,5 +220,6 @@ export function wireLengthText(length: WireLength, ends?: [string, string]): str
 
 // How long it is on the board, in words: "25 mm between its holes", or as drawn for a lead.
 export function wireSpanText(length: WireLength): string {
+  if (length.via) return `${mm(length.span)} through the board`;
   return length.asDrawn ? `${mm(length.span)} as drawn` : `${mm(length.span)} between its holes`;
 }

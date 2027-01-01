@@ -1,5 +1,5 @@
 import {GridPos} from "../project-file/grid";
-import {SavedWire} from "../project-file/project-file";
+import {ProjectFile, SavedWire} from "../project-file/project-file";
 
 // How to show a board, beyond what its project file says: which labels, and what to mark. The
 // editor fills it from its selection, hover and Nets panel (src/features/board-canvas/editor-view.ts);
@@ -59,8 +59,10 @@ export interface BoardView {
   // round each part, a glow along each wire and a ring on each hole it's soldered into; from the
   // solder side those holes are rings to solder rather than solder. `sockets`: chips not plugged in
   // yet, drawn as their empty sockets. `focus`: the one thing pointed at (its line in the guide, or
-  // on the board), done or not: it stands out, and the rest of the step fades back.
-  build?: {todo: BoardItem[]; sockets?: string[]; focus?: BoardItem};
+  // on the board), done or not: it stands out, and the rest of the step fades back. `pcb`: an etched PCB's
+  // whole design (its final copper and drills), where the project drawn holds only what's on it at the step;
+  // `fittedVias`: the vias of an unplated one with their wire pieces put through by then.
+  build?: {todo: BoardItem[]; sockets?: string[]; focus?: BoardItem; pcb?: ProjectFile; fittedVias?: GridPos[]};
 }
 
 export const PLAIN_VIEW: BoardView = {};

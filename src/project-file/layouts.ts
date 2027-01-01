@@ -1,7 +1,8 @@
 import {fileVersionFor, ProjectFile} from "./project-file";
 import {placedEntries, type PlacedEntry} from "./part-plans";
 import {
-  hasLayout, hasLayoutItems, LAYOUT_KINDS, type LayoutEntries, layoutBoardType, layoutEntries, layoutField, layoutFields, layoutInEditor, type LayoutKind, layoutNameFor,
+  hasLayout, hasLayoutItems, LAYOUT_KINDS, type LayoutEntries, layoutBoardType, layoutBuildPlan, layoutEntries, layoutField, layoutFields, layoutHasBuildPlan,
+  type LayoutKind, layoutNameFor,
 } from "./layout-list";
 
 // A project's circuit is built in several ways, its builds: soldered on its board (a perfboard or a
@@ -21,7 +22,7 @@ import {
 
 export {
   emptyBreadboard, emptyLayoutEntries, emptyPcb, hasLayout, hasLayoutItems, keepsLayout, LAYOUT_KINDS, type LayoutDefinition, type LayoutEntries, layoutEntries, layoutField,
-  layoutInEditor, layoutLabel, type LayoutKind, layoutNameFor, layoutsOf, registerLayoutKindForTests, unregisterLayoutKindForTests,
+  layoutBuildPlan, layoutHasBuildPlan, layoutLabel, type LayoutKind, layoutNameFor, layoutsOf, registerLayoutKindForTests, unregisterLayoutKindForTests,
 } from "./layout-list";
 
 // Prefer the populated build. With several the editor can restore the last one looked at (`preferred`),
@@ -35,20 +36,16 @@ export function initialLayout(project: ProjectFile, preferred: LayoutKind = "boa
   return LAYOUT_KINDS.find(kind => kind !== "board" && hasLayout(project, kind)) ?? "board";
 }
 
-// The build the editor opens a project on: initialLayout(), but the board where that's a build the editor
-// can't show yet (a PCB that is the only one with anything on it, until the editor has its button).
-export function editorLayout(project: ProjectFile, preferred?: LayoutKind): LayoutKind {
-  const kind = initialLayout(project, preferred);
-  return layoutInEditor(kind) ? kind : "board";
-}
-
 // A layout as a project file of its own: its board, notes, wires and parts in the file's places,
 // and the project's circuit (requirements, schematic, description) and custom chips as they are. The
-// board's build order is the board's alone, so no other build has one; nor does a build hold another.
+// file's build order is the board's; a build with an order of its own (the PCB) has that one instead, and any
+// other has none; nor does a build hold another.
 export function layoutProject(project: ProjectFile, kind: LayoutKind): ProjectFile {
   if (!layoutField(kind)) return project;
   const view: ProjectFile = {...project, ...layoutEntries(project, kind)};
   delete view.build;
+  const build = layoutBuildPlan(project, kind);
+  if (build) view.build = build;
   for (const field of layoutFields()) delete (view as unknown as Record<string, unknown>)[field];
   return {...view, version: fileVersionFor(view)};
 }
@@ -61,13 +58,15 @@ export function breadboardProject(project: ProjectFile): ProjectFile {
 // layoutProject() gave it and a change left it): for programs that change a layout as a file.
 export function withLayout(project: ProjectFile, kind: LayoutKind, entries: LayoutEntries): ProjectFile {
   const field = layoutField(kind), boardType = layoutBoardType(kind);
-  const {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents} = entries;
+  const {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents, build} = entries;
   if (!field) {
     const next = {...project, board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents};
     return {...next, version: fileVersionFor(next)};
   }
   if (boardType && board.type !== boardType) throw new Error(`A ${layoutNameFor(kind, board)}'s layout must be on a ${boardType}.`);
-  const next = {...project, [field]: {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents}};
+  // A build with an order of its own keeps it with the layout.
+  const own = layoutHasBuildPlan(kind) && build ? {build} : {};
+  const next = {...project, [field]: {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents, ...own}};
   return {...next, version: fileVersionFor(next)};
 }
 

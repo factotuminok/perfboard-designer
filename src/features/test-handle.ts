@@ -132,12 +132,12 @@ function selection(): ReturnType<TestHandle["selection"]> {
   const selected = SelectionState.current;
   if (!selected) return null;
   if (selected.kind === "dot") return {kind: "pad", at: toGridPos(selected.dot)};
-  if (selected.kind === "line") return {kind: "wire", from: toGridPos(selected.line.start), to: toGridPos(selected.line.end)};
+  if (selected.kind === "line") return {kind: "wire", from: wireGridPos(selected.line.start), to: wireGridPos(selected.line.end)};
   if (selected.kind === "many") {
     return {
       kind: "many",
       parts: selected.parts.map(part => part.ref),
-      wires: selected.lines.map(line => ({from: toGridPos(line.start), to: toGridPos(line.end)})),
+      wires: selected.lines.map(line => ({from: wireGridPos(line.start), to: wireGridPos(line.end)})),
     };
   }
   return {kind: "part", ref: selected.part.ref};

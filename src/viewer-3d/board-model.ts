@@ -1,9 +1,12 @@
 import {boardMountings} from "../project-file/mounting";
 import {Box3, Group, Material, Mesh, Object3D, Vector3} from "three";
 import {type BoardPart, boardParts, onCopperSide} from "../board-render";
-import {GRID_PITCH_PX, GridPos} from "../project-file/grid";
-import type {ProjectFile} from "../project-file/project-file";
-import {isSolderPath} from "../project-file/wire-path";
+import {GRID_PITCH_PX, GridPos, gridToPx} from "../project-file/grid";
+import type {ProjectFile, SavedBoard} from "../project-file/project-file";
+import {isBreadboardBoard, isPcbBoard} from "../project-file/board-kinds";
+import {copperOnBoard} from "../project-file/pcb/pcb-board";
+import {pcbCopper} from "../project-file/pcb/pcb-copper";
+import {isBottomWire, isSolderPath, isTrace} from "../project-file/wire-path";
 import {BoardFrame, FEMALE_HEADER_HEIGHT, OFF_BOARD_LIFT, PITCH, SceneKit, SolderedHole} from "./scene-kit";
 import {offBoardRefs} from "../project-file/off-board";
 import {partPins} from "../project-file/pin-positions";
@@ -18,6 +21,7 @@ import {stackWires} from "./wire-stack";
 import {disposeObject} from "./dispose";
 import {turnToGlass} from "./glass";
 import {mergeMeshes} from "./merge-meshes";
+import {buildPcbCopper, buildPcbViaWire, pcbDrillContours, type PcbDrill} from "./pcb-copper";
 
 // The board as a three.js scene, kept up to date with a project file piece by piece, so the 3D
 // board can follow an edit at once: update() rebuilds only what changed. A part is known by how it
@@ -66,7 +70,7 @@ export interface PickTarget {
   object: Object3D;
   bounds: Box3;
   item: ModelItem;
-  // Under the board: a surface-mount part, seen only from below.
+  // When set, only pick from this face: for parts and etched traces.
   bottom?: boolean;
   // See-through: only its pins and edge are picked, and what's under it through the rest.
   glass?: boolean;
@@ -126,6 +130,13 @@ export class BoardModel {
   private kit = new SceneKit(this.frame);
   private boardKey = "";
   private boardGroup?: Object3D;
+  private pcbKey = "";
+  private pcbDrillKey = "";
+  private pcbDrills: PcbDrill[] = [];
+  private copper?: Group;
+  private traces = new Map<number, PickTarget>();
+  private viaKey = "";
+  private vias = new Map<string, Mesh>();
   private parts: PlacedPartModel[] = [];
   private readonly partsGroup = new Group();
   private wireKey = "";
@@ -162,8 +173,8 @@ export class BoardModel {
     return this.kit;
   }
 
-  /** Brings the scene up to date with `project`. Returns whether anything in it changed. */
-  update(project: ProjectFile, seeThrough: readonly string[] = []): boolean {
+  /** Brings the scene up to date. A PCB in build mode has the full etched design under its staged parts. */
+  update(project: ProjectFile, seeThrough: readonly string[] = [], pcbDesign = project, fittedVias?: readonly GridPos[]): boolean {
     let changed = false;
     const frame = new BoardFrame(project.board);
     if (frame.sizeKey !== this.frame.sizeKey) {
@@ -173,11 +184,14 @@ export class BoardModel {
       this.kit = new SceneKit(this.frame);
       changed = true;
     }
-    const boardKey = JSON.stringify(project.board);
+    if (this.updatePcb(pcbDesign, fittedVias)) changed = true;
+    const {board} = project;
+    const boardKey = isPcbBoard(board)
+      ? `${JSON.stringify({...board, rules: undefined, vias: undefined})}|${this.pcbDrillKey}` : JSON.stringify(board);
     if (boardKey !== this.boardKey) {
       this.boardKey = boardKey;
       if (this.boardGroup) this.dispose3d(this.boardGroup);
-      this.boardGroup = buildBoard(this.kit, viewerBoard(project));
+      this.boardGroup = buildBoard(this.kit, viewerBoard(project), this.pcbDrills);
       this.boardGroup.name = "Board";
       this.root.add(this.boardGroup);
       changed = true;
@@ -185,8 +199,58 @@ export class BoardModel {
     this.boardPx = {width: project.board.cols * GRID_PITCH_PX, height: project.board.rows * GRID_PITCH_PX};
     if (this.updateParts(project)) changed = true;
     if (this.updateWires(project)) changed = true;
-    if (this.updateJoints()) changed = true;
+    if (this.updateJoints(board)) changed = true;
     if (this.updateGlass(new Set(seeThrough))) changed = true;
+    return changed;
+  }
+
+  private updatePcb(project: ProjectFile, fittedVias?: readonly GridPos[]): boolean {
+    const {board} = project;
+    const pcb = isPcbBoard(board);
+    const pcbKey = pcb ? JSON.stringify([
+      board, project.wires, project.placedIcs, project.placedStandardComponents, project.placedAdvancedComponents,
+    ]) : "";
+    let changed = pcbKey !== this.pcbKey;
+    if (changed) {
+      this.pcbKey = pcbKey;
+      this.pcbDrills = pcb ? pcbDrillContours(project) : [];
+      this.pcbDrillKey = this.pcbDrills.map(({x, z, radius, kind}) => `${x},${z},${radius},${kind}`).sort().join(";");
+      if (this.copper) this.dispose3d(this.copper);
+      this.traces.clear();
+      this.copper = pcb ? buildPcbCopper(this.kit, pcbCopper(project), this.pcbDrills) : undefined;
+      if (this.copper) {
+        this.root.add(this.copper);
+        for (const object of this.copper.children) {
+          const index = object.userData.traceIndex as number | undefined;
+          if (index === undefined) continue;
+          this.traces.set(index, {object, bounds: new Box3().setFromObject(object), item: {kind: "wire", index}, bottom: isBottomWire(project.wires[index])});
+        }
+      }
+    }
+    const hasViaWires = pcb && !board.plated && board.layers === 2 && board.vias.length > 0;
+    const viaKey = hasViaWires ? JSON.stringify([board.rules.drill, board.vias]) : "";
+    if (viaKey !== this.viaKey) {
+      changed = true;
+      this.viaKey = viaKey;
+      for (const via of this.vias.values()) this.dispose3d(via);
+      this.vias.clear();
+      if (hasViaWires) {
+        for (const at of board.vias) {
+          if (!copperOnBoard(board, at)) continue;
+          const wire = buildPcbViaWire(this.kit, at, board.rules.drill);
+          wire.userData.at = at;
+          this.vias.set(`${at[0]},${at[1]}`, wire);
+          this.root.add(wire);
+        }
+      }
+    }
+    const fitted = fittedVias && new Set(fittedVias.map(([col, row]) => `${col},${row}`));
+    for (const [key, via] of this.vias) {
+      const visible = !fitted || fitted.has(key);
+      if (via.visible === visible) continue;
+      via.visible = visible;
+      changed = true;
+    }
     return changed;
   }
 
@@ -311,7 +375,7 @@ export class BoardModel {
     // A top wire clears through-hole pins but lies flat over pads on the underside.
     const pinHoles = this.parts.flatMap(model => this.partHoles(model).map(hole =>
       (model.bottom ? "bottom:" : "") + holeKey(hole.px, hole.py))).sort();
-    const wireKey = `${JSON.stringify(project.wires)}|${pinHoles.join(";")}`;
+    const wireKey = `${JSON.stringify(project.wires.map(wire => isTrace(wire) ? null : wire))}|${pinHoles.join(";")}`;
     if (wireKey === this.wireKey) return false;
     this.wireKey = wireKey;
     // Every jumper, laid over the ones before it (wire-stack.ts).
@@ -344,10 +408,10 @@ export class BoardModel {
     return true;
   }
 
-  private updateJoints(): boolean {
+  private updateJoints(board: SavedBoard): boolean {
     const holes = new Map<string, SolderedHole>();
     // Nothing's soldered on a breadboard: its parts' leads are held by its contacts.
-    if (this.boardKey.includes('"breadboard"')) {
+    if (isBreadboardBoard(board)) {
       if (!this.joints) return false;
       this.dispose3d(this.joints);
       this.joints = undefined;
@@ -362,6 +426,13 @@ export class BoardModel {
     };
     for (const model of this.parts) for (const hole of this.partHoles(model)) add(hole);
     for (const hole of this.wires.flatMap(wire => wire.holes)) add(hole);
+    // A home-etched via's wire is soldered to the pad on each side (the joint shows on the solder side).
+    for (const via of this.vias.values()) {
+      if (!via.visible) continue;
+      const [col, row] = via.userData.at as GridPos;
+      const [px, py] = [gridToPx(col), gridToPx(row)];
+      add({px, py, x: this.frame.x(px), z: this.frame.z(py)});
+    }
     const jointsKey = Array.from(holes, ([key, hole]) => hole.top ? `top:${key}` : key).sort().join(";");
     if (jointsKey === this.jointsKey) return false;
     this.jointsKey = jointsKey;
@@ -379,6 +450,7 @@ export class BoardModel {
     return [
       ...this.parts.map(model => ({object: model.holder, bounds: model.bounds, item: {kind: "part", ref: model.ref} as ModelItem, bottom: model.bottom, glass: !!model.glass})),
       ...this.wires.map(wire => ({object: wire.object, bounds: wire.bounds, item: {kind: "wire", index: wire.index} as ModelItem})),
+      ...this.traces.values(),
     ];
   }
 
@@ -428,6 +500,21 @@ export class BoardModel {
     return this.wires.find(wire => wire.index === index)?.object;
   }
 
+  /** A jumper, solder path or etched trace, for selection and net marks. */
+  routeObject(index: number): Object3D | undefined {
+    return this.traces.get(index)?.object ?? this.wireObject(index);
+  }
+
+  /** The etched pads and traces, together on their faces. */
+  copperObject(): Object3D | undefined {
+    return this.copper;
+  }
+
+  /** The bare wire fitted to a home-etched via. Plated vias need none. */
+  viaObject([col, row]: GridPos): Object3D | undefined {
+    return this.vias.get(`${col},${row}`);
+  }
+
   /** Every part's ref with the box round it, for labels. */
   partBoxes(): {ref: string; bounds: Box3}[] {
     return this.parts.map(model => ({ref: model.ref, bounds: model.bounds}));
@@ -445,11 +532,14 @@ export class BoardModel {
   private clear() {
     for (const model of this.parts) this.disposePart(model);
     for (const wire of this.wires) this.dispose3d(wire.object);
-    for (const object of [this.boardGroup, this.joints]) if (object) this.dispose3d(object);
+    for (const object of [this.boardGroup, this.joints, this.copper, ...this.vias.values()]) if (object) this.dispose3d(object);
     this.parts = [];
     this.wires = [];
-    this.boardGroup = this.joints = undefined;
-    this.boardKey = this.wireKey = this.jointsKey = "";
+    this.boardGroup = this.joints = this.copper = undefined;
+    this.boardKey = this.wireKey = this.jointsKey = this.pcbKey = this.pcbDrillKey = this.viaKey = "";
+    this.pcbDrills = [];
+    this.traces.clear();
+    this.vias.clear();
     this.kit.dispose();
   }
 

@@ -10,6 +10,9 @@ import {
 import type {WireKind} from "../../project-file/wire-lengths";
 import {DEFAULT_WIRE_COLOR, SOLDER_COLOR} from "../../board-render";
 import {redrawCanvas} from "../../features/draw-canvas";
+import {findDotAt} from "../../features/dot-lookup";
+import {wireDotAt} from "../../features/wire-grid";
+import {gridToPx} from "../../project-file/grid";
 import {downloadFileName, boardSnapshot} from "../../features/project/save-project";
 import {PartListView, printPartList} from "../../features/project/print-part-list";
 import {reportUsage} from "../../features/analytics";
@@ -70,9 +73,14 @@ export function PartListDialog({onClose}: {onClose: () => void}) {
     if (part) SelectionState.current = {kind: "part", part};
     return !!part;
   });
-  // The snapshot's wires are the board's, in order (save-project.ts).
-  const findWire = (index: number) => showOnBoard(() => {
-    const line = LineState.lines[index];
+  // The snapshot's wires are the board's, in order (save-project.ts). A via's piece is found at its pad.
+  const findWire = (row: WireListRow) => showOnBoard(() => {
+    if (row.via) {
+      const dot = wireDotAt(row.via, ([col, line]) => findDotAt(gridToPx(col), gridToPx(line)));
+      if (dot) SelectionState.current = {kind: "dot", dot};
+      return !!dot;
+    }
+    const line = LineState.lines[row.index];
     if (line) SelectionState.select([], [line]);
     return !!line;
   });
@@ -184,7 +192,7 @@ function WireTotals({wires}: {wires: WireListRow[]}) {
 // how much to strip off each end, its `from` end first: a phone scrolls the rest into view), then its
 // run from hole to hole and what kind of wire it is.
 function WireTable({wires, onFind, onRowKey}: {
-  wires: WireListRow[]; onFind: (index: number) => void; onRowKey: (e: KeyboardEvent, find: () => void) => void;
+  wires: WireListRow[]; onFind: (row: WireListRow) => void; onRowKey: (e: KeyboardEvent, find: () => void) => void;
 }) {
   return (
     <table className="part-list-table">
@@ -199,9 +207,9 @@ function WireTable({wires, onFind, onRowKey}: {
           const {length} = row;
           const strip = stripCell(length);
           return (
-            <tr key={row.index} className="is-clickable" tabIndex={0}
-              title={`Show this wire on the board${row.where ? ` (${row.where})` : ""}`}
-              onClick={() => onFind(row.index)} onKeyDown={e => onRowKey(e, () => onFind(row.index))}>
+            <tr key={row.via ? `via:${row.via[0]},${row.via[1]}` : row.index} className="is-clickable" tabIndex={0}
+              title={`Show this ${row.via ? "via" : "wire"} on the board${row.where ? ` (${row.where})` : ""}`}
+              onClick={() => onFind(row)} onKeyDown={e => onRowKey(e, () => onFind(row))}>
               <td className="part-list-ref">{row.name}</td>
               <td><span className="wire-color"><WireSwatch kind={length.kind} color={row.color}/>{wireColorText(row)}</span></td>
               <td className="part-list-number">{length.awg ?? "—"}</td>

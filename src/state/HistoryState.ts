@@ -30,9 +30,9 @@ export class HistoryState {
 }
 
 // Whether a change is to a layout's own things: its parts and wires coming and going or moving, its
-// holes' cuts, its board's setup or hole names. (Facts of a part, the same on both layouts, aren't.)
+// holes' cuts, its board's setup or hole names, its build order. (Facts of a part, the same on both layouts, aren't.)
 function changesLayout(change: IChange): boolean {
   if (change.kind === "batch") return change.changes.some(changesLayout);
-  if (change.kind === "layout" || change.kind === "line" || change.kind === "cut" || change.kind === "board" || change.kind === "hole-names") return true;
+  if (change.kind === "layout" || change.kind === "line" || change.kind === "cut" || change.kind === "board" || change.kind === "hole-names" || change.kind === "build") return true;
   return change.kind === "ic-footprint" || change.kind === "footprint" || change.kind === "part" || change.kind === "mounting";
 }

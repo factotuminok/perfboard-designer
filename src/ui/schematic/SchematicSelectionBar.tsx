@@ -124,9 +124,10 @@ export function SchematicSelectionBar() {
     const {label, short, title, icon} = ACTIONS[action];
     if (action === "datasheet" && datasheet) return {icon, short, ...datasheet};
     if (action !== "place" && action !== "show") return {icon, label, short, title};
-    const on = build === "breadboard" ? "breadboard" : "board";
+    // "breadboard", "PCB", or plain "board" for a perfboard or stripboard.
+    const on = build === "breadboard" || build === "PCB" ? build : "board";
     return {
-      icon: build === "breadboard" ? "breadboard" as IconName : icon,
+      icon: build === "breadboard" ? "breadboard" as IconName : build === "PCB" ? "pcb" as IconName : icon,
       label: label.replace("board", on), short: short?.replace("board", on),
       title: title.replace(/the board/g, `the ${build}`),
     };

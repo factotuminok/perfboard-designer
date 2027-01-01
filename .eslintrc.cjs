@@ -42,6 +42,16 @@ const PROJECT_FILE = {group: ["**/project-file/**"], message: "src/parts is the 
 
 const imports = (...patterns) => ["error", {patterns: [MCP, RENDERER_INSIDES, ...patterns]}];
 
+// The fabrication files (src/board-render/fab/) are the same bytes every time for the same board and time:
+// no clock, no timers, no randomness, and they're built from the board's copper shapes, never through the
+// renderer's painter (its styled, y-down pixel shapes don't map to apertures, polarity or +Y up).
+const FAB_RULE = "Fabrication files are deterministic: take the time as a parameter; never read a clock or a random number.";
+const FAB_GLOBALS = ["Date", "performance"].map(name => ({name, message: FAB_RULE}));
+const FAB_ZONES = ["./src/board-render/{painter,layers,artists,board-looks}/**", "./src/board-render/{draw-board,render-svg,board-view,board-surface}.ts"].map(from => ({
+  target: "./src/board-render/fab/**", from,
+  message: "Gerber and Excellon files are written from the board's copper shapes, never through the renderer's painter.",
+}));
+
 // Integrations (src/integrations): schematics from other programs brought in as a board's required
 // connections. Pure, on top of src/project-file, and a plug-in to the editor rather than part of
 // it: the editor's core and every other layer never import it, and the editor reaches it only
@@ -183,7 +193,7 @@ module.exports = {
   rules: {
     "no-restricted-imports": imports(),
     "no-restricted-syntax": ["error", ...BOARD_KIND_SYNTAX],
-    "import/no-restricted-paths": ["error", {basePath: __dirname, zones: [...INTEGRATION_ZONES, ...SIMULATION_ZONES, ...PROGRAM_ZONES]}],
+    "import/no-restricted-paths": ["error", {basePath: __dirname, zones: [...INTEGRATION_ZONES, ...SIMULATION_ZONES, ...PROGRAM_ZONES, ...FAB_ZONES]}],
   },
   overrides: [
     // The one place a board's type is compared with those kinds.
@@ -205,6 +215,12 @@ module.exports = {
       group: [...EDITOR.group, "**/view-page/**"], message: "The simulation player knows nothing of the editor or the page it's on: hand it what it needs.",
     })}},
     {files: ["src/board-render/**"], rules: {"no-restricted-imports": imports(EDITOR), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
+    // Its fabrication files come out the same every time (the time is a parameter), so no clock or random numbers.
+    {files: ["src/board-render/fab/**"], rules: {
+      "no-restricted-imports": imports(EDITOR),
+      "no-restricted-globals": ["error", ...BROWSER_GLOBALS, ...FAB_GLOBALS],
+      "no-restricted-properties": ["error", {object: "Math", property: "random", message: FAB_RULE}],
+    }},
     // The editor core works without React: the UI drives it, not the other way round.
     {files: ["src/features/**", "src/state/**", "src/interfaces/**", "src/utils/**"], rules: {"no-restricted-imports": imports(UI)}},
     // The 3D viewer reads project files only, never the editor's state.

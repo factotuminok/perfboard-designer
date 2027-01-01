@@ -53,6 +53,10 @@ export interface AdvancedComponentDefinition {
   pinOffsets: PinOffset[];
   // Length of the brass hex body alone, excluding the threaded stud.
   spacerHeightMm?: number;
+  // The drill an etched PCB needs for each of this part's holes (its pins', or for pinless hardware its
+  // one hole), in mm, where the board's own drill rule is too small: the Gerber export drills each pin at
+  // the larger of the two. Only for a size known from the part's maker or its screw (M3: 3.2 mm clearance).
+  drillMm?: number;
   pinLabels?: string[];
   // Grid holes the body physically covers but that aren't real electrical pins (e.g. the
   // skipped holes of a full-size potentiometer's wider leg spacing). Drawn dimmed, never
@@ -377,7 +381,7 @@ function brassSpacer(height: number): AdvancedComponentDefinition {
   const radius = 2 * half / Math.sqrt(3);
   return {
     id: `spacer-brass-m3-${height}mm`, category: "hardware", refPrefix: "H",
-    name: `Spacer Brass M3 (${height} mm)`, fallbackLabel: `M3 × ${height}`, spacerHeightMm: height,
+    name: `Spacer Brass M3 (${height} mm)`, fallbackLabel: `M3 × ${height}`, spacerHeightMm: height, drillMm: 3.2,
     keywords: ["brass spacer", "standoff", "stand-off", "hex", "male-female", "M3 spacer", `${height}mm`],
     pinOffsets: [],
     shadedOffsets: [{dx: 0, dy: 0}, {dx: -1, dy: 0}, {dx: 1, dy: 0}, {dx: 0, dy: -1}, {dx: 0, dy: 1}],

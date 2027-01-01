@@ -1,4 +1,4 @@
-import {snapBend} from "./wire-grid";
+import {snapBend, snapsToHalfGrid} from "./wire-grid";
 import {findDotAt} from "./dot-lookup";
 import {placingSpacer, spacerMountAt} from "./spacer-mounts";
 import {cornerName} from "../project-file/mounting-holes";
@@ -12,7 +12,7 @@ import {LineState} from "../state/LineState";
 import {GridConfig} from "../state/GridConfig";
 import {redrawCanvas} from "./draw-canvas";
 import {Canvas} from "../state/Canvas";
-import {ToolState} from "../state/ToolState";
+import {isTraceTool, ToolState} from "../state/ToolState";
 import {isDragging, updateDrag} from "./component-drag";
 import {ViewState} from "../state/ViewState";
 import {findPartAt} from "./placed-parts";
@@ -21,7 +21,7 @@ import {isSeeThrough} from "./part-see-through";
 import type {Part} from "../interfaces/placed-part.interface";
 import {SeeThroughState} from "../state/SeeThroughState";
 import {wireDragFrom, wireDragStartDot} from "./wire-drag";
-import {isReshaping, reshapingJumperBend, reshapeTo, wireGripAt} from "./wire-reshape";
+import {isReshaping, reshapingJumperBend, reshapingTrace, reshapeTo, wireGripAt} from "./wire-reshape";
 import {notifyEditorChanged} from "./editor-events";
 import {buildHoverAt, buildModeHasBoard, setBuildHovered} from "./build-mode";
 import {currentBuildGuide} from "./build-guide";
@@ -131,8 +131,11 @@ export function hoverAt(e: MouseEvent) {
 
   const tool = ToolState.active;
   const routing = tool.kind === "wire" && tool.start && !wireDragFrom();
-  if (ToolState.halfGridBends && !BoardState.isBreadboard && (routing || reshapingJumperBend())) {
-    const bend = snapBend(x, y, ([c, r]) => findDotAt(gridToPx(c), gridToPx(r)), tool.kind === "wire" ? tool.via : []);
+  // A PCB's traces and vias lie on the half grid everywhere: drawing (ends and bends), a trace's handles, the Via tool.
+  const onPcb = (isTraceTool(tool) && !wireDragFrom()) || tool.kind === "via" || (tool.kind === "eraser" && BoardState.isPcb) || reshapingTrace();
+  if (snapsToHalfGrid({trace: onPcb, halfGridBends: ToolState.halfGridBends, breadboard: BoardState.isBreadboard, routing: !!routing || reshapingJumperBend()})) {
+    const run = tool.kind === "wire" || tool.kind === "solder" ? [...(tool.start ? [tool.start] : []), ...(tool.via ?? [])] : [];
+    const bend = snapBend(x, y, ([c, r]) => findDotAt(gridToPx(c), gridToPx(r)), tool.kind === "wire" ? tool.via : run);
     if (bend && !(ViewState.solderSide && bend.offBoard)) {
       DotState.hoverTarget = previousHoverDot?.x === bend.x && previousHoverDot.y === bend.y ? previousHoverDot : bend;
     }

@@ -24,6 +24,8 @@ function isPinDot(dot: IDot): boolean {
 }
 
 const isSolder = (line: ILine) => line.kind === "solder";
+// A PCB's trace is copper that joins by overlap: a jumper's end never splits it, nor does it carry on a jumper.
+const isTrace = (line: ILine) => line.kind === "trace";
 // Jumpers on the two faces of the board never cross, split or merge into each other.
 const sameSide = (a: ILine, b: ILine) => (a.side === "bottom") === (b.side === "bottom");
 
@@ -36,7 +38,7 @@ export function splitWiresAt(dot: IDot, side?: WireSide): {removed: ILine[]; add
   const removed: ILine[] = [];
   const added: ILine[] = [];
   for (const line of [...LineState.lines]) {
-    if (isSolder(line) || (line.side === "bottom") !== (side === "bottom")) continue;
+    if (isSolder(line) || isTrace(line) || (line.side === "bottom") !== (side === "bottom")) continue;
     const halves = splitLine(line, dot);
     if (!halves) continue;
     LineState.lines.splice(LineState.lines.indexOf(line), 1);
@@ -79,7 +81,7 @@ export function mergeNewWire(newLine: ILine, ends = {start: true, end: true}): {
     if (isPinDot(dot) || isStripHole(dot)) return undefined;
     const ending = LineState.lines.filter(line => dotsEqual(line.start, dot) || dotsEqual(line.end, dot));
     const [line] = ending;
-    if (ending.length !== 1 || absorbed.includes(line) || dotsEqual(line.start, line.end) || !sameSide(line, newLine)) return undefined;
+    if (ending.length !== 1 || isTrace(line) || absorbed.includes(line) || dotsEqual(line.start, line.end) || !sameSide(line, newLine)) return undefined;
     if (!isSolder(newLine) && LineState.lines.some(other => isSolder(other) && distanceAlong(other, dot) !== undefined)) return undefined;
     if (isSolder(line) || isSolder(newLine)) return isSolder(line) && isSolder(newLine) ? line : undefined;
     return sameColor(line.color, newLine.color) && widthOf(line) === widthOf(newLine) ? line : undefined;

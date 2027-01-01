@@ -2,7 +2,7 @@ import {BoardPicture, PictureView} from "./board-picture";
 
 // Buttons choosing how the picture shows the board: from above as it looks, in the circuit view
 // (every net in its own colour and the parts as schematic symbols), from the solder side as it's
-// held to solder, or, for a board that has one, as its schematic. Every switch on the page follows
+// held to solder, or as its schematic, breadboard, or PCB when present. Every switch on the page follows
 // the picture. Returns the switch and what stops it following, for one that goes away.
 
 const VIEWS: Record<PictureView, {label: string; title: string}> = {
@@ -11,6 +11,9 @@ const VIEWS: Record<PictureView, {label: string; title: string}> = {
   bottom: {label: "Solder side", title: "The board from below, as you'll hold it to solder, every joint marked"},
   schematic: {label: "Schematic", title: "The circuit as it was drawn, the board built from it"},
   breadboard: {label: "Breadboard", title: "The circuit built on a solderless breadboard, to try it before soldering"},
+  pcb: {label: "PCB", title: "The PCB from above, with its parts and copper traces"},
+  "pcb-circuit": {label: "PCB circuit view", title: "Every net in its own colour on the PCB's copper, and the parts as schematic symbols, to check what's connected"},
+  "pcb-bottom": {label: "PCB solder side", title: "The PCB from below, with the solder-side copper facing you"},
 };
 
 export function viewSwitch(picture: BoardPicture): {element: HTMLElement; stop: () => void} {

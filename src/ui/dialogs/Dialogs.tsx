@@ -1,3 +1,5 @@
+import {lazy, Suspense} from "react";
+import {loadFabricationReader} from "../../board-render";
 import {MountingDialog} from "./MountingDialog";
 import {useStore} from "../lib/store";
 import {closeDialog, dialogStore, openDialog} from "./dialog-store";
@@ -8,6 +10,8 @@ import {ExampleProjectsDialog} from "./ExampleProjectsDialog";
 import {DescriptionDialog} from "./DescriptionDialog";
 import {PartListDialog} from "./PartListDialog";
 import {ExportPdfDialog} from "./ExportPdfDialog";
+import {EtchPrintDialog} from "./EtchPrintDialog";
+import {FabExportDialog} from "./FabExportDialog";
 import {VideoDialog} from "./VideoDialog";
 import {AutorouteDialog} from "./AutorouteDialog";
 import {AutoplaceDialog} from "./AutoplaceDialog";
@@ -25,6 +29,13 @@ import {PublishDialog} from "../posts/PublishDialog";
 import {MyBuildsDialog} from "../posts/MyBuildsDialog";
 import {NetlistImportDialog} from "../integrations/NetlistImportDialog";
 
+const FabPreviewDialog = lazy(async () => {
+  const [{FabPreviewDialog}, {readFabrication}] = await Promise.all([
+    import("../fab/FabPreviewDialog"), loadFabricationReader(),
+  ]);
+  return {default: ({onClose}: {onClose: () => void}) => <FabPreviewDialog onClose={onClose} read={readFabrication}/>};
+});
+
 // The open dialog (dialog-store.ts), and over it any question the editor asks.
 export function Dialogs() {
   const open = useStore(dialogStore, state => state.open);
@@ -41,6 +52,13 @@ export function Dialogs() {
       {open?.kind === "description" && <DescriptionDialog onClose={open.fromShare ? () => openDialog({kind: "share"}) : closeDialog}/>}
       {open?.kind === "part-list" && <PartListDialog onClose={closeDialog}/>}
       {open?.kind === "export-pdf" && <ExportPdfDialog onClose={closeDialog}/>}
+      {open?.kind === "etch-print" && <EtchPrintDialog onClose={closeDialog}/>}
+      {open?.kind === "fab-export" && <FabExportDialog onClose={closeDialog}/>}
+      {open?.kind === "fab-preview" && (
+        <Suspense fallback={null}>
+          <FabPreviewDialog onClose={closeDialog}/>
+        </Suspense>
+      )}
       {open?.kind === "video" && <VideoDialog onClose={closeDialog}/>}
       {open?.kind === "autoroute" && <AutorouteDialog onClose={closeDialog}/>}
       {open?.kind === "autoplace" && <AutoplaceDialog onClose={closeDialog}/>}

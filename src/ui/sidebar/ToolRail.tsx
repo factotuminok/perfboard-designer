@@ -2,6 +2,7 @@ import {ActiveTool, ToolState} from "../../state/ToolState";
 import {BoardState} from "../../state/BoardState";
 import {setActiveTool} from "../../features/active-tool";
 import {toggleRouteTool} from "../../features/wire";
+import {toggleViaTool} from "../../features/pcb";
 import {Icon, IconName} from "../components/Icon";
 import {useEditor} from "../hooks/use-editor";
 import {cx} from "../lib/class-names";
@@ -14,7 +15,7 @@ import {SchematicToolRail} from "../schematic/SchematicToolRail";
 // on the board does. The modes first, then the two that draw: wires and solder paths. Cut exists
 // only on a stripboard.
 
-type RailTool = "select" | "eraser" | "note" | "cut" | "wire" | "solder";
+type RailTool = "select" | "eraser" | "note" | "cut" | "wire" | "solder" | "via";
 
 interface RailEntry {
   tool: RailTool;
@@ -36,8 +37,13 @@ const DRAWING: RailEntry[] = [
   {tool: "solder", icon: "solder-path", label: "Solder", title: "Solder path: a trail of solder joining every hole it runs over (S)", key: "S"},
 ];
 
+// On a PCB the solder path tool draws copper traces, and the Via tool joins its two sides.
+const TRACE: RailEntry = {tool: "solder", icon: "solder-path", label: "Trace", title: "Trace: copper between pads, on either side of the board, bending on the half grid (S)", key: "S"};
+const VIA: RailEntry = {tool: "via", icon: "via", label: "Via", title: "Via: a hole that joins the top and bottom copper (click one again to take it out)"};
+
 function pick(tool: RailTool) {
-  if (tool === "wire" || tool === "solder") toggleRouteTool(tool);
+  if (tool === "via") toggleViaTool();
+  else if (tool === "wire" || tool === "solder") toggleRouteTool(tool);
   else setActiveTool({kind: tool} as ActiveTool);
 }
 
@@ -53,11 +59,13 @@ function BoardToolRail() {
   const sheet = useStore(layoutStore, layout => layout.sheet);
   const stripboard = useEditor(() => BoardState.hasStrips);
   const breadboard = useEditor(() => BoardState.isBreadboard);
+  const pcb = useEditor(() => BoardState.isPcb);
+  const twoSided = useEditor(() => BoardState.setup.pcb?.layers === 2);
   // Nothing's soldered on a breadboard: no solder paths, no strips to cut.
   const hidden = (tool: RailTool) => (tool === "cut" && !stripboard) || (tool === "solder" && breadboard);
   const button = ({tool, icon, label, title, key}: RailEntry) => (
     <button key={tool} className={cx("rail-btn", active === tool && "is-active")}
-      title={breadboard && tool === "wire" ? "Wire: jumper wires, from hole to hole (W)" : title} aria-pressed={active === tool}
+      title={breadboard && tool === "wire" ? "Wire: jumper wires, from hole to hole (W)" : pcb && tool === "wire" ? "Wire: a jumper link over the board's copper, soldered at its ends (W)" : title} aria-pressed={active === tool}
       hidden={hidden(tool)} onClick={() => pick(tool)}>
       <Icon name={icon}/>
       <span>{label}</span>
@@ -68,7 +76,8 @@ function BoardToolRail() {
     <nav className="tool-rail" aria-label="Tools">
       {MODES.map(button)}
       <div className="rail-divider" role="separator"/>
-      {DRAWING.map(button)}
+      {DRAWING.map(entry => button(pcb && entry.tool === "solder" ? TRACE : entry))}
+      {pcb && twoSided && button(VIA)}
       {!pinned && <>
         <div className="rail-divider"/>
         <button className="rail-btn" title="Add a part (A)" aria-expanded={sheet === "add"} aria-controls="controls"

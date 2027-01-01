@@ -8,7 +8,8 @@ import {behaviorOf} from "../../features/tools";
 import {toGridPos} from "../../project-file/grid";
 import {wireGauge} from "../../project-file/wire-gauge";
 import {openHoleName} from "../../features/hole-names";
-import {SOLDER_COLOR} from "../../board-render";
+import {PCB_BOTTOM_COPPER, PCB_TOP_COPPER, SOLDER_COLOR} from "../../board-render";
+import {mmToMil} from "../../project-file/pcb/rules";
 import {selectionLabel} from "./selection-actions";
 import {BuildState} from "../../state/BuildState";
 import {boardWireLength} from "../../features/board-wire-lengths";
@@ -81,6 +82,10 @@ export function statusMessage(): StatusMessage {
     const unbend = tool.kind === "select" && line.via?.length ? ["Double-click a bend to remove it"] : [];
     const tips = hints(...reshape, ...unbend, "Del to remove");
     if (line.kind === "solder") return {text: `Solder path${lengthText(line)}${tips}`, swatch: SOLDER_COLOR};
+    if (line.kind === "trace") {
+      const top = line.side !== "bottom";
+      return {text: `Trace, ${top ? "top" : "bottom"} copper, ${mmToMil(line.widthMm ?? 0)} mil${tips}`, swatch: top ? PCB_TOP_COPPER : PCB_BOTTOM_COPPER};
+    }
     const gauge = wireGauge(line.width);
     const size = gauge ? `${gauge.awg} AWG` : `${line.width} px`;
     return {text: `Wire, ${size}${lengthText(line)}${tips}`, swatch: line.color || "#777676"};
@@ -110,6 +115,7 @@ export function sameMessage(a: StatusMessage, b: StatusMessage): boolean {
 export function forTouch(text: string): string {
   return text
     .replace("Drag from a pad to draw a wire", "Hold a pad, then drag, to draw a wire")
+    .replace("Drag from a pad to draw a trace", "Hold a pad, then drag, to draw a trace")
     .replace(", or drag pad to pad", "")
     .replace("Drag pad to pad for an L", "Hold a pad and drag for an L")
     .replace(/\[([^\]]*)\]/g, (_, list: string) => `[${list.split(" • ").filter(hint => !/^(R|Del|D|B) to |^Shift|^Esc |^Enter |^Ctrl|^Drag a box|^← /i.test(hint)).join(" • ")}]`)

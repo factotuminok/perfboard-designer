@@ -456,7 +456,8 @@ function readGridFile(data: Entry, version: GridVersion): ReadProjectResult {
   }
   const description = readDescription(data.description);
   // Any version may have one: older editors leave it be, and a file without the field is the same.
-  const build = readBuildPlan(data.build, (value: unknown) => r.place(value));
+  // A file whose own board is a PCB has the PCB's order, with its etching and vias (copper, on the half grid).
+  const build = readBuildPlan(data.build, (value: unknown) => r.place(value), isPcbBoard(board) && version >= 22 ? (value: unknown) => r.copper(value) : undefined);
   // Any version may have one too, as older readers skip it.
   const {schematic, skipped: schematicSkipped} = readSchematic(data.schematic, readRequiredPart);
   const result = r.result(board, {
@@ -640,7 +641,9 @@ function readPcb(value: unknown, project: ProjectFile): {layout?: SavedPcbLayout
   if (!r) return {skipped: 1};
   const board = r.board(boardEntry, true) as SavedPcb;
   const read = readLayout(r, data, PROJECT_FILE_VERSION, board);
-  const layout: SavedPcbLayout = {board, ...read};
+  // Its own build order (etching and vias in it, which only a PCB's has).
+  const build = readBuildPlan(data.build, value => r.place(value), value => r.copper(value));
+  const layout: SavedPcbLayout = {board, ...read, ...(build ? {build} : {})};
   matchBoardParts(layout, projectParts(project));
   return {layout, skipped: r.skipped};
 }

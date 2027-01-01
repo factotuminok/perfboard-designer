@@ -22,6 +22,7 @@ import {ViewState} from "../state/ViewState";
 import {BuildState} from "../state/BuildState";
 import {nextBuildStep, previousBuildStep, toggleBuildMode} from "./build-mode";
 import {toggleSimulation, toggleSimulationPaused} from "./simulation/simulate-mode";
+import {toggleTraceSide} from "./pcb";
 import {SimulationState} from "./simulation/simulation-state";
 
 // Text selected on the page (in a panel) is what Ctrl+C copies, not the board's selection.
@@ -52,7 +53,8 @@ export function registerEditorShortcuts() {
   add("w", "Toggle the wire tool.", () => toggleRouteTool("wire"));
   // Nothing's soldered on a breadboard.
   const soldered = () => !BoardState.isBreadboard;
-  add("s", "Toggle the solder path tool.", () => toggleRouteTool("solder"), {when: soldered});
+  add("s", "Toggle the solder path tool (the trace tool on a PCB).", () => toggleRouteTool("solder"), {when: soldered});
+  add("t", "Draw traces on the other copper side, top or bottom (a PCB of two sides).", toggleTraceSide, {when: () => BoardState.isPcb});
   add("e", "Pick the eraser tool.", () => setActiveTool({kind: "eraser"}));
   add("n", "Pick the note tool.", () => setActiveTool({kind: "note"}));
   add("k", "Pick the cut tool (stripboard only).", () => setActiveTool({kind: "cut"}), {when: () => BoardState.hasStrips});

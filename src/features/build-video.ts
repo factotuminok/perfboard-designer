@@ -1,7 +1,7 @@
 import type {BuildVideo, VideoProgress} from "../build-video";
 import {readVideoOptions, type VideoOptions} from "../build-video/options";
 import {canFilm, hasVideoSchematic, storyboard, videoTiming} from "../build-video/storyboard";
-import {LAYOUT_KINDS, layoutInEditor, type LayoutKind, layoutProject} from "../project-file/layouts";
+import {LAYOUT_KINDS, type LayoutKind, layoutProject} from "../project-file/layouts";
 import type {ProjectFile} from "../project-file/project-file";
 import {LayoutState} from "../state/LayoutState";
 import {ProjectState} from "../state/ProjectState";
@@ -30,7 +30,7 @@ export class VideoFailed extends Error {}
 /** The builds with anything on them to make a video of, the open one first. */
 export function filmedLayouts(): LayoutKind[] {
   const project = getSaveJson();
-  return [LayoutState.active, ...LAYOUT_KINDS.filter(kind => kind !== LayoutState.active)].filter(kind => layoutInEditor(kind) && canFilm(layoutProject(project, kind)));
+  return [LayoutState.active, ...LAYOUT_KINDS.filter(kind => kind !== LayoutState.active)].filter(kind => canFilm(layoutProject(project, kind)));
 }
 
 // The options picked last, in this browser: the next project's video is made with them at once.

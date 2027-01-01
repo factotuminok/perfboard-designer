@@ -12,6 +12,7 @@ import {solderPathHoles, wirePoints} from "../project-file/wire-path";
 import type {CustomPartSpec} from "../parts/custom-parts";
 import type {PinNames} from "../parts/pin-names";
 import {boardHoles} from "../project-file/board-holes";
+import {isPcbBoard} from "../project-file/board-kinds";
 
 export type Rotation = 0 | 90 | 180 | 270;
 
@@ -91,7 +92,7 @@ export function partLabels(project: ProjectFile): Map<string, string> {
 /** The board type and its holes in pixels. */
 export function viewerBoard(project: Pick<ProjectFile, "board">): ViewerBoardLayout {
   const {board} = project;
-  return {board, dots: boardHoles(project.board).map(px)};
+  return {board, dots: isPcbBoard(board) ? [] : boardHoles(board).map(px)};
 }
 
 /** A solder path's route and the holes it covers, in pixels. */

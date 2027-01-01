@@ -1,0 +1,36 @@
+/* The PCB section (PcbSection.tsx): its design rules as a small grid of fields. */
+.pcb-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.pcb-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.6rem;
+}
+
+.pcb-rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  color: var(--silk-dim);
+  font-size: 0.8rem;
+}
+
+.pcb-rule input {
+  width: 3.6rem;
+}
+
+.pcb-rule-hint {
+  margin: 0;
+  color: var(--warn);
+  font-size: 0.78rem;
+}
+
+/* The empty PCB's card (EmptyPcbHint.tsx): its sides choice a little apart from what follows it. */
+.empty-pcb .board-switch {
+  margin-bottom: 0.7rem;
+}

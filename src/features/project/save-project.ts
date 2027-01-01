@@ -6,11 +6,11 @@ import {Canvas} from "../../state/Canvas";
 import {Ic} from "../ic";
 import type {PlacedStandardComponent} from "../standard-components/placed-standard-component";
 import type {PlacedAdvancedComponent} from "../advanced-components/placed-advanced-component";
-import {fileVersionFor, ProjectFile, projectIcEntries, SavedBoard, SavedPad, SavedWire} from "../../project-file/project-file";
+import {fileVersionFor, ProjectFile, projectIcEntries, SavedBoard, SavedBuildPlan, SavedPad, SavedWire} from "../../project-file/project-file";
 import {holesAlong, toGridPos, wireGridPos} from "../../project-file/grid";
 import {BoardState} from "../../state/BoardState";
 import {LayoutContents, LayoutState} from "../../state/LayoutState";
-import {keepsLayout, LAYOUT_KINDS, layoutField, LayoutEntries, LayoutKind} from "../../project-file/layouts";
+import {keepsLayout, LAYOUT_KINDS, layoutField, layoutHasBuildPlan, LayoutEntries, LayoutKind} from "../../project-file/layouts";
 import {breadboardBoard} from "../../project-file/breadboard";
 import {partRefs, savedPrograms} from "../../project-file/programs";
 import {ProjectState} from "../../state/ProjectState";
@@ -23,6 +23,7 @@ import type {ILine} from "../../interfaces/line.interface";
 import {reportUsage} from "../analytics";
 import {isBreadboardBoard, isPcbBoard} from "../../project-file/board-kinds";
 import {pcbBoard} from "../../project-file/pcb/pcb-board";
+import {PCB_DEFAULTS} from "../../project-file/pcb/rules";
 
 // Downloads are named after the project (the open one by default), minus characters file systems
 // don't allow.
@@ -76,6 +77,14 @@ function savedPads(layout: LayoutContents): SavedPad[] {
 
 // A wire's entry in the project file.
 export function savedWire(line: ILine): SavedWire {
+  // A trace's ends may lie between holes (the half grid), as a jumper's bends do.
+  if (line.kind === "trace") {
+    return {
+      from: wireGridPos(line.start), to: wireGridPos(line.end),
+      ...(line.via?.length ? {via: line.via.map(wireGridPos)} : {}),
+      kind: "trace", widthMm: line.widthMm ?? PCB_DEFAULTS.trace, ...(line.side === "bottom" ? {side: "bottom" as const} : {}),
+    };
+  }
   return {
     from: toGridPos(line.start),
     to: toGridPos(line.end),
@@ -128,8 +137,7 @@ function circuit() {
 }
 
 // Use only the layouts and circuit going into this file when checking the catalog's links.
-function asProject(entries: LayoutEntries, withBuild: boolean, others: Record<string, LayoutEntries> = {}): ProjectFile {
-  const build = withBuild ? BuildState.plan : undefined;
+function asProject(entries: LayoutEntries, build: SavedBuildPlan | undefined, others: Record<string, LayoutEntries> = {}): ProjectFile {
   const project = {
     ...circuit(),
     ...(build ? {build} : {}),
@@ -152,9 +160,11 @@ export function getSaveJson(): ProjectFile {
   for (const kind of LAYOUT_KINDS) {
     const entries = layouts.get(kind);
     const field = layoutField(kind);
-    if (field && entries && keepsLayout(kind, entries)) others[field] = {...entries, board: entries.board};
+    // A build with an order of its own (the PCB) keeps it in its layout.
+    const build = layoutHasBuildPlan(kind) ? BuildState.plans.get(kind) : undefined;
+    if (field && entries && keepsLayout(kind, entries)) others[field] = {...entries, board: entries.board, ...(build ? {build} : {})};
   }
-  const project = asProject(layouts.get("board") ?? layouts.get(LayoutState.active) as LayoutEntries, true, others);
+  const project = asProject(layouts.get("board") ?? layouts.get(LayoutState.active) as LayoutEntries, BuildState.plans.get("board"), others);
   // Only a full project carries source code. Drawing, routing and net checks use boardSnapshot()
   // and should not have to process a large sketch on each redraw or keystroke.
   if (ProgramState.programs.size) {
@@ -167,9 +177,9 @@ export function getSaveJson(): ProjectFile {
   return project;
 }
 
-// The layout open as a project file of its own (layouts.ts's layoutProject()): the board or the
-// breadboard, with the project's circuit. What's drawn, and what the nets, the checks, the ratsnest
-// and the autorouter read.
+// The layout open as a project file of its own (layouts.ts's layoutProject()): the board, the
+// breadboard or the PCB, with the project's circuit, and the build order of its own where it has one. What's
+// drawn, and what the nets, the checks, the ratsnest and the autorouter read.
 export function boardSnapshot(): ProjectFile {
-  return asProject(savedLayout(activeLayout()), LayoutState.active === "board");
+  return asProject(savedLayout(activeLayout()), layoutHasBuildPlan(LayoutState.active) ? BuildState.plan : undefined);
 }

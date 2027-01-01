@@ -8,13 +8,14 @@ import {isInWorkspace, isOnBoard} from "../../project-file/off-board";
 import {BoardView, isHovered, isSelected, soleSelected} from "../board-view";
 import {BoardLook} from "../board-looks/board-look";
 import {Painter, Point, Stamp} from "../painter/painter";
-import {HOLE_RADIUS, PAD_RADIUS, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_JOINT_RADIUS} from "../palette";
+import {HOLE_RADIUS, PAD_RADIUS, PX_PER_MM, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_JOINT_RADIUS} from "../palette";
 import {INK_NOTE_SIZE, isInk} from "../ink";
 import {solderJoints} from "./solder-side";
 import {buildJoints, waitsForSolder} from "./build-marks";
 import {boardHoles, hasHole} from "../../project-file/board-holes";
 import {breadboardStripAt} from "../../project-file/breadboard";
-import {isBreadboardBoard, isDrilledBoard} from "../../project-file/board-kinds";
+import {isBreadboardBoard, isDrilledBoard, isPcbBoard} from "../../project-file/board-kinds";
+import {pcbDrills} from "../../project-file/pcb/pcb-drills";
 
 // Every hole of the board: holes stamped, solder in each hole that gets some (a pin, a lead or a wire end, so the board shows where to solder), then the rings
 // that mark the selected, hovered or placement-start hole, then the notes written under holes. Holes
@@ -52,7 +53,12 @@ export function stampHoles(painter: Painter, board: SavedBoard, look: BoardLook,
 }
 
 export function drawHoles(painter: Painter, project: ProjectFile, look: BoardLook, hidden: Set<string>, view: BoardView) {
-  if (project.board.panels) {
+  // A PCB is drilled only through its pads: a pin's, a link's end, a via. A build's step draws the holes of the
+  // whole design, as the board is drilled whole.
+  if (isPcbBoard(project.board)) {
+    const drilled = pcbDrills(view.build?.pcb ?? project).filter(({kind}) => kind === "lead");
+    painter.stamp(look.hole, drilled.filter(({at}) => !hidden.has(key(at))).map(({at: [col, row]}) => ({x: gridToPx(col), y: gridToPx(row)})));
+  } else if (project.board.panels) {
     for (const p of project.board.panels) stampHoles(painter, p, isInk(project, view) ? inkLook(p) : boardLookFor(p), hidden, p.x, p.y);
   } else stampHoles(painter, project.board, look, hidden);
   // A breadboard's holes are held, not soldered; its strips light up under the pointer.
@@ -93,7 +99,8 @@ export function drawHoleMarks(painter: Painter, project: ProjectFile, view: Boar
 export function drawHoleRings(painter: Painter, view: BoardView, board: SavedBoard) {
   // Not where a breadboard has no hole (its channel, its margins): nothing goes there.
   const onBoard = (at: GridPos) => isInWorkspace(board, at) && (!isBreadboardBoard(board) || !isOnBoard(board, at) || hasHole(board, at));
-  const radius = view.solderSide ? SOLDER_JOINT_RADIUS + 1 : board.type === "perfboard" && view.style !== "circuit" ? SURFACE_PAD_RADIUS : PAD_RADIUS;
+  const radius = view.solderSide ? SOLDER_JOINT_RADIUS + 1 : isPcbBoard(board) ? board.rules.padDiameter * PX_PER_MM / 2
+    : board.type === "perfboard" && view.style !== "circuit" ? SURFACE_PAD_RADIUS : PAD_RADIUS;
   const sole = soleSelected(view);
   const selected = sole?.kind === "hole" && onBoard(sole.at) ? sole.at : undefined;
   if (selected) {

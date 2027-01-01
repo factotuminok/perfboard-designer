@@ -48,7 +48,9 @@ export * from "./etch";
 export * from "./fab";
 
 // Colours and sizes the editor needs too.
-export {DEFAULT_WIRE_COLOR, DEFAULT_WIRE_WIDTH, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_PATH_WIDTH} from "./palette";
+export {
+  DEFAULT_WIRE_COLOR, DEFAULT_WIRE_WIDTH, PCB_BOTTOM_COPPER, PCB_TOP_COPPER, PX_PER_MM, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_PATH_WIDTH,
+} from "./palette";
 // A wire's line through holes, its bends rounded off as the board draws them (placement previews).
 export {roundedWireLine} from "./layers/wires";
 

@@ -7,6 +7,7 @@ import {usePhoneLayout} from "../hooks/use-media-query";
 import {ToolModes} from "./ToolModes";
 import {BoardSection} from "./BoardSection";
 import {BreadboardSection} from "./BreadboardSection";
+import {PcbSection} from "../pcb/PcbSection";
 import {BoardState} from "../../state/BoardState";
 import {WireSection} from "./wire/WireSection";
 import {ComponentsSection} from "../catalog/ComponentsSection";
@@ -29,6 +30,7 @@ export function ToolsSidebar() {
   const phone = usePhoneLayout();
   const schematic = useEditor(() => WorkspaceState.focus === "schematic");
   const breadboard = useEditor(() => BoardState.isBreadboard);
+  const pcb = useEditor(() => BoardState.isPcb);
   const sheetOpen = sheet === "add" || sheet === "more";
   const floating = !phone && !shown && sheetOpen;
   const titles = !phone ? PANEL_TITLES : schematic ? SCHEMATIC_SHEET_TITLES : SHEET_TITLES;
@@ -65,7 +67,7 @@ export function ToolsSidebar() {
       {phone && (schematic ? <SchematicToolModes/> : <ToolModes/>)}
       {phone && !schematic && !breadboard && <BuildModeSheetButton/>}
       <ComponentsSection floating={floating && view === "add"}/>
-      {!schematic && <><WireSection/>{breadboard ? <BreadboardSection/> : <BoardSection/>}</>}
+      {!schematic && <><WireSection/>{breadboard ? <BreadboardSection/> : pcb ? <PcbSection/> : <BoardSection/>}</>}
     </aside>
   );
 }

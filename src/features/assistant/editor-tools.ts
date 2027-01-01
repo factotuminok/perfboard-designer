@@ -1,5 +1,5 @@
 import EditorWorker from "./tools-worker";
-import {hasLayoutItems, layoutProject} from "../../project-file/layouts";
+import {hasLayoutItems, type LayoutKind, layoutProject} from "../../project-file/layouts";
 import type {ProjectFile} from "../../project-file/project-file";
 import type {EditorStep, Reply, ReviewData} from "./api";
 import {boardImage, schematicImage} from "./review-image";
@@ -7,7 +7,8 @@ import {checkLayoutConnections, layoutPlan} from "./schematic-layout";
 
 export interface EditorSnapshot {
   project: ProjectFile;
-  breadboard: boolean;
+  // The build in front: which one tools work on unless they say (the worker returns the one it ended on).
+  layout: LayoutKind;
   name?: string;
   expectNets?: string[][];
 }
@@ -31,7 +32,7 @@ export interface EditorRequest extends EditorSnapshot {
 export async function executeTools(snapshot: EditorSnapshot, steps: EditorStep[], signal: AbortSignal, link?: string) {
   signal.throwIfAborted();
   const worker = new EditorWorker();
-  const {project, breadboard, name, expectNets} = snapshot;
+  const {project, layout, name, expectNets} = snapshot;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancel: (() => void) | undefined;
   try {
@@ -41,7 +42,7 @@ export async function executeTools(snapshot: EditorSnapshot, steps: EditorStep[]
       signal.addEventListener("abort", cancel, {once: true});
       worker.onerror = () => reject(new Error("Could not start editor tools."));
       worker.onmessage = ({data}) => data.error ? reject(new Error(data.error)) : resolve(data.result);
-      worker.postMessage({project, steps, breadboard, name, expectNets, link});
+      worker.postMessage({project, steps, layout, name, expectNets, link});
     });
   } finally {
     clearTimeout(timer);
@@ -52,10 +53,10 @@ export async function executeTools(snapshot: EditorSnapshot, steps: EditorStep[]
 
 // Explicit renders take priority. Otherwise inspect the last visual edit, which
 // can be in a different workspace from the one the user started in.
-export function draftView(output: EditorOutput, steps: EditorStep[], schematic: boolean) {
+export function draftView(output: EditorOutput, steps: EditorStep[], schematic: boolean): "schematic" | LayoutKind | undefined {
   if (!output.changed || output.picture) return;
   for (const {tool, args} of [...steps].reverse()) {
-    const board = (args.layout ? args.layout === "breadboard" : output.breadboard) ? "breadboard" : "board";
+    const board = (args.layout ?? output.layout) as LayoutKind;
     if (tool === "create_circuit") return "schematic";
     if ((tool === "autoplace" || tool === "autoroute") && !args.dryRun) return board;
     if (tool !== "edit_project" || !Array.isArray(args.ops)) continue;
@@ -63,6 +64,7 @@ export function draftView(output: EditorOutput, steps: EditorStep[], schematic: 
       if (op === "set_description" || op === "set_build_order") continue;
       // Ops only one of the builds has are made on it, whichever is in front.
       if (op === "set_breadboard") return "breadboard";
+      if (op === "set_pcb" || op === "add_trace" || op === "remove_trace" || op === "add_via" || op === "remove_via") return "pcb";
       if (op === "set_board" || op === "set_panel" || op === "add_cuts" || op === "remove_cuts" || (op === "add_wire" && solder)) return "board";
       if (output.project.schematic && (["set_schematic", "add_symbol", "update_symbol", "remove_symbols",
         "connect", "disconnect", "rename_net", "set_unused", "set_schematic_text", "auto_layout"].includes(op)
@@ -137,7 +139,7 @@ export async function followTools(reply: Reply, options: Options) {
     if (steps.some(s => s.tool === "read_share_link" || s.tool === "make_share_link")) {
       // Links always need a separate user action. Never forward the result to the model.
       const source = draft ?? snapshot;
-      link = {project: source.project, breadboard: source.breadboard, name: source.name,
+      link = {project: source.project, layout: source.layout, name: source.name,
         expectNets: source.expectNets, stamp: snapshot.stamp, steps};
       break;
     }
@@ -162,7 +164,7 @@ export async function followTools(reply: Reply, options: Options) {
         const view = draftView(batch, steps, options.schematic);
         if (view) {
           batch.view = view;
-          batch.picture = layoutProject(batch.project, view === "breadboard" ? "breadboard" : "board");
+          batch.picture = layoutProject(batch.project, view === "schematic" ? "board" : view);
         }
         completed.push(...steps);
         draft = {

@@ -8,10 +8,12 @@ import {isLed} from "../../parts/component-definitions";
 import {toGridPos} from "../../project-file/grid";
 import {openHoleName} from "../../features/hole-names";
 import {IDot} from "../../interfaces/dot.interface";
+import type {ILine} from "../../interfaces/line.interface";
 import {redrawCanvas} from "../../features/draw-canvas";
 import {rotateSelectedPart} from "../../features/rotate-part";
 import {setActiveTool} from "../../features/active-tool";
 import {changeSelectedColor, moveSelectedWireToSide} from "../../features/wire";
+import {moveSelectedTraceToSide, setSelectedTraceNarrow} from "../../features/pcb";
 import {addDescriptionToDot} from "../../features/dot-notes";
 import {deleteSelection} from "../../features/delete-selection";
 import {setSelectedComponentValue} from "../../features/standard-components/standard-component-actions";
@@ -37,7 +39,7 @@ import {addBoardPartToSchematic, showPartsInSchematic} from "../../features/sche
 // What can be done to the selected part, wire or pad, or to several parts and wires. The selection
 // bar over the board and the context menu offer the same actions, each only where it applies.
 
-export type SelectionAction = "program" | "zoom" | "wire" | "solder" | "connect" | "rotate" | "turn-round" | "length" | "color" | "straighten" | "to-bottom" | "to-top" | "value" | "pin-names" | "mounting" | "datasheet" | "note"
+export type SelectionAction = "program" | "zoom" | "wire" | "solder" | "trace" | "connect" | "rotate" | "turn-round" | "length" | "color" | "straighten" | "to-bottom" | "to-top" | "copper-bottom" | "copper-top" | "narrow" | "widen" | "value" | "pin-names" | "mounting" | "datasheet" | "note"
   | "in-schematic" | "to-schematic" | "see-through" | "make-solid" | "duplicate" | "select-more" | "delete";
 
 // How each action shows: its icon, and its labels in the selection bar and the context menu.
@@ -46,6 +48,7 @@ export const ACTIONS: Record<SelectionAction, {icon: IconName; label: string; ti
   zoom: {icon: "zoom-in", label: "Zoom", title: "Zoom in on this hole", menuLabel: "Zoom to Hole"},
   wire: {icon: "wire", label: "Wire", title: "Start a wire from this pad", menuLabel: "Start Wire Here"},
   solder: {icon: "solder-path", label: "Solder", title: "Start a solder path from this pad", menuLabel: "Start Solder Path Here"},
+  trace: {icon: "solder-path", label: "Trace", title: "Start a copper trace from this pad", menuLabel: "Start Trace Here"},
   connect: {icon: "connect", label: "Connect to wire", title: "Join the wire running over this hole to what's in it", menuLabel: "Connect to Wire"},
   rotate: {icon: "rotate", label: "Rotate", title: "Rotate (R)", menuLabel: "Rotate", key: "R"},
   "turn-round": {icon: "turn-round", label: "Turn round", title: "Turn it round end to end: its leads swap holes", menuLabel: "Turn Round"},
@@ -54,6 +57,10 @@ export const ACTIONS: Record<SelectionAction, {icon: IconName; label: string; ti
   straighten: {icon: "straighten", label: "Straighten", title: "Take out the wire's bends", menuLabel: "Straighten"},
   "to-bottom": {icon: "to-bottom", label: "To solder side", title: "Move this wire to the solder side", menuLabel: "Move to Solder Side"},
   "to-top": {icon: "to-top", label: "To top", title: "Move this wire to the top", menuLabel: "Move to Top"},
+  "copper-bottom": {icon: "to-bottom", label: "To bottom", title: "Move this trace to the bottom copper", menuLabel: "Move to Bottom Copper"},
+  "copper-top": {icon: "to-top", label: "To top", title: "Move this trace to the top copper", menuLabel: "Move to Top Copper"},
+  narrow: {icon: "straighten", label: "Narrow", title: "Make this trace the narrow width, to run between two pads", menuLabel: "Make Narrow"},
+  widen: {icon: "straighten", label: "Widen", title: "Make this trace the signal width again", menuLabel: "Make Normal Width"},
   value: {icon: "value", label: "Value", title: "Set value", menuLabel: "Set Value"},
   mounting: {icon: "chip", label: "Mounting", title: "Choose how this part is mounted", menuLabel: "Mounting…"},
   "pin-names": {icon: "tag", label: "Pin names", title: "Name this part's pins", menuLabel: "Pin Names…"},
@@ -74,7 +81,16 @@ export const MENU_ONLY: readonly SelectionAction[] = ["length"];
 // The actions that apply to the selection, in the selection bar's order.
 export function routeActions(dot: IDot): SelectionAction[] {
   if (BoardState.isBreadboard) return wireEndHole(dot) ? ["wire"] : [];
-  return dot.offBoard ? ["wire"] : ["wire", "solder"];
+  // On a PCB the solder path tool draws copper traces.
+  return dot.offBoard ? ["wire"] : ["wire", BoardState.isPcb ? "trace" : "solder"];
+}
+
+// What a selected trace can be changed to: the other copper side (a board of two sides), the other width.
+function traceActions(line: ILine): SelectionAction[] {
+  const pcb = BoardState.setup.pcb;
+  if (!pcb) return [];
+  const narrow = Math.abs((line.widthMm ?? pcb.rules.trace) - pcb.rules.narrowTrace) < 1e-6 && pcb.rules.narrowTrace !== pcb.rules.trace;
+  return [...(pcb.layers === 2 ? [line.side === "bottom" ? "copper-top" as const : "copper-bottom" as const] : []), narrow ? "widen" : "narrow"];
 }
 
 // Offer both actions for a mix of solid and individually see-through parts.
@@ -89,6 +105,7 @@ export function availableActions(): SelectionAction[] {
   if (!selection) return SelectionState.adding ? ["select-more"] : [];
   if (selection.kind === "many") return [...seeThroughActions(), "duplicate", "select-more", "delete"];
   if (selection.kind === "line") {
+    if (selection.line.kind === "trace") return [...traceActions(selection.line), ...(selection.line.via?.length ? ["straighten" as const] : []), "select-more", "delete"];
     // A solder path has no colour.
     const jumper = selection.line.kind !== "solder";
     const color: SelectionAction[] = jumper ? ["color"] : [];
@@ -150,7 +167,7 @@ export function selectionLabel(): string {
     const {parts, lines} = selection;
     return [parts.length ? counted(parts.length, "part") : "", lines.length ? counted(lines.length, "wire") : ""].filter(Boolean).join(", ");
   }
-  if (selection.kind === "line") return selection.line.kind === "solder" ? "Solder path" : "Wire";
+  if (selection.kind === "line") return selection.line.kind === "solder" ? "Solder path" : selection.line.kind === "trace" ? "Trace" : "Wire";
   if (selection.kind === "dot") return selection.dot.offBoard ? "Off the board" : `Pad ${openHoleName(toGridPos(selection.dot))}`;
   const {part} = selection;
   const name = part.kind === "ic" ? part.name : part.getDefinition()?.name;
@@ -175,12 +192,13 @@ export function runSelectionAction(action: SelectionAction, button: HTMLElement,
       if (SelectionState.dot) zoomToHole(SelectionState.dot);
       return;
     case "wire":
-    case "solder": {
+    case "solder":
+    case "trace": {
       // The tool, with its first hole already picked.
       const hole = startHole ?? SelectionState.dot;
       if (!hole || !routeActions(hole).includes(action)) return;
       SelectionState.clear();
-      setActiveTool({kind: action, start: wireEndHole(hole)});
+      setActiveTool({kind: action === "wire" ? "wire" : "solder", start: wireEndHole(hole)});
       return;
     }
     case "connect": {
@@ -203,6 +221,12 @@ export function runSelectionAction(action: SelectionAction, button: HTMLElement,
     case "to-bottom":
     case "to-top":
       return moveSelectedWireToSide(action === "to-bottom" ? "bottom" : "top");
+    case "copper-bottom":
+    case "copper-top":
+      return moveSelectedTraceToSide(action === "copper-bottom" ? "bottom" : "top");
+    case "narrow":
+    case "widen":
+      return setSelectedTraceNarrow(action === "narrow");
     case "note":
       if (SelectionState.dot) void addDescriptionToDot();
       return;

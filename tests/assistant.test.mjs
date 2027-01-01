@@ -377,7 +377,7 @@ const {followTools, toolFeedback} = await load("features/assistant/editor-tools"
 const step = (tool, args = {}) => ({tool, args});
 const plan = (...steps) => ({text: "", steps});
 const editorOptions = {
-  snapshot: {project: blank, stamp: "initial", breadboard: false},
+  snapshot: {project: blank, stamp: "initial", layout: "board"},
   signal: new AbortController().signal,
   visuals: true, schematic: false, shared: true,
   stage() {}, consent: () => assert.fail("Already opted in"),
@@ -410,7 +410,7 @@ test("A failed batch can be corrected on the last good draft and repeated calls 
     postMessage({project, steps}) {
       drafts.push(project);
       const data = steps[0].args.invalid ? {error: "Unknown pin"} : {
-        result: {project: {...project, wires: ["draft"]}, reports: [], changed: true, breadboard: false},
+        result: {project: {...project, wires: ["draft"]}, reports: [], changed: true, layout: "board"},
       };
       this.onmessage({data});
     }
@@ -436,4 +436,37 @@ test("A failed batch can be corrected on the last good draft and repeated calls 
   assert.equal(outcome.tools.result.changed, true);
   assert.equal(outcome.reply.text, "Ready");
   assert.match(outcome.problem, /duplicate/);
+});
+
+test("The build in front goes to the tools, and what the assistant changed on the PCB is drawn and reviewed as the PCB", async t => {
+  const {draftView} = await load("features/assistant/editor-tools");
+  const {pcbBoard} = await load("project-file/pcb/pcb-board");
+  const withPcb = {
+    ...blank, pcb: {board: pcbBoard({cols: 12, rows: 8}), pads: [], wires: [], placedIcs: [], placedStandardComponents: [], placedAdvancedComponents: []},
+  };
+  const output = {project: withPcb, reports: [], changed: true, schematicOnly: false, layout: "pcb"};
+  // A PCB's own ops, and whatever the open build is where the ops don't say.
+  assert.equal(draftView(output, [step("edit_project", {ops: [{op: "add_trace", from: "R1.1", to: "R2.1"}]})], false), "pcb");
+  assert.equal(draftView(output, [step("edit_project", {ops: [{op: "add_via", at: [3, 3]}]})], false), "pcb");
+  assert.equal(draftView(output, [step("autoroute")], false), "pcb");
+  assert.equal(draftView(output, [step("autoroute", {layout: "board"})], false), "board");
+  assert.equal(draftView(output, [step("edit_project", {ops: [{op: "set_board", cols: 20}]})], false), "board");
+  assert.equal(draftView({...output, layout: "breadboard"}, [step("autoplace")], false), "breadboard");
+
+  const sent = [];
+  globalThis.Worker = class {
+    postMessage(data) {
+      sent.push(data);
+      this.onmessage({data: {result: {project: withPcb, reports: [], changed: true, schematicOnly: false, layout: data.layout}}});
+    }
+    terminate() {}
+  };
+  t.after(() => {delete globalThis.Worker;});
+  const {tools} = await followTools(plan(step("edit_project", {ops: [{op: "add_trace", from: "R1.1", to: "R2.1"}]})), {
+    ...editorOptions, snapshot: {...editorOptions.snapshot, project: withPcb, layout: "pcb"}, next: async () => ({text: "Ready"}),
+  });
+  assert.equal(sent[0].layout, "pcb");
+  assert.equal(sent[0].breadboard, undefined);
+  assert.equal(tools.result.view, "pcb");
+  assert.equal(tools.result.picture.board.type, "pcb", "the picture is the PCB, not the empty perfboard");
 });

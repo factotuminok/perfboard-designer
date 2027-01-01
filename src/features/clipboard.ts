@@ -23,8 +23,11 @@ import {tell} from "./ask-dialog";
 import {BoardState} from "../state/BoardState";
 import {panelAt} from "../project-file/panels";
 import {isInWorkspace, isOnBoard, straddlesEdge} from "../project-file/off-board";
+import {copperOnBoard} from "../project-file/pcb/pcb-board";
+import {wirePoints} from "../project-file/wire-path";
 import type {Program} from "../project-file/programs";
 import {partPins} from "../project-file/pin-positions";
+import {addVias, setupChangeSince, viasOnTraces} from "./pcb-change";
 
 // Copy, cut, paste and duplicate for the selected parts and wires (Ctrl+C, X, V and D, and the
 // selection bar's Duplicate). A copy is their project-file entries with every hole counted from
@@ -38,6 +41,8 @@ interface Copy {
   // Each part's program, for a microcontroller that has one.
   programs: (Program | undefined)[];
   wires: SavedWire[];
+  // The PCB's vias that lay on the copied traces, from its corner: they land with the traces.
+  vias: GridPos[];
   // Its size in holes.
   cols: number;
   rows: number;
@@ -115,6 +120,7 @@ function copyOf(parts: Part[], lines: ILine[]): Copy | undefined {
     parts: copied,
     programs: parts.map(part => programOf(part.instanceId)),
     wires: lines.map(line => shiftedWire(savedWire(line), back)),
+    vias: viasOnTraces(lines).map(([col, row]): GridPos => [col + back[0], row + back[1]]),
     cols: right - left + 1,
     rows: bottom - top + 1,
     from: [left, top],
@@ -129,13 +135,19 @@ function boardSize(): {cols: number; rows: number; offBoardSpace: number} {
   return {cols: holesAlong(Canvas.gridWidth), rows: holesAlong(Canvas.gridHeight), offBoardSpace: BoardState.offBoardSpace};
 }
 
+// Solder paths and traces can't leave the board, including any half-grid trace ends and bends.
+function copperFits(copy: Copy, [col, row]: GridPos, board: {cols: number; rows: number}): boolean {
+  return copy.wires.every(wire => (wire.kind !== "trace" && wire.kind !== "solder")
+    || wirePoints(wire).every(([c, r]) => copperOnBoard(board, [c + col, r + row])));
+}
+
 // Whether the copy fits with its top-left corner at this hole: all of it on the board or in the
-// space round it, each part all on the board or all off it, and a surface-mount part on it.
+// space round it, each part all on the board or all off it, and copper and surface-mount pads on it.
 function fits(copy: Copy, [col, row]: GridPos, check?: ReturnType<typeof contactCheck>): boolean {
   const board = boardSize();
   const space = board.offBoardSpace;
   const inside = (at: GridPos) => isInWorkspace(board, at);
-  if (!inside([col, row]) || !inside([col + copy.cols - 1, row + copy.rows - 1])) return false;
+  if (!inside([col, row]) || !inside([col + copy.cols - 1, row + copy.rows - 1]) || !copperFits(copy, [col, row], board)) return false;
   const shift = ([c, r]: GridPos): GridPos => [c + col, r + row];
   const panels = BoardState.setup.panels;
   if (panels) {
@@ -203,7 +215,10 @@ function putDown(copy: Copy, corner: GridPos) {
   if (BoardState.isBreadboard) {
     for (const part of parts) if (part.kind === "advanced-component" && part.mounting === "bottom") part.mounting = undefined;
   }
-  placeItems(parts, copy.wires.map(wire => lineFromWire(wire, dotAt)));
+  // A PCB's vias on the copied traces land with them, in the same step.
+  const setupBefore = BoardState.setup;
+  addVias(copy.vias.map(([col, row]): GridPos => [col + corner[0], row + corner[1]]));
+  placeItems(parts, copy.wires.map(wire => lineFromWire(wire, dotAt)), setupChangeSince(setupBefore));
   parts.forEach((part, i) => copy.programs[i] && setProgram(part.instanceId, copy.programs[i]));
   redrawCanvas();
 }
@@ -244,6 +259,18 @@ export function cutSelection() {
 // onto the board if it would hang off it), or else beside where it was copied from.
 export function pasteClipboard() {
   if (!clipboard) return;
+  if (!BoardState.isPcb && clipboard.wires.some(wire => wire.kind === "trace")) {
+    void tell("Can't paste these wires", "PCB traces only go on a PCB. Copy the parts and wires without the traces.");
+    return;
+  }
+  if (BoardState.isPcb && clipboard.wires.some(wire => wire.kind === "solder")) {
+    void tell("Can't paste these wires", "A PCB uses traces, not solder paths. Copy the parts and wires without the solder paths.");
+    return;
+  }
+  if (BoardState.setup.pcb?.layers === 1 && clipboard.wires.some(wire => wire.kind === "trace" && wire.side !== "bottom")) {
+    void tell("Can't paste these wires", "A single-sided PCB has no top copper. Copy without the top traces, or make the PCB double-sided.");
+    return;
+  }
   if (BoardState.isBreadboard && clipboard.wires.some(wire => wire.kind === "solder" || wire.side === "bottom")) {
     void tell("Can't paste these wires", "Breadboards only accept top-side jumpers. Copy the parts without solder paths or bottom-side wires.");
     return;
@@ -253,7 +280,12 @@ export function pasteClipboard() {
     return;
   }
   const hole = DotState.hoverDot;
-  const corner = hole ? placeAt(clipboard, toGridPos(hole)) : placeFor(clipboard);
+  const at = hole && toGridPos(hole);
+  if (at && BoardState.offBoardSpace && !copperFits(clipboard, at, boardSize())) {
+    void tell("Copper stays on the board", "Point to a place where every trace or solder path fits on the board, then paste again.");
+    return;
+  }
+  const corner = at ? placeAt(clipboard, at) : placeFor(clipboard);
   if (!corner) return tooBig();
   putDown(clipboard, corner);
 }

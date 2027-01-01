@@ -2,7 +2,7 @@ import {showWorkspace} from "../schematic/workspace";
 import {toggleSimulation} from "../simulation/simulate-mode";
 import {SimulationState} from "../simulation/simulation-state";
 import blinker from "../../../examples/perfboard-555-blinker.json";
-import {editorLayout, hasLayoutItems} from "../../project-file/layouts";
+import {hasLayoutItems, initialLayout} from "../../project-file/layouts";
 import {LayoutState} from "../../state/LayoutState";
 import {WorkspaceState} from "../../state/WorkspaceState";
 import {switchLayout} from "../layouts";
@@ -24,7 +24,7 @@ export const loadExampleProjects = () => import("./example-projects");
 
 /** Opens a copy of an example as a new project, on the side that was showing if the example has it. */
 export function openExample({name, saved, project}: ExampleProject) {
-  const layout = editorLayout(project, LayoutState.active);
+  const layout = initialLayout(project, LayoutState.active);
   importSharedProject(saved, name);
   switchLayout(layout);
   const built = hasLayoutItems(project) || !!project.breadboard;

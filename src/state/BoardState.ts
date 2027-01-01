@@ -3,7 +3,7 @@ import {panelAt} from "../project-file/panels";
 import {toGridPos} from "../project-file/grid";
 import {Panel, BoardType, PcbSetup, SavedHoleNames, StripDirection} from "../project-file/project-file";
 import {BreadboardSetup, DEFAULT_BREADBOARD_SIZE} from "../project-file/breadboard";
-import {isBreadboardBoard} from "../project-file/board-kinds";
+import {isBreadboardBoard, isPcbBoard} from "../project-file/board-kinds";
 
 // What kind of board the layout is on. Change it through setBoardSetup (board-type.ts), which
 // also keeps the sidebar switches and the Cut tool in step. Strip cuts live on the dots
@@ -48,5 +48,10 @@ export class BoardState {
   // strips and rails.
   static get isBreadboard(): boolean {
     return isBreadboardBoard(BoardState.setup);
+  }
+
+  // The layout open is the PCB: copper traces and vias, pads only where a pin is, etched not soldered.
+  static get isPcb(): boolean {
+    return isPcbBoard(BoardState.setup);
   }
 }

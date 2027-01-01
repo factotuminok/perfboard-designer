@@ -8,7 +8,7 @@ after(() => vite.close());
 const load = name => vite.ssrLoadModule(`/src/project-file/${name}.ts`);
 const {fileVersionFor, PROJECT_FILE_VERSION, projectIcEntries} = await load("project-file");
 const {readProjectFile} = await load("read-project-file");
-const {editorLayout, initialLayout, emptyPcb, hasLayout, keepsLayout, LAYOUT_KINDS, layoutInEditor, layoutEntries, layoutNameFor, layoutProject, layoutsOf, projectParts, withLayout} = await load("layouts");
+const {initialLayout, emptyPcb, hasLayout, keepsLayout, LAYOUT_KINDS, layoutEntries, layoutNameFor, layoutProject, layoutsOf, projectParts, withLayout} = await load("layouts");
 const {isBreadboardBoard, isDrilledBoard, isPcbBoard, isSolderedBoard} = await load("board-kinds");
 const {mmToMil, milToMm, MIN_CLEARANCE_MM, MIN_TRACE_MM, PCB_DEFAULTS, readPcbRules, readTraceWidth} = await load("pcb/rules");
 const {isNewPcb, pcbBoard} = await load("pcb/pcb-board");
@@ -115,8 +115,6 @@ test("A layout's file with a PCB for its board and version 22 reads as a PCB; a 
 test("A PCB layout is a build like the others: its name, its empty layout and when it is kept", () => {
   assert.deepEqual([...LAYOUT_KINDS], ["board", "breadboard", "pcb"]);
   assert.equal(layoutNameFor("pcb", {type: "perfboard"}), "PCB");
-  // The editor has no way to it yet, so it offers it nowhere; the others it does.
-  assert.deepEqual(LAYOUT_KINDS.map(layoutInEditor), [true, true, false]);
   const project = blank();
   assert.equal(hasLayout(project, "pcb"), false);
   assert.deepEqual(layoutEntries(project, "pcb"), emptyPcb());
@@ -431,14 +429,14 @@ test("Lint refuses a bare comparison of a board's type with \"breadboard\" or \"
   assert.equal((await lint(bare[0], "src/project-file/board-kinds.ts")).length, 0);
 });
 
-test("The editor opens a project whose only populated build is the PCB on the board, as it can't show the PCB yet", () => {
+test("The editor opens a project on its populated build, a PCB's too", () => {
   const r = (ref, from, to) => ({ref, definitionId: "resistor", from, to});
   const onlyPcb = readPcb(pcbLayout({placedStandardComponents: [r("R1", [1, 1], [3, 1])]})).project;
   assert.equal(initialLayout(onlyPcb), "pcb");
-  assert.equal(editorLayout(onlyPcb), "board");
-  assert.equal(editorLayout(onlyPcb, "pcb"), "board");
+  assert.equal(initialLayout(onlyPcb, "board"), "pcb");
   const both = {...onlyPcb, placedStandardComponents: [r("R1", [1, 1], [3, 1])]};
-  assert.equal(editorLayout(both), "board");
-  assert.equal(editorLayout(blank()), "board");
-  assert.equal(editorLayout(readProjectFile(blank({breadboard: {board: {type: "breadboard", size: "half"}, placedStandardComponents: [r("R1", [1, 14], [3, 14])]}})).project), "breadboard");
+  assert.equal(initialLayout(both), "board");
+  assert.equal(initialLayout(both, "pcb"), "pcb", "the one looked at last, when several have parts");
+  assert.equal(initialLayout(blank()), "board");
+  assert.equal(initialLayout(readProjectFile(blank({breadboard: {board: {type: "breadboard", size: "half"}, placedStandardComponents: [r("R1", [1, 14], [3, 14])]}})).project), "breadboard");
 });

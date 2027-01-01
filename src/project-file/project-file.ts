@@ -400,12 +400,17 @@ export interface SavedBuildStep {
 // - {wire}: a wire or solder path, by the holes at its two ends (either way round).
 // - {cut}: a stripboard's cut, by its hole.
 // - {test}: looking the board over and testing it before the chips go in.
+// - {etch} and {via} (a PCB's build order only, version 22): etching and drilling a home-etched board, and a wire
+//   piece through one of its vias, by the via's place (on the half grid). Neither is to do on a board whose
+//   holes are plated (a board house's), so an entry naming them there names nothing.
 export type SavedBuildItem =
   | {part: string; ref?: string}
   | {chip: string; ref?: string}
   | {wire: [GridPos, GridPos]}
   | {cut: GridPos}
-  | {test: true};
+  | {test: true}
+  | {etch: true}
+  | {via: GridPos};
 
 // The circuit built on a solderless breadboard (version 16): its own board, wires and parts, beside
 // the project's board (the perfboard or stripboard it's soldered on) and its schematic. The same
@@ -433,6 +438,9 @@ export interface SavedBreadboardLayout {
 // (layoutProject(project, "pcb")) for everything that reads boards.
 export interface SavedPcbLayout {
   board: SavedPcb;
+  // The order to build this board in, when its maker set one: the PCB's own, as the board's is the file's
+  // `build` (SavedBuildPlan). Older readers skip it.
+  build?: SavedBuildPlan;
   // Holes with a note.
   pads: SavedPad[];
   wires: SavedWire[];

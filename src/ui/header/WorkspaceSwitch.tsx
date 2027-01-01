@@ -9,17 +9,17 @@ import {useEditor} from "../hooks/use-editor";
 import {usePhoneLayout} from "../hooks/use-media-query";
 import {cx} from "../lib/class-names";
 
-// The project's three sides, in the header, in the order a circuit's made: its schematic (the
-// circuit as it's drawn), its breadboard (built to try it) and its board (soldered, a perfboard or
-// a stripboard), one at a time; and on a wide screen Side by side, the schematic beside whichever of
-// the two builds is picked. A phone shows one at a time.
+// The project's sides, in the header, in the order a circuit's made: its schematic (the circuit as
+// it's drawn), then its builds: its breadboard (built to try it), its board (soldered, a perfboard or
+// a stripboard) and its PCB (etched), one at a time; and on a wide screen Side by side, the schematic
+// beside whichever of the builds is picked. A phone shows one at a time, with icons alone on a narrow one.
 export function WorkspaceSwitch() {
   const layout = useEditor(() => WorkspaceState.layout);
   const focus = useEditor(() => WorkspaceState.focus);
   const built = useEditor(() => LayoutState.active);
   // The project's own board's name, whichever is open: "Perfboard" or "Stripboard".
   const boardName = useEditor(() => {
-    const setup = BoardState.isBreadboard ? projectBoardLayout().setup : BoardState.setup;
+    const setup = BoardState.isBreadboard || BoardState.isPcb ? projectBoardLayout().setup : BoardState.setup;
     return setup.panels ? "Boards" : setup.type === "stripboard" ? "Stripboard" : "Perfboard";
   });
   const phone = usePhoneLayout();
@@ -42,26 +42,31 @@ export function WorkspaceSwitch() {
   return (
     <div className="workspace-switch" role="group" aria-label="Show">
       <div className="workspace-steps" role="radiogroup" aria-label="Side">
-        <button type="button" role="radio" aria-checked={shown === "schematic"} id="showSchematicBtn"
+        <button type="button" role="radio" aria-checked={shown === "schematic"} id="showSchematicBtn" aria-label="Schematic"
           className={cx("workspace-btn", shown === "schematic" && "is-on")}
           title="Schematic: draw the circuit, what connects to what" onClick={showSchematic}>
           <Icon name="schematic"/><span className="btn-label">Schematic</span>
         </button>
-        <button type="button" role="radio" aria-checked={shown === "breadboard"} id="showBreadboardBtn"
+        <button type="button" role="radio" aria-checked={shown === "breadboard"} id="showBreadboardBtn" aria-label="Breadboard"
           className={cx("workspace-btn", shown === "breadboard" && "is-on")}
           title="Breadboard: build it without solder to try it out" onClick={() => showBuild("breadboard")}>
           <Icon name="breadboard"/><span className="btn-label">Breadboard</span>
         </button>
-        <button type="button" role="radio" aria-checked={shown === "board"} id="showBoardBtn"
+        <button type="button" role="radio" aria-checked={shown === "board"} id="showBoardBtn" aria-label={boardName}
           className={cx("workspace-btn", shown === "board" && "is-on")}
           title={`${boardName}: lay the parts out and wire them to solder`} onClick={() => showBuild("board")}>
           <Icon name="board"/><span className="btn-label">{boardName}</span>
+        </button>
+        <button type="button" role="radio" aria-checked={shown === "pcb"} id="showPcbBtn" aria-label="PCB"
+          className={cx("workspace-btn", shown === "pcb" && "is-on")}
+          title="PCB: lay the parts out and draw copper traces to etch or have made" onClick={() => showBuild("pcb")}>
+          <Icon name="pcb"/><span className="btn-label">PCB</span>
         </button>
       </div>
       {!phone && (
         <button type="button" aria-pressed={split} id="showSplitBtn"
           className={cx("workspace-btn workspace-split", split && "is-on")}
-          title={split ? "Show one side at a time" : `Side by side: the schematic beside the ${built === "breadboard" ? "breadboard" : boardName.toLowerCase()}; a part picked on one is picked on the other`}
+          title={split ? "Show one side at a time" : `Side by side: the schematic beside the ${built === "breadboard" ? "breadboard" : built === "pcb" ? "PCB" : boardName.toLowerCase()}; a part picked on one is picked on the other`}
           onClick={toggleSplit}>
           <Icon name="split"/><span className="btn-label">Side by side</span>
         </button>

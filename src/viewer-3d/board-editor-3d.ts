@@ -135,7 +135,7 @@ export class BoardEditor3d {
   /** Shows `project` with the editor's `marks` over it, `labels` over its parts and `pins`' names
    *  by them. */
   show(project: ProjectFile, marks: BoardMarks, labels: BoardLabel[] = [], pins: PinLabel[] = []) {
-    const changed = this.model.update(project, marks.seeThrough);
+    const changed = this.model.update(project, marks.seeThrough, marks.pcbBuild?.design, marks.pcbBuild?.fittedVias);
     const board = project.board;
     // Boards with margins carry their own printed labels, and so do breadboards. Bare grids use
     // the external guides.
@@ -203,7 +203,7 @@ export class BoardEditor3d {
     // surface-mount parts are hidden under it.
     const fromBelow = this.fromBelow;
     for (const target of this.model.pickTargets()) {
-      if (target.item.kind === "part" && fromBelow !== !!target.bottom) continue;
+      if (target.bottom !== undefined && fromBelow !== target.bottom) continue;
       if (!ray.intersectsBox(target.bounds)) continue;
       const hits = this.raycaster.intersectObject(target.object, true).filter(hit => !hit.object.userData.mark);
       const first = target.glass ? hits.find(hit => this.catchesClick(hit, target.bounds)) : hits[0];
@@ -355,7 +355,7 @@ export class BoardEditor3d {
 
   /** A part's or wire's model (for a test or a look). */
   objectOf(item: ModelItem): Object3D | undefined {
-    return item.kind === "part" ? this.model.partObject(item.ref) : this.model.wireObject(item.index);
+    return item.kind === "part" ? this.model.partObject(item.ref) : this.model.routeObject(item.index);
   }
 
   dispose() {
