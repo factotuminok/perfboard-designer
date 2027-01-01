@@ -41,6 +41,12 @@ export {makerMark} from "./maker-mark";
 // What a breadboard has printed on it, which the 3D board shows too.
 export {BREADBOARD_INK, type BreadboardLetter, breadboardLetters, channelBox, railLines} from "./board-looks/breadboard-look";
 
+// The etched PCB's look (PR 2), its etch pattern (PR 4) and its fabrication files (PR 5): each
+// PR adds code to its own module, the exports are already here.
+export * from "./board-looks/pcb-look";
+export * from "./etch";
+export * from "./fab";
+
 // Colours and sizes the editor needs too.
 export {DEFAULT_WIRE_COLOR, DEFAULT_WIRE_WIDTH, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_PATH_WIDTH} from "./palette";
 // A wire's line through holes, its bends rounded off as the board draws them (placement previews).

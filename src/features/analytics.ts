@@ -68,6 +68,14 @@ export type UsageEvent =
   // dropped on the page, and the program it's from: its format's id ("kicad").
   | {name: "import_netlist"; import_from: "picker" | "drop"; netlist_format: string}
   | {name: "import_custom_parts"}
+  // An etched board's etch pattern printed (File › Print Etch Pattern): `etch_method` is how it's
+  // made ("toner" transfer, "photo_positive" or "photo_negative" resist), `etch_sides` which sides
+  // went out ("top", "bottom" or "both"). Nothing about the board itself. The new parameters
+  // (etch_method, etch_sides, fab_plated) need registering in GA4 as custom dimensions.
+  | {name: "etch_print"; etch_method: "toner" | "photo_positive" | "photo_negative"; etch_sides: "top" | "bottom" | "both"}
+  // An etched board's fabrication files (Gerber) exported (File › Export Fabrication Files):
+  // `fab_plated` says whether its holes are plated through ("yes" or "no"). Nothing else about it.
+  | {name: "fab_export"; fab_plated: "yes" | "no"}
   // A new project from the Projects dialog (not the empty one made when there are none).
   | {name: "new_project"; board_type: BoardType}
   // The empty board's card: start from scratch, draw the schematic first, open the example, design

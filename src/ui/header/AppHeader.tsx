@@ -42,6 +42,7 @@ import {showWorkspace} from "../../features/schematic/workspace";
 import {switchLayout} from "../../features/layouts";
 import {LayoutState} from "../../state/LayoutState";
 import type {LayoutKind} from "../../project-file/layouts";
+import {PCB_MENU_LABELS, type PcbMenuKind, pcbMenuHandlers} from "./pcb-menu";
 
 // Picks a project file and opens it as a new project, named after the file.
 export async function importProjectFromFile() {
@@ -89,6 +90,7 @@ export function AppHeader() {
               <MenuItem onClick={() => void downloadAsSvg()}>Download SVG</MenuItem>
               <SchematicDownloads/>
               <MenuItem onClick={() => openDialog({kind: "export-pdf"})}>Export PDF...</MenuItem>
+              <PcbMenuItems/>
               <MenuItem onClick={openVideoDialog}>Make Video...</MenuItem>
               <MenuDivider/>
               <MenuItem onClick={() => openDialog({kind: "part-list"})}>Component List...</MenuItem>
@@ -168,6 +170,21 @@ function SchematicDownloads() {
     <>
       <MenuItem onClick={downloadSchematicPng}>Download Schematic Image</MenuItem>
       <MenuItem onClick={downloadSchematicSvg}>Download Schematic SVG</MenuItem>
+    </>
+  );
+}
+
+// The etched-PCB entries, each only once something has registered what it does (pcb-menu.ts).
+const PCB_MENU_KINDS: PcbMenuKind[] = ["etch", "fab", "fab-preview"];
+
+function PcbMenuItems() {
+  const handlers = useStore(pcbMenuHandlers, state => state.handlers);
+  return (
+    <>
+      {PCB_MENU_KINDS.map(kind => {
+        const handler = handlers[kind];
+        return handler && <MenuItem key={kind} onClick={handler}>{PCB_MENU_LABELS[kind]}</MenuItem>;
+      })}
     </>
   );
 }
