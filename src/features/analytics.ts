@@ -73,6 +73,10 @@ export type UsageEvent =
   // went out ("top", "bottom" or "both"). Nothing about the board itself. The new parameters
   // (etch_method, etch_sides, fab_plated) need registering in GA4 as custom dimensions.
   | {name: "etch_print"; etch_method: "toner" | "photo_positive" | "photo_negative"; etch_sides: "top" | "bottom" | "both"}
+  // An etched board's component placement printed (File › Print Component Placement): `placement_mirrored` says
+  // whether it was mirrored for a toner transfer ("yes" or "no"). Nothing about the board itself. The new
+  // parameter needs registering in GA4 as a custom dimension.
+  | {name: "placement_print"; placement_mirrored: "yes" | "no"}
   // An etched board's fabrication files (Gerber) exported (File › Export Fabrication Files):
   // `fab_plated` says whether its holes are plated through ("yes" or "no"). Nothing else about it.
   | {name: "fab_export"; fab_plated: "yes" | "no"}
