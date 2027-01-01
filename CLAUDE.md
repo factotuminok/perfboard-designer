@@ -238,6 +238,23 @@ side on a sheet. Browser print must be at 100% (the dialog says so). `etch-calib
 this browser's localStorage (`etch_calibration`, never in the file) and `etchScales()` corrects the print: `barScale()`
 (`print-board.ts`) turns a measured bar into a scale, and `printScales({x, y})` corrects each axis.
 
+**Component placement** (`src/board-render/etch/placement-sheet.ts`, `src/features/project/print-placement.ts`,
+`src/ui/dialogs/PlacementPrintDialog.tsx`): File › Print Component Placement, shown with the etch pattern (the same PCB
+menu store, `usePlacementMenu()`), prints the legend of the PCB's component side as one true-size page: each part's
+outline, reference, pin 1 and polarity marks as black vector lines, the 0.2 mm board outline, the etch sheet's three
+registration marks, a "TOP (components)" label (lettered with `lettering()`, the etch label's routine, which falls back to
+"TOP" on a narrow board) and the two 100 mm calibration bars. The legend is never worked out twice: `silkGeometry()`
+(`fab/fab-files.ts`) returns each side's silkscreen as pure marks (`SilkMark`: lines in the silkscreen's pen, `SILK_PEN_MM`,
+and dots) and what it couldn't draw, and both the Gerber writer (`silkLayer()` replays the marks, so `F_Silkscreen.gto` and
+`B_Silkscreen.gbo` are byte for byte what they were) and the sheet read it; `tests/placement-print.test.mjs` pins the
+Gerber silkscreen's hashes. The sheet's layout, copies, paper and calibration are the etch pattern's (`planSheet()`,
+`calibrationBars()`, `etchScales()`, the saved `etch_calibration`: one measurement serves both prints). It is seen from above
+the component side, or with "Toner transfer (mirrored)" mirrored about the board's middle, to iron onto the board; its
+choices are this browser's (`placement_settings`). Parts the legend can't draw in full (an outline that doesn't fit the board
+is cut to what fits) come back as `PlacementSheet.warnings`, the Gerber export's words, listed in the dialog; the print still
+goes ahead. Copper isn't on this sheet (that is the etch pattern's). Reports the `placement_print` analytics event
+(`placement_mirrored` only).
+
 **Fabrication files** (`src/board-render/fab/`, `src/features/project/export-fab.ts`, `src/ui/dialogs/FabExportDialog.tsx`):
 File › Export Fabrication Files is shown while the project has a PCB with something on it. It makes one ZIP of RS-274X (X2)
 Gerber files and Excellon drills, in millimetres, as seen from the top, named as KiCad names them (`FAB_NAMES` in
@@ -410,6 +427,21 @@ sheet). `src/features/see-through.ts` switches them, `part-see-through.ts` says 
 and that only their pins and edge take a click (`catchesClick()`, in `topPartAt()`); drawn from
 `BoardView.seeThrough` (`drawGlass()`) and `viewer-3d/glass.ts`. A way of looking only: never in the file,
 undo, 2D downloads or the 3D model export.
+
+**Hide parts** (the toolbar's Hide parts, H, in the phone's More sheet; only while the open layout is a PCB, and never in
+build mode: `HidePartsState.active`): the PCB's board and copper alone, its pads, traces, vias and their drilled holes, to
+check the etching and to print or download it. Like See through, a way of looking only: `HidePartsState.on` is never
+in the file, undo or localStorage, and goes off with a layout switch or another project (`trackHideParts()`). The
+renderer's `BoardView.hideParts` (`editor-view.ts`, and `save-image.ts`'s `exportView()`, so File › Download Image and
+Download SVG save the bare board as shown, in the layout, the circuit view and the solder side) leaves out every part's
+artwork, shadow, label, overlay, pin mark, symbol, empty header and the solder on its leads, and its room past the
+board's edge (`boardOverhang()`); the copper is `pcbCopper()`'s as ever (a pad is the copper's, not the part's), with
+its drills from `pcbDrills()`, and the wires, traces, vias, notes and ratsnest stay. While hidden a part is never found
+(`topPartAt()`, `findPartAt()`, `isPickable()` for box select and Ctrl+A), hovered or erased, hiding drops a part
+selection, and arming a part to place or placing, pasting or auto-placing one shows the parts again
+(`showParts()`), so nothing is placed out of sight. The 3D board is given the project without its parts, its copper from the
+whole design (`withoutParts()`, `BoardMarks.pcbBuild`). The Export PDF, the etch pattern and the fabrication files don't
+use it. `tests/hide-parts.test.mjs` holds the renderer to it.
 
 **Questions**: ask with `askText`/`askConfirm`, and tell with `tell` (`src/features/ask-dialog.ts`,
 which holds the open question; `src/ui/dialogs/AskDialog.tsx` shows it), never

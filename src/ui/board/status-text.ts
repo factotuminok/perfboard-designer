@@ -4,6 +4,7 @@ import {ViewState} from "../../state/ViewState";
 import {isSeeThrough} from "../../features/part-see-through";
 import {isWithinReach} from "../../features/placed-parts";
 import {SeeThroughState} from "../../state/SeeThroughState";
+import {HidePartsState} from "../../state/HidePartsState";
 import {behaviorOf} from "../../features/tools";
 import {toGridPos} from "../../project-file/grid";
 import {wireGauge} from "../../project-file/wire-gauge";
@@ -92,6 +93,9 @@ export function statusMessage(): StatusMessage {
   }
   if (selection?.kind === "dot" && selection.dot.offBoard) return {text: `Off the board${hints("Drag from it to draw a wire")}`};
   if (selection?.kind === "dot") return {text: `Pad ${openHoleName(toGridPos(selection.dot))}${ViewState.solderSide ? "" : hints("D to add a note")}`};
+  if (HidePartsState.active && tool.kind === "select") {
+    return {text: `Select${hints("The parts are hidden: the wires, traces and vias can still be picked", "H shows the parts", "Picking a part to place shows them too")}`};
+  }
   if (SeeThroughState.all && tool.kind === "select") {
     return {text: `Select${hints("Click through chips and modules to what's under them", "Drag one by its edge to move it")}`};
   }

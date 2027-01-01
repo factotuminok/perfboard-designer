@@ -1,6 +1,8 @@
 import type {BoardEditor3d, CameraView} from "../../viewer-3d/board-editor-3d";
 import type {GridPos} from "../../project-file/grid";
 import {ViewState} from "../../state/ViewState";
+import {HidePartsState} from "../../state/HidePartsState";
+import {withoutParts} from "../hide-parts";
 import {DotState} from "../../state/DotState";
 import {LineState} from "../../state/LineState";
 import {onRedraw, redrawCanvas} from "../draw-canvas";
@@ -144,6 +146,11 @@ export function trackBoard3d() {
       return;
     }
     const marks = marks3d(project);
+    // Parts hidden: the board without them, its copper still the whole design's (their pads are in it).
+    if (HidePartsState.active) {
+      editor.show(withoutParts(project), {...marks, pcbBuild: {design: project}});
+      return;
+    }
     const focus = pinFocus3d(project);
     editor.show(project, marks, labels3d(project, marks, focus), pinLabels3d(project, focus));
   });

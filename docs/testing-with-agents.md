@@ -270,6 +270,9 @@ that end up under a dev board.
 - **File › Print Etch Pattern…** on the example: the dialog offers Toner transfer, Photo positive and Photo negative, and a
   page for the bottom (the top has no copper on a board of one side). Each page has its BOTTOM label, three registration marks
   and two 100 mm bars. Check printing at Actual size.
+- **File › Print Component Placement…** on the example: one page with each top-side part's outline, reference and polarity or pin 1 mark,
+  the board outline, three registration marks, a TOP label and two 100 mm bars; Toner transfer mirrors it. A part too big for
+  the board is listed under the options.
 - **File › Export Fabrication Files (Gerber)…** on the example: with Not plated the ZIP holds `B_Cu.gbl`, `B_Mask.gbs`,
   `F_Silkscreen.gto`, `B_Silkscreen.gbo`, `Edge_Cuts.gm1` and `NPTH.drl`; with Plated, `PTH.drl` in place of `NPTH.drl`. No
   export warning. Open the ZIP in **File › Fabrication Preview…** (its import): six layers and no issue listed.
