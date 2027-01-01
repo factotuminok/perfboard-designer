@@ -892,8 +892,7 @@ one pre-shared key in `MCP_API_KEY`, at least 32 characters, sent as `Authorizat
 so they're lost on restart; no CORS; 4 MiB bodies; one log line per call naming only its tools. Its
 settings are `PORT` (8090), `HOST` (0.0.0.0), `PERFBOARD_EDITOR_URL`, `PERFBOARD_MCP_SIMULATION`, and
 `PERFBOARD_IMAGE_URL` / `PERFBOARD_PROJECTS_URL`, which stay off unless set, unlike the stdio server's
-public defaults; CI builds its image as `perfboard-designer-mcp` and the deploy job pins that tag in the
-homelab's `apps/perfboard-mcp/kustomization.yaml` when the file is on homelab main, else warns and skips),
+public defaults; CI builds its image as `perfboard-designer-mcp` and pushes it; it deploys nothing, the homelab repo pins the tag it runs),
 so tool code must not use Node APIs; the tools live in `mcp/src/tools/`
 by group (`catalog-tools.ts`: list/get parts; `project-tools.ts`: new/edit/get project;
 `board-tools.ts`: validate, nets, pin positions, render; `share-link-tools.ts`;

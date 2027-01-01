@@ -98,6 +98,12 @@ entry is not rewritten but linked from its successor.
   - Projects are lost on restart; whether that is acceptable for the homelab | unassigned.
   - Owner of the deployment decision and of the Worker-versus-homelab choice | unassigned.
 
+## 2027-01-01 — CI no longer deploys to the homelab
+
+- **Decision:** the `deploy` job is removed from `.github/workflows/ci.yaml` (it committed the new image tags to the private homelab repo with a write deploy key stored as the secret `HOMELAB_DEPLOY_KEY`), the secret is deleted and the deploy key is removed from `factotuminok/homelab`. CI only checks, builds and pushes images. Owner: the repo owner's request.
+- **Why:** this is a public repository: a credential that can change the homelab's manifests should not sit behind its workflows, and deployment should be only what Argo CD does from the homelab repo.
+- **Consequence:** image tags in the homelab's kustomizations are bumped there (by hand or by a workflow in the homelab repo), then Argo CD syncs. A merge here no longer changes anything in the cluster.
+- **Pages touched:** `.github/workflows/ci.yaml`, `CLAUDE.md`, `docs/server-storage.md`. Earlier entries above that describe the deploy job are history.
 ## 2027-01-01 — Document save_to_server (MCP saves to the project storage server)
 
 - **Change set:** branch `feature/mcp-save-to-server`; uncommitted working tree; no driving issue number recorded; no commit or PR yet.
