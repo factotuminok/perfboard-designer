@@ -1,8 +1,8 @@
 import {useState} from "react";
 import {
-  AutorouteOptions, DEFAULT_AUTOROUTE_OPTIONS, RouteColors, RouteEffort, RouteLook, RouteWireKind,
+  AutorouteOptions, defaultAutorouteOptions, RouteColors, RouteEffort, RouteLook, RouteWireKind,
 } from "../../project-file/autoroute/options";
-import {canUndoAutoroute, routeAgain, setAutorouteSettings} from "../../features/autoroute";
+import {autorouteSettings, canUndoAutoroute, routeAgain, setAutorouteSettings} from "../../features/autoroute";
 import {AutorouteState} from "../../state/AutorouteState";
 import {BoardState} from "../../state/BoardState";
 import {RequirementsState} from "../../state/RequirementsState";
@@ -51,7 +51,7 @@ const EFFORTS: {value: RouteEffort; label: string}[] = [
 ];
 
 export function AutorouteDialog({onClose}: {onClose: () => void}) {
-  const [settings, setSettings] = useState<AutorouteOptions>(() => AutorouteState.settings);
+  const [settings, setSettings] = useState<AutorouteOptions>(autorouteSettings);
   const assembly = useEditor(() => !!BoardState.setup.panels);
   const stripboard = useEditor(() => BoardState.isStripboard);
   const breadboard = useEditor(() => BoardState.isBreadboard);
@@ -168,7 +168,7 @@ export function AutorouteDialog({onClose}: {onClose: () => void}) {
         </div>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn btn-quiet autoroute-defaults" onClick={() => setSettings(DEFAULT_AUTOROUTE_OPTIONS)}>Defaults</button>
+        <button type="button" className="btn btn-quiet autoroute-defaults" onClick={() => setSettings(defaultAutorouteOptions(pcbLayers ? "pcb" : "perfboard"))}>Defaults</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         {hasNets && (
           <button type="button" className="btn" disabled={running} onClick={saveAndRoute}>

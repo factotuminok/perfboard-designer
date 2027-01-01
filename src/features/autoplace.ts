@@ -23,7 +23,7 @@ import {SelectionState} from "../state/SelectionState";
 import {isPlacementTool, ToolState} from "../state/ToolState";
 import {reportUsage} from "./analytics";
 import {askConfirm, tell} from "./ask-dialog";
-import {routeRequiredNets} from "./autoroute";
+import {autorouteSettings, routeRequiredNets} from "./autoroute";
 import {setActiveTool} from "./active-tool";
 import {buildDotIndex, dotPositionKey} from "./dot-lookup";
 import {redrawCanvas} from "./draw-canvas";
@@ -207,7 +207,7 @@ async function runAutoplace(scope: string[] | "whole" | undefined, seed: number)
   const boards = project.board.panels ? Object.fromEntries(AutoplaceState.destinations) : undefined;
   let result: AutoplaceResult | undefined;
   try {
-    result = await placeInWorker({project, boards, options: AutoplaceState.settings, route: AutorouteState.settings, ...(ids ? {ids} : {}), seed}, (done, breadboards) => {
+    result = await placeInWorker({project, boards, options: AutoplaceState.settings, route: autorouteSettings(), ...(ids ? {ids} : {}), seed}, (done, breadboards) => {
       if (!AutoplaceState.running) return;
       AutoplaceState.running = {...AutoplaceState.running, progress: done, breadboards};
       notifyEditorChanged();
