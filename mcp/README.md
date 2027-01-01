@@ -310,6 +310,60 @@ format, field by field), `perfboard://docs/share-links` (the link format), `perf
 `perfboard://examples/555-led-blinker-stripboard` (the same circuit on a stripboard), read from
 `../examples/`.
 
+## Self-hosting over HTTP
+
+`src/http.ts` runs the same server as plain Node, for a private deployment such as a container behind
+an ingress. It serves stateless Streamable HTTP at `POST /mcp`. There are no accounts or sign-in: one
+pre-shared key guards it, and it speaks plain HTTP, so put it behind a TLS-terminating proxy.
+
+From this repo, with Node 22 or newer:
+
+```bash
+cd mcp
+npm install
+npm run build
+MCP_API_KEY="$(openssl rand -base64 32)" npm run start:http
+```
+
+Or as a container, from the repo root (the image is built on `node:26-alpine`):
+
+```bash
+docker build -f mcp/Dockerfile -t perfboard-mcp .
+docker run -e MCP_API_KEY=<at least 32 characters> -p 8090:8090 perfboard-mcp
+```
+
+BuildKit reads `mcp/Dockerfile.dockerignore` for `-f mcp/Dockerfile`. A remote podman build needs
+`--ignorefile mcp/Dockerfile.dockerignore` as well.
+
+Settings are environment variables:
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `MCP_API_KEY` | The pre-shared key, at least 32 characters. The server exits at start if it's shorter or missing. | none |
+| `PORT` | Listen port, an integer from 0 to 65535 | `8090` |
+| `HOST` | Listen address | `0.0.0.0` |
+| `PERFBOARD_EDITOR_URL` | Where share links open | the public editor |
+| `PERFBOARD_MCP_SIMULATION` | `1` turns simulation on, as `create-server.ts` reads it | off |
+| `PERFBOARD_IMAGE_URL` | `make_share_link`'s `image` | off |
+| `PERFBOARD_PROJECTS_URL` | Stored projects (`make_share_link`'s `store`, `read_share_link`'s snapshot links) | off |
+
+Unlike the stdio server, `PERFBOARD_IMAGE_URL` and `PERFBOARD_PROJECTS_URL` are off unless set here, and
+an empty value or `off` does the same. Kept projects are in memory, so they're lost when the process
+restarts.
+
+Clients send the key with each request, as `Authorization: Bearer <key>` or `X-API-Key: <key>`, to
+`http://<host>:8090/mcp`. Requests without it get a 401. The other responses:
+
+- `GET /healthz` answers `ok` without a key, for probes.
+- Any other path is a 404, and a request to `/mcp` that isn't a POST is a 405.
+- A body that isn't JSON is a 400; a body over 4 MiB is a 413 and the connection closes.
+- Each `/mcp` call writes one JSON log line with the tools it called, its size, its status and its time.
+  Arguments are never logged.
+- On SIGTERM or SIGINT the server stops accepting connections, lets requests in flight finish for up to
+  10 seconds, and exits 0.
+
+There are no CORS headers, since nothing calls it from a web page.
+
 ## Hosting it on Cloudflare Workers
 
 The public copy runs at `https://mcp.perfboarddesigner.com/mcp`; how to add it to Claude Code,

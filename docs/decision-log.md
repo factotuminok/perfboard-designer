@@ -80,3 +80,20 @@ entry is not rewritten but linked from its successor.
 - **Alternatives rejected:** none recorded.
 - **Pages touched:** `docs/server-storage.md` (Node 24.2; retention and the 6 MiB body limit in the API section; the no-op wording; open-project and tab behaviour; restore message; homelab backup method), `docs/decision-log.md` (this entry). `ARCHITECTURE.md` and `CLAUDE.md` already matched the code and were not changed; `guide/index.html` was checked and needs no change.
 - **Open questions:** merge order: the homelab PR goes first (it adds the image entries the perfboard CI pin script needs); if perfboard merges first, its deploy job fails safe and must be re-run after homelab lands | unassigned. Account sync and server sync are not designed to run together (a sign-out would be re-imported); the homelab build has accounts off | unassigned. Authentication at the proxy (Traefik basic auth) before the server leaves the LAN | unassigned.
+
+## 2027-01-01 — MCP server over HTTP on the homelab, alongside the Cloudflare Worker
+
+- **Change set:** branch `feature/mcp-deploy` in this repo, uncommitted. No commit or PR yet. Driving issue: none recorded.
+- **Decisions:** (the change summary gives each decision but not who owns it, so the owner is not recorded)
+  - The MCP server gets a third entry point, `mcp/src/http.ts`: the same stateless Streamable HTTP at `POST /mcp`, as plain Node, built into a container (`mcp/Dockerfile`) and published by CI as `perfboard-designer-mcp`.
+  - It is guarded by one pre-shared key, `MCP_API_KEY` (at least 32 characters), not accounts. Projects live in memory and are lost on restart. No CORS headers.
+  - Its hosted extras (`PERFBOARD_IMAGE_URL`, `PERFBOARD_PROJECTS_URL`) are off unless set, unlike the stdio server's public defaults.
+  - Why: [INFERENCE] the Cloudflare Worker's storage and accounts are not available on the homelab, so a plain Node process is the smaller deployment. The source does not state this reason.
+  - The deploy job pins the MCP image in the homelab's `apps/perfboard-mcp/kustomization.yaml` only when that file is on homelab `main`; otherwise it warns and leaves the image unpinned, so the perfboard PR can merge first.
+- **Alternatives rejected:** the Cloudflare Worker, as the homelab deployment target (reason above, [INFERENCE]).
+- **Pages touched:** `CLAUDE.md` and `ARCHITECTURE.md` (MCP server: three entry points, the HTTP entry's settings), `mcp/README.md` (Self-hosting over HTTP), `docs/server-storage.md` (Tests and CI: three images, the MCP pin and its warning), `docs/decision-log.md` (this entry).
+- **Open questions:**
+  - Whether homelab `apps/perfboard-mcp/kustomization.yaml` is on homelab `main` and pins the image, and whether its URL settings match the entry's off-by-default ones | unassigned; not verifiable from this repo.
+  - TLS and per-user authentication are not provided by the HTTP entry; the README says to put it behind a TLS-terminating proxy | unassigned.
+  - Projects are lost on restart; whether that is acceptable for the homelab | unassigned.
+  - Owner of the deployment decision and of the Worker-versus-homelab choice | unassigned.

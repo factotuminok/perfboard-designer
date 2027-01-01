@@ -881,10 +881,18 @@ round**: the editor must not import anything from `mcp/` (an ESLint `no-restrict
 enforces it) nor know the server exists (only the project storage's documented HTTP API, which the
 Worker serves), and inside `mcp/` only `mcp/src/editor.ts` imports the
 editor's source — every other server file takes editor code from it, so the whole dependency is
-listed in one place. Layout: `create-server.ts` only wires things up, for two entry points:
-`server.ts` (stdio) and `worker.ts` (Cloudflare Workers, stateless Streamable HTTP at `/mcp`,
-`mcp/wrangler.toml`; `npm run worker:dev` / `worker:deploy`), so tool code must not use Node
-APIs; the tools live in `mcp/src/tools/`
+listed in one place. Layout: `create-server.ts` only wires things up, for three entry points:
+`server.ts` (stdio), `worker.ts` (Cloudflare Workers, stateless Streamable HTTP at `/mcp`,
+`mcp/wrangler.toml`; `npm run worker:dev` / `worker:deploy`) and `http.ts` (plain Node, the same
+stateless Streamable HTTP at `POST /mcp` for a private container, `mcp/Dockerfile`, `npm run start:http`:
+one pre-shared key in `MCP_API_KEY`, at least 32 characters, sent as `Authorization: Bearer` or
+`X-API-Key` and compared in constant time; `GET /healthz` answers without it; projects live in memory,
+so they're lost on restart; no CORS; 4 MiB bodies; one log line per call naming only its tools. Its
+settings are `PORT` (8090), `HOST` (0.0.0.0), `PERFBOARD_EDITOR_URL`, `PERFBOARD_MCP_SIMULATION`, and
+`PERFBOARD_IMAGE_URL` / `PERFBOARD_PROJECTS_URL`, which stay off unless set, unlike the stdio server's
+public defaults; CI builds its image as `perfboard-designer-mcp` and the deploy job pins that tag in the
+homelab's `apps/perfboard-mcp/kustomization.yaml` when the file is on homelab main, else warns and skips),
+so tool code must not use Node APIs; the tools live in `mcp/src/tools/`
 by group (`catalog-tools.ts`: list/get parts; `project-tools.ts`: new/edit/get project;
 `board-tools.ts`: validate, nets, pin positions, render; `share-link-tools.ts`;
 `show-board-tool.ts`), resources in

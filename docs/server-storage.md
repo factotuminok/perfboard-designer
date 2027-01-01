@@ -143,10 +143,12 @@ SQLite's own backup, for example `sqlite3 data/projects.sqlite ".backup backup.s
   with a temporary database.
 - `tests/server-sync.test.mjs` is one of the editor's `npm test` files (`tests/*.test.mjs`).
 - `.github/workflows/ci.yaml`, check job: the server's typecheck and tests run with the editor's checks.
-- Image job: two images are built. `perfboard-designer-fork` (`deploy/Dockerfile`) and `perfboard-designer-server`
-  (`server/Dockerfile`), tagged `ghcr.io/factotuminok/<image>:sha-<commit>`. They are pushed on branch pushes only.
-- Deploy job: on `main` only, it pins the new tags of both images in the homelab's
-  `apps/perfboard-designer/kustomization.yaml`.
+- Image job: three images are built. `perfboard-designer-fork` (`deploy/Dockerfile`), `perfboard-designer-server`
+  (`server/Dockerfile`) and `perfboard-designer-mcp` (`mcp/Dockerfile`, the MCP server's Node HTTP entry, `mcp/src/http.ts`),
+  tagged `ghcr.io/factotuminok/<image>:sha-<commit>`. They are pushed on branch pushes only.
+- Deploy job: on `main` only, it pins the new tags of the fork and server images in the homelab's
+  `apps/perfboard-designer/kustomization.yaml`. It pins the MCP image in `apps/perfboard-mcp/kustomization.yaml`
+  only when that file is on the homelab's `main`; until then it prints a warning and leaves the MCP image unpinned.
 
 `deploy/Dockerfile` builds the editor with `PERFBOARD_SERVER_URL=/api`, with the project storage, Google sign-in
 and builds off (`PERFBOARD_PROJECTS_URL=off PERFBOARD_GOOGLE_CLIENT_ID=off PERFBOARD_BUILDS_URL=off`).
