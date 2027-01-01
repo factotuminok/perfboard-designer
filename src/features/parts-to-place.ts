@@ -11,6 +11,7 @@ import {Ic} from "./ic";
 import {facingBreadboard, setActiveTool} from "./active-tool";
 import {whenPlannedPartPlaced} from "./tools/planned-part";
 import {BoardState} from "../state/BoardState";
+import {isReadOnly} from "./read-only";
 
 // Placing the required parts that aren't on the board yet: any required part with what to place
 // (requirements.ts's RequiredPart), as an imported schematic's parts are (src/integrations). The Nets panel lists them as To place; one
@@ -48,6 +49,7 @@ function toolFor(component: RequiredComponent): ActiveTool | undefined {
 
 // Arms placing the required part `componentId`, or the first one to place: placing it arms the next.
 export function placeRequiredParts(componentId?: string) {
+  if (isReadOnly()) return;
   const list = requiredPartsToPlace();
   const component = list.find(part => part.id === componentId) ?? list[0];
   const tool = component && toolFor(component);

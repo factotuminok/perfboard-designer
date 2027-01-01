@@ -9,6 +9,7 @@ import {redrawCanvas} from "./draw-canvas";
 import {CustomIcSpec, Ic, saveCustomIc} from "./ic";
 import {heldParts} from "./layouts";
 import {partEntry} from "./project/board-entries";
+import {isReadOnly} from "./read-only";
 
 // Saving an edit to a part of the user's own. The copies of it already in a project keep the pins, name
 // and look they were placed with, but in the open project they follow a change to its datasheet's link:
@@ -43,7 +44,8 @@ function withLink<T extends {datasheet?: string}>(part: T, link: string | undefi
 // among the parts still to place. A copy with a link of its own (from whoever made the board) keeps it.
 // Not a step to undo, as a change to the catalog isn't one.
 function relinkCopies(from: string | undefined, to: string | undefined, isCopy: (plan: RequiredPart) => boolean) {
-  if (from === to) return;
+  // The catalog entry is this browser's to change; the project's copies aren't, in Preview.
+  if (isReadOnly() || from === to) return;
   const relinked = (plan: RequiredPart): RequiredPart => {
     if (!isCopy(plan) || linkOf(plan) !== from) return plan;
     if (plan.kind === "ic") return withLink(plan, to);

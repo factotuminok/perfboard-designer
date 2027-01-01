@@ -15,6 +15,7 @@ import {findPartAt} from "./placed-parts";
 import {navigationOverride} from "./board-navigation";
 import {scrollNavigation} from "./board-scroll";
 import {buildClickAt, buildModeHasBoard} from "./build-mode";
+import {isReadOnly} from "./read-only";
 
 // Fingers on the board (select.ts handles mouse and pen). Nothing acts the moment a finger lands,
 // so a second finger can still turn it into a pinch:
@@ -113,7 +114,8 @@ function onFingerDown(e: PointerEvent) {
     // Selects the part and picks it up (or, on one of several selected parts or wires, all of
     // them); it only moves once the finger does. With Select more on, a tap adds it instead.
     // A finger is on a hole nearly anywhere, so a selected wire under it counts even then.
-    const picksUp = !grip && canPickUpParts() && !SelectionState.adding;
+    // Nor in Preview, where a drag from a part pans.
+    const picksUp = !grip && canPickUpParts() && !SelectionState.adding && !isReadOnly();
     if (picksUp && ((!wireFrom && fingerPicksUpPartAt(x, y)) || selectedLineAt(x, y))) {
       pressBoard(e);
     }

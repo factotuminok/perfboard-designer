@@ -2,7 +2,7 @@ import {EditorView} from "@codemirror/view";
 import {useEffect, useLayoutEffect, useRef} from "react";
 import type {EditorState} from "@codemirror/state";
 import type {Problem} from "../../arduino";
-import {changeText, freshState, goTo, showView} from "./code/editor";
+import {changeText, freshState, goTo, lockCode, showView} from "./code/editor";
 import {type EditorHost, onScreen} from "./code/host";
 import {showProblems} from "./code/problems";
 
@@ -29,11 +29,12 @@ interface SketchEditorProps {
   host: EditorHost;
   // Where to go in it, once.
   place?: Place;
+  readOnly: boolean;
 }
 
 const isBlank = (text: string) => !text.trim();
 
-export function SketchEditor({name, file, text, problems, host, place}: SketchEditorProps) {
+export function SketchEditor({name, file, text, problems, host, place, readOnly}: SketchEditorProps) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | undefined>(undefined);
   // The text shown, and what the project and the editor last agreed it says.
@@ -79,6 +80,9 @@ export function SketchEditor({name, file, text, problems, host, place}: SketchEd
       shown.current.text = text;
     }
   }, [name, text]);
+
+  // After the effect above: a text kept from before comes back with the lock it had.
+  useLayoutEffect(() => lockCode(editor.current as EditorView, readOnly), [name, readOnly]);
 
   useEffect(() => {
     const view = editor.current as EditorView;

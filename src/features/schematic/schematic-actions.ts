@@ -27,6 +27,7 @@ import {armSymbol, finishWire, mirrorArmed, notifyBlockedMove, notifySchematic, 
 import {cancelSchematicGesture} from "./schematic-input";
 import {centreSchematicOn, refreshSchematicView} from "./schematic-view";
 import {bringForward} from "./workspace";
+import {isReadOnly} from "../read-only";
 
 // What's done to the schematic's selection and its items: delete, turn, mirror, move, copy and
 // paste, edit (a symbol's properties, a label's name, words), and going between a symbol and its
@@ -83,7 +84,7 @@ export function nudgeSchematic(dx: number, dy: number) {
 }
 
 export function canNudgeSchematic(): boolean {
-  return SchematicState.tool.kind === "select" && SchematicState.selected.length > 0;
+  return !isReadOnly() && SchematicState.tool.kind === "select" && SchematicState.selected.length > 0;
 }
 
 export function selectAllSchematic() {
@@ -175,6 +176,7 @@ export function copySchematic() {
 }
 
 export function cutSchematic() {
+  if (isReadOnly()) return;
   copySchematic();
   deleteSchematicSelection();
 }
@@ -245,6 +247,7 @@ export function commitPaste(at: SchematicPoint) {
 
 // Asks for a symbol to be edited: the UI's symbol dialog opens for SchematicState.editing.
 export function editSymbol(id: string) {
+  if (isReadOnly()) return;
   SchematicState.editing = id;
   requestRedraw();
 }
@@ -256,6 +259,7 @@ export function stopEditingSymbol() {
 
 // A double click: a symbol's properties, a label's name or the words, to change.
 export async function editSchematicItem(item: SchematicItem) {
+  if (isReadOnly()) return;
   if (item.kind === "symbol") editSymbol(item.id);
   else if (item.kind === "label") await renameLabel(item.index);
   else if (item.kind === "text") await editText(item.index);
@@ -263,7 +267,7 @@ export async function editSchematicItem(item: SchematicItem) {
 
 export async function renameLabel(index: number) {
   const label = current()?.labels[index];
-  if (!label) return;
+  if (isReadOnly() || !label) return;
   const what = label.kind === "net" ? "Net label" : label.kind === "power" ? "Power port" : "Ground";
   const sameName = (other: SchematicLabel) => labelKey(other.name) === labelKey(label.name);
   const count = current()?.labels.filter(sameName).length ?? 0;
@@ -288,7 +292,7 @@ export async function renameLabel(index: number) {
 
 export async function editText(index: number) {
   const text = current()?.texts[index];
-  if (!text) return;
+  if (isReadOnly() || !text) return;
   const value = await askText({title: "Text on the schematic", value: text.text,
     check: words => words.trim().length > 500 ? "That's longer than 500 characters." : undefined});
   const schematic = current();
@@ -313,7 +317,7 @@ export function refFreeFor(id: string, ref: string): boolean {
 export function updateSymbol(id: string, change: {ref?: string; part?: RequiredPart; variant?: SymbolVariant | null}) {
   const schematic = current();
   const symbol = schematic?.symbols.find(item => item.id === id);
-  if (!schematic || !symbol) return;
+  if (isReadOnly() || !schematic || !symbol) return;
   const {variant, ...rest} = symbol;
   const updated: SchematicSymbol = {
     ...rest,
@@ -335,6 +339,7 @@ export function boardPartOf(id: string): Part | undefined {
 
 // Goes to the board to place the symbol's part there (its To place entry armed).
 export function placeSymbolOnBoard(id: string) {
+  if (isReadOnly()) return;
   bringForward("board");
   placeRequiredParts(id);
 }
@@ -372,7 +377,7 @@ export function boardOnlyParts(): Part[] {
 // Arms a symbol for a board part the schematic doesn't have, to put down where it's clicked.
 export function addBoardPartToSchematic(part: Part) {
   const entry = placedEntries(boardSnapshot()).get(part.instanceId);
-  if (!entry) return;
+  if (isReadOnly() || !entry) return;
   bringForward("schematic");
   void armSymbol(placedPartPlan(entry), {id: part.instanceId, ref: part.ref});
 }
@@ -380,7 +385,7 @@ export function addBoardPartToSchematic(part: Part) {
 // Every board part the schematic doesn't have, as symbols in a row below the drawing, to wire.
 export function addBoardPartsToSchematic() {
   const schematic = current();
-  if (!schematic) return;
+  if (isReadOnly() || !schematic) return;
   const ids = new Set(schematic.symbols.map(symbol => symbol.id));
   const parts = boardLayoutParts(boardSnapshot()).filter(part => !ids.has(part.id));
   if (!parts.length) return;
@@ -393,6 +398,7 @@ export function addBoardPartsToSchematic() {
 
 // Deletes a board part the schematic doesn't have, after asking.
 export async function deleteBoardOnlyPart(part: Part) {
+  if (isReadOnly()) return;
   if (!await askConfirm(`Delete ${part.ref} from the board?`, "It isn't in the schematic. Undo brings it back.", "Delete", true)) return;
   removePart(part);
   requestRedraw();

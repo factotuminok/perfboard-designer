@@ -10,6 +10,7 @@ import {shallowEqual, useEditor} from "../hooks/use-editor";
 import {setSheet} from "../layout/layout-store";
 import {openSchematicDialog} from "./schematic-ui";
 import {Icon} from "../components/Icon";
+import {isReadOnly} from "../../features/read-only";
 
 export function ValueField({symbols, onClose}: {symbols: SchematicSymbol[]; onClose?: () => void}) {
   const values = new Set(symbols.map(s => s.part.kind === "ic" ? "" : s.part.value ?? ""));
@@ -47,6 +48,7 @@ function ConnectionInspector() {
   const item = useEditor(() => SchematicState.selected.length === 1 ? SchematicState.selected[0] : undefined);
   const sheet = useEditor(() => SchematicState.current);
   const lit = useEditor(() => SchematicState.highlight?.key);
+  const readOnly = useEditor(isReadOnly);
   if (!sheet || !item || (item.kind !== "wire" && item.kind !== "label")) return null;
   const net = connectionsOf(sheet).nets.find(n => (item.kind === "wire" ? n.wires : n.labels).includes(item.index));
   if (!net) return null;
@@ -69,8 +71,8 @@ function ConnectionInspector() {
           setSheet(undefined);
           toggleSchematicHighlight(key, netMarks(net));
         }}>{lit === key ? "Clear highlight" : "Highlight net"}</button>}
-        {label !== undefined ? <button onClick={() => void renameLabel(label)}>Rename…</button>
-          : <button onClick={() => void addLabel()}>Add label…</button>}
+        {!readOnly && (label !== undefined ? <button onClick={() => void renameLabel(label)}>Rename…</button>
+          : <button onClick={() => void addLabel()}>Add label…</button>)}
       </div>
     </section>
   );
@@ -80,6 +82,7 @@ export function SchematicInspector() {
   const sheet = useEditor(() => SchematicState.current);
   const symbols = useEditor(selectedSymbols, shallowEqual);
   const active = useEditor(() => SchematicState.tool.kind === "select");
+  const readOnly = useEditor(isReadOnly);
   if (!sheet || !active) return null;
   if (!symbols.length) return <ConnectionInspector/>;
   const single = symbols.length === 1 ? symbols[0] : undefined;
@@ -94,8 +97,8 @@ export function SchematicInspector() {
   return (
     <section className="schematic-inspector" aria-label="Selected parts">
       <strong>{single ? single.ref + " · " + planName(single.part) : symbols.length + " parts selected"}</strong>
-      {editable && <ValueField key={JSON.stringify(symbols.map(s => [s.id, s.part]))} symbols={symbols}/>}
-      <div className="reqs-actions">
+      {editable && !readOnly && <ValueField key={JSON.stringify(symbols.map(s => [s.id, s.part]))} symbols={symbols}/>}
+      {!readOnly && <div className="reqs-actions">
         {single && <button onClick={() => editSymbol(single.id)}>Edit</button>}
         {single && <button onClick={() => openSchematicDialog({kind: "replace", id: single.id})}>Replace</button>}
         <button title="Keep position and orientation during layout and moves" onClick={toggleLocks}>{allLocked ? "Unlock" : "Lock"}</button>
@@ -107,7 +110,7 @@ export function SchematicInspector() {
             <button onClick={() => arrangeSelection(1, true)}>Space down</button>
           </>}
         </>}
-      </div>
+      </div>}
       {single && <details>
         <summary>Pin connections ({pins.length})</summary>
         {pins.map(({pin, net}) => (

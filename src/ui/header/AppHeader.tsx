@@ -36,6 +36,10 @@ import {BuildState} from "../../state/BuildState";
 import {BoardState} from "../../state/BoardState";
 import {importNetlistFromFile, importSources} from "../integrations/import-netlist";
 import {WorkspaceSwitch} from "./WorkspaceSwitch";
+import {ModeSwitch} from "./ModeSwitch";
+import {isReadOnly} from "../../features/read-only";
+import {toggleProjectMode} from "../../features/project/project-mode";
+import {usePhoneLayout} from "../hooks/use-media-query";
 import {SimulateButton} from "../simulation/SimulateButton";
 import {ProgramButton} from "../program/ProgramButton";
 import {canSimulateHere, toggleSimulation} from "../../features/simulation/simulate-mode";
@@ -66,6 +70,8 @@ async function importPartsFromFile() {
 }
 
 export function AppHeader() {
+  const readOnly = useEditor(isReadOnly);
+  const phone = usePhoneLayout();
   return (
     <header className="app-header">
       <a className="brand-logo" href="../" title="Back to the Perfboard Designer home page">
@@ -86,7 +92,7 @@ export function AppHeader() {
               <MenuItem onClick={() => openProjectsDialog(false)}>Open Project...</MenuItem>
               <MenuItem onClick={() => openDialog({kind: "examples"})}>Open Example Project...</MenuItem>
               <MenuItem onClick={() => void importProjectFromFile()}>Import Project from File...</MenuItem>
-              <MenuItem onClick={() => void importNetlistFromFile()}>Import {importSources()} Netlist...</MenuItem>
+              {!readOnly && <MenuItem onClick={() => void importNetlistFromFile()}>Import {importSources()} Netlist...</MenuItem>}
               <MenuDivider/>
               <MenuItem onClick={saveProjectToFile}>Save Project to File...</MenuItem>
               <MenuItem onClick={() => openDialog({kind: "share"})}>Share Link...</MenuItem>
@@ -133,6 +139,8 @@ export function AppHeader() {
 
       <div className="header-actions">
         <WorkspaceSwitch/>
+        {/* A phone has no room for it here: it's in the More sheet. */}
+        {!phone && <ModeSwitch id="modeSwitch"/>}
         <SimulateButton/>
         <ProgramButton/>
         {!!__PERFBOARD_AI_URL__ && <AssistantButton/>}
@@ -164,6 +172,9 @@ function Board3dButton() {
 // opens one sent to them sees there's something to read: on a phone, the icon's colour is all it has.
 function DescriptionButton() {
   const hasDescription = useEditor(() => !!DescriptionState.current);
+  const readOnly = useEditor(isReadOnly);
+  // Nothing to read, and none can be written in Preview.
+  if (readOnly && !hasDescription) return null;
   return (
     <button id="descriptionBtn" className={cx("btn btn-quiet", hasDescription && "has-description")}
       title={hasDescription ? "What this board is and how it works" : "Say what this board is and how it works"}
@@ -255,6 +266,11 @@ function SimulateMenuItem() {
   return <MenuCheckbox id="toggleSimulationBtn" checked={on} onClick={toggleSimulation}>Simulate the Circuit</MenuCheckbox>;
 }
 
+function PreviewMenuItem() {
+  const readOnly = useEditor(isReadOnly);
+  return <MenuCheckbox id="togglePreviewBtn" checked={readOnly} onClick={toggleProjectMode}>Preview (No Changes)</MenuCheckbox>;
+}
+
 function Viewer3dMenuItem() {
   return <MenuItem onClick={() => void open3dView()}>3D Viewer (Full Window)</MenuItem>;
 }
@@ -266,6 +282,7 @@ function ViewMenu({control}: {control: MenuControl}) {
     <Menu label="View" control={control} className="menu view-menu">
       <WorkspaceMenuItems/>
       <MenuDivider/>
+      <PreviewMenuItem/>
       <MenuItem id="toggleFullscreenBtn" onClick={toggleFocusMode}>{focusMode ? "Exit Fullscreen" : "Fullscreen"}</MenuItem>
       <Board3dMenuItem/>
       <Viewer3dMenuItem/>

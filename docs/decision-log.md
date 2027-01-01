@@ -128,3 +128,19 @@ entry is not rewritten but linked from its successor.
   - A loaded project is bound to its `serverId`, and saving it writes a new head over whatever the server has, with no merge; earlier versions stay restorable. *Why:* same as `save_to_server`'s update rule. *Owner:* Main.
 - **Pages touched:** `CLAUDE.md`, `ARCHITECTURE.md` (section 12), `docs/server-storage.md` ("Reading back"), `mcp/README.md`.
 - **Open questions:** whether `save_to_server` should refuse when the head moved since a board was loaded (a conflict error instead of overwriting). | user.
+
+## 2027-01-01 — Users, sharing and API keys: the design
+
+- **Change set:** `docs/users-and-sharing.md` (design only, nothing built), branch `feature/edit-preview`. No PR yet.
+- **Decisions:**
+  - Two ways to sign in: Discord, and a username and password. *Owner:* Thomas.
+  - Guests may use the editor; their boards stay in their browser. *Owner:* Thomas.
+  - The work goes into this fork, behind a setting that is off by default, so an install without users keeps working as it does. *Owner:* Thomas (the fork); proposed (the setting).
+  - An Edit / Preview switch keeps a board from being changed by accident. *Owner:* Michael, by way of Thomas. The same lock is to be forced for people a project is shared with as view-only. *Owner:* proposed.
+  - Accounts are by invite only, and the storage server makes every access decision; the MCP server passes the caller's key on. *Owner:* proposed.
+  - `save_to_server` is to refuse when the project changed since it was loaded, which answers the open question of the entry above. *Owner:* proposed.
+- **Alternatives rejected:**
+  - Upstream's Google accounts: they need Cloudflare's Durable Objects, let in any Google account, and share for viewing only.
+  - A sign-in proxy in front (Authelia, basic auth): it says who may come in, but gives no owners, no sharing and no keys per person.
+- **Pages touched:** `docs/users-and-sharing.md` (new), `docs/decision-log.md` (this entry).
+- **Open questions:** Michael's agreement to the design and the order of work | Thomas.

@@ -4,7 +4,7 @@ import {cpp} from "@codemirror/lang-cpp";
 import {bracketMatching, indentOnInput, indentRange, indentUnit} from "@codemirror/language";
 import {lintKeymap} from "@codemirror/lint";
 import {highlightSelectionMatches, openSearchPanel, search, searchKeymap} from "@codemirror/search";
-import {Annotation, EditorSelection, EditorState, Prec, type TransactionSpec} from "@codemirror/state";
+import {Annotation, Compartment, EditorSelection, EditorState, Prec, type TransactionSpec} from "@codemirror/state";
 import {
   drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, placeholder, rectangularSelection,
 } from "@codemirror/view";
@@ -34,8 +34,15 @@ const keys = Prec.highest(keymap.of([
 // The search bar's words, as the rest of the editor writes its own.
 const words = EditorState.phrases.of({next: "Next", previous: "Previous", "match case": "Match case", replace: "Replace", "replace all": "Replace all"});
 
+// Whether the code takes typing: not in Preview.
+const lock = new Compartment();
+
+export function lockCode(view: EditorView, locked: boolean) {
+  view.dispatch({effects: lock.reconfigure(EditorState.readOnly.of(locked))});
+}
+
 const extensions = [
-  keys, lineNumbers(), highlightActiveLineGutter(), problemMarks, highlightSpecialChars(), history(), drawSelection(), dropCursor(), EditorState.allowMultipleSelections.of(true),
+  lock.of([]), keys, lineNumbers(), highlightActiveLineGutter(), problemMarks, highlightSpecialChars(), history(), drawSelection(), dropCursor(), EditorState.allowMultipleSelections.of(true),
   indentOnInput(), indentUnit.of("  "), EditorState.tabSize.of(2), bracketMatching(), closeBrackets(), rectangularSelection(), highlightActiveLine(), highlightSelectionMatches({minSelectionLength: 2}),
   search({top: true}), words, completions, explanations, cpp(), theme, wrapping, placeholder("Write a sketch here, or pick one from Examples."),
   EditorView.contentAttributes.of({"aria-label": "Sketch", autocapitalize: "off", autocorrect: "off", spellcheck: "false"}),

@@ -27,6 +27,7 @@ import {wireDotAt} from "./wire-grid";
 import {boardSnapshot} from "./project/save-project";
 import {undo} from "./project/undo-redo";
 import AutorouteWorker from "./autoroute-worker?worker";
+import {isReadOnly} from "./read-only";
 
 // The autorouter in the editor: the Nets panel's Required connections wires every required net in
 // one click (Autoroute), or one net (its row's Route), with the settings the Autoroute settings
@@ -156,7 +157,7 @@ export function setAutorouteFromScratch(on: boolean) {
 // Routes the required nets `netIds` (all of them when absent) that the board doesn't wire yet, or
 // with `fromScratch` takes every wire off first and routes every required net again.
 export async function routeRequiredNets(netIds?: string[], fromScratch = false) {
-  if (AutorouteState.running) return;
+  if (isReadOnly() || AutorouteState.running) return;
   if (!RequirementsState.current?.nets.length) {
     await tell("Nothing to route", "The autorouter wires the board's required connections. List them first in the Nets panel's Required connections: add a net by clicking its pins, or use the board's wiring as it is.");
     return;
@@ -179,6 +180,7 @@ export async function routeRequiredNets(netIds?: string[], fromScratch = false) 
     if (lost && !await askConfirm("Route all from scratch?",
       `The board's wiring also connects ${lost === 1 ? "a pin" : `${lost} pins`} that no required net lists. Taking every wire off to route the required nets again leaves ${lost === 1 ? "it" : "them"} unconnected. Undo puts the board back as it is now.`,
       "Remove and route", true)) return;
+    if (isReadOnly()) return;
   }
   AutorouteState.running = {...(netIds ? {nets: netIds} : {}), ...(scratch ? {fromScratch: true} : {}), progress: 0};
   AutorouteState.last = undefined;
@@ -199,8 +201,8 @@ export async function routeRequiredNets(netIds?: string[], fromScratch = false) 
   } finally {
     AutorouteState.running = undefined;
   }
-  // Another project opened meanwhile: this run was for the one before.
-  if (!result || ProjectState.current?.id !== openProject?.id) {
+  // Another project opened meanwhile, or this one locked: nothing of the run goes on it.
+  if (!result || isReadOnly() || ProjectState.current?.id !== openProject?.id) {
     notifyEditorChanged();
     return;
   }
@@ -288,7 +290,7 @@ export function shownAutorouteOutcome(): AutorouteOutcome | undefined {
 // Whether the last run's wires can still be taken back with one Undo: nothing changed after them.
 export function canUndoAutoroute(): boolean {
   const change = AutorouteState.last?.change;
-  return !!change && HistoryState.changes[HistoryState.changeIndex] === change;
+  return !isReadOnly() && !!change && HistoryState.changes[HistoryState.changeIndex] === change;
 }
 
 export function undoAutoroute() {
@@ -302,7 +304,7 @@ export function undoAutoroute() {
 // one Undo still takes them (nothing changed after them), then the same nets are routed, from
 // scratch again if it was. With no run to repeat, as the choice beside Autoroute says.
 export async function routeAgain() {
-  if (AutorouteState.running) return;
+  if (isReadOnly() || AutorouteState.running) return;
   const last = AutorouteState.last;
   if (canUndoAutoroute()) undo();
   await routeRequiredNets(last?.nets, last ? !!last.fromScratch : AutorouteState.fromScratch);

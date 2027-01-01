@@ -4,7 +4,7 @@ import {isPcbBoard} from "../../project-file/board-kinds";
 import {CopperItem, pcbCopper} from "../../project-file/pcb/pcb-copper";
 import {CopperShape, MM_PER_GRID} from "../../project-file/pcb/copper";
 import {isTrace} from "../../project-file/wire-path";
-import {BoardView, isHovered, isSelected, soleSelected} from "../board-view";
+import {BoardView, isHovered, isSelected, handledItem} from "../board-view";
 import {INK} from "../ink";
 import type {Painter, Point} from "../painter/painter";
 import {PCB_BOTTOM_COPPER, PCB_BOTTOM_OPACITY, PCB_TOP_COPPER, PX_PER_MM, SELECTION_COLOR} from "../palette";
@@ -90,7 +90,7 @@ export function drawPcbCopper(painter: Painter, project: ProjectFile, view: Boar
     });
   }
   if (options.handles === false) return;
-  const sole = soleSelected(view);
+  const sole = handledItem(view);
   const handled = sole?.kind === "wire" ? project.wires[sole.index] : undefined;
   if (handled && isTrace(handled)) drawWireHandles(painter, handled);
 }

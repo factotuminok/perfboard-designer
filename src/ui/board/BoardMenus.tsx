@@ -29,6 +29,8 @@ function ContextMenu({menu}: {menu: Extract<BoardMenu, {kind: "actions"}>}) {
     ...(connect ? ["connect"] as const : []),
     ...MENU_ORDER.filter(a => available.includes(a)),
   ];
+  // Preview leaves some things nothing to offer.
+  if (!actions.length) return null;
   return (
     <PopupMenu id="contextMenu" x={menu.x} y={menu.y}>
       {actions.map(action => {

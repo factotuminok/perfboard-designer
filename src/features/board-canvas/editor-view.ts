@@ -10,6 +10,7 @@ import {ToolState} from "../../state/ToolState";
 import {ViewState} from "../../state/ViewState";
 import type {ProjectFile} from "../../project-file/project-file";
 import {PartState} from "../../state/PartState";
+import {isReadOnly} from "../read-only";
 import {isSeeThrough} from "../part-see-through";
 import {ratsnestView} from "../ratsnest-view";
 import type {BuildDrawing} from "../build-guide";
@@ -64,6 +65,7 @@ export function editorView(project: ProjectFile, building?: BuildDrawing): Board
     ...(BoardState.offBoardSpace ? {offBoardSpace: true} : {}),
     ...(HidePartsState.active ? {hideParts: true} : {}),
     selected: selectedItems(),
+    ...(isReadOnly() ? {handles: false as const} : {}),
     hovered: hoveredItems(),
     ...(seeThrough.length ? {seeThrough} : {}),
     ...(start ? {startHole: toGridPos(start)} : {}),

@@ -28,6 +28,7 @@ import {shallowEqual, useEditor} from "../hooks/use-editor";
 import {cx} from "../lib/class-names";
 import {ToPlaceList} from "../nets/ToPlaceList";
 import {importExtensions, importNetlistFromFile, importSources} from "../integrations/import-netlist";
+import {isReadOnly} from "../../features/read-only";
 
 // The right panel while the schematic is in front (the board's is NetsPanel.tsx): the schematic's
 // likely mistakes, how far the board has got with it (its parts to place, its nets wired), the
@@ -40,6 +41,7 @@ export function SchematicPanel() {
   const schematic = useEditor(() => SchematicState.current);
   const outOfStep = useEditor(() => SchematicState.outOfStep);
   const lit = useEditor(() => SchematicState.highlight?.key);
+  const readOnly = useEditor(isReadOnly);
   if (!schematic) return <NoSchematic/>;
   return (
     <div className="nets-panel schematic-panel">
@@ -48,7 +50,7 @@ export function SchematicPanel() {
         <span className="schematic-counts">{plural(schematic.symbols.length, "part")}</span>
       </div>
       <div id="schematicPanelBody" className="schematic-panel-body">
-        {outOfStep && <OutOfStep/>}
+        {outOfStep && !readOnly && <OutOfStep/>}
         <SchematicInspector/>
         <Checks schematic={schematic} lit={lit}/>
         <BoardProgress/>
@@ -145,6 +147,7 @@ function Checks({schematic, lit}: {schematic: SavedSchematic; lit?: string}) {
 }
 
 function ProblemAction({problem, schematic}: {problem: SchematicProblem; schematic: SavedSchematic}) {
+  const readOnly = useEditor(isReadOnly);
   const fix = (label: string, title: string, run: () => void) =>
     <button className="polarity-fix" title={title} onClick={() => {setSheet(undefined); run();}}>{label}</button>;
   const symbol = schematic.symbols.find(s => s.id === problem.symbols[0]);
@@ -154,6 +157,8 @@ function ProblemAction({problem, schematic}: {problem: SchematicProblem; schemat
     setSchematicTool({kind: "wire", points: [], clicks: []});
     wireClick(at, false);
   };
+  // Every fix changes the schematic.
+  if (readOnly) return null;
   if (problem.kind === "unconnected-pins" && symbol) {
     const pins = connectionsOf(schematic).unconnected.filter(p => p.symbolId === symbol.id);
     const open = pins[0];
@@ -275,6 +280,7 @@ function ProgressRow({label, done, of}: {label: string; done: number; of: number
 function BoardOnly() {
   const parts = useEditor(boardOnlyParts, shallowEqual);
   const name = useEditor(activeLayoutName);
+  const readOnly = useEditor(isReadOnly);
   if (!parts.length) return null;
   return (
     <details className="nets-fold schematic-board-only" open>
@@ -282,7 +288,7 @@ function BoardOnly() {
       <ul className="schematic-part-list">
         {parts.map(part => <BoardOnlyRow key={part.instanceId} part={part}/>)}
       </ul>
-      {parts.length > 1 && (
+      {parts.length > 1 && !readOnly && (
         <button className="schematic-add-all" onClick={addBoardPartsToSchematic}><Icon name="plus"/>Add them all to the schematic</button>
       )}
     </details>
@@ -292,13 +298,16 @@ function BoardOnly() {
 function BoardOnlyRow({part}: {part: Part}) {
   const name = part.kind === "ic" ? part.name : part.getDefinition()?.name ?? "Part";
   const where = useEditor(activeLayoutName);
+  const readOnly = useEditor(isReadOnly);
   return (
     <li className="schematic-part-row">
       <span className="schematic-part-ref">{part.ref}</span>
       <span className="schematic-part-name">{name}</span>
-      <button title="Place its symbol on the schematic: click where it goes" onClick={() => addBoardPartToSchematic(part)}>Add</button>
-      <button className="is-danger" title={`Delete it from the ${where}`} aria-label={`Delete ${part.ref} from the ${where}`}
-        onClick={() => void deleteBoardOnlyPart(part)}><Icon name="trash"/></button>
+      {!readOnly && <>
+        <button title="Place its symbol on the schematic: click where it goes" onClick={() => addBoardPartToSchematic(part)}>Add</button>
+        <button className="is-danger" title={`Delete it from the ${where}`} aria-label={`Delete ${part.ref} from the ${where}`}
+          onClick={() => void deleteBoardOnlyPart(part)}><Icon name="trash"/></button>
+      </>}
     </li>
   );
 }
@@ -349,20 +358,23 @@ function Nets({schematic, lit}: {schematic: SavedSchematic; lit?: string}) {
 function Actions() {
   const parts = useEditor(() => PartState.parts.length);
   const name = useEditor(activeLayoutName);
+  const readOnly = useEditor(isReadOnly);
   return (
     <div className="schematic-actions">
       <div className="schematic-subtitle">Schematic</div>
       <div className="reqs-actions">
         <button onClick={downloadSchematicSvg} title="The schematic as an SVG picture, sharp at any size"><Icon name="download"/>SVG</button>
         <button onClick={downloadSchematicPng} title="The schematic as a PNG picture"><Icon name="download"/>PNG</button>
-        <button title={`Draw it again from a ${importSources()} schematic's netlist (${importExtensions()})`}
-          onClick={() => void importNetlistFromFile()}>Import from {importSources()}…</button>
-        {parts > 0 && (
-          <button title={`Draw it again from the ${name}'s parts and wiring: what's drawn now goes`} onClick={() => void drawFromBoard()}>
-            Draw again from the {name}
-          </button>
-        )}
-        <button className="reqs-link reqs-remove" onClick={() => void removeSchematic()}>Delete schematic</button>
+        {!readOnly && <>
+          <button title={`Draw it again from a ${importSources()} schematic's netlist (${importExtensions()})`}
+            onClick={() => void importNetlistFromFile()}>Import from {importSources()}…</button>
+          {parts > 0 && (
+            <button title={`Draw it again from the ${name}'s parts and wiring: what's drawn now goes`} onClick={() => void drawFromBoard()}>
+              Draw again from the {name}
+            </button>
+          )}
+          <button className="reqs-link reqs-remove" onClick={() => void removeSchematic()}>Delete schematic</button>
+        </>}
       </div>
     </div>
   );

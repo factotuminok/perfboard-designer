@@ -15,6 +15,7 @@ import {
 } from "./schematic-view";
 import {commitPaste, deleteSchematicItems, editSchematicItem, stepBackSchematic} from "./schematic-actions";
 import {focusWorkspace} from "./workspace";
+import {isReadOnly} from "../read-only";
 
 // The schematic's pointer input: what a press, a drag and a click on its canvas do, for the
 // mouse, a pen and fingers alike. A drag across bare sheet pans it (Shift: a box selecting what it
@@ -59,10 +60,10 @@ function hover(e: PointerEvent) {
   const tool = SchematicState.tool.kind;
   const schematic = SchematicState.current;
   const reach = reachFor(e);
-  const pin = tool === "select" && schematic ? pinEndAt(schematic, point.x, point.y, Math.min(0.8, reach)) : undefined;
+  const pin = tool === "select" && schematic && !isReadOnly() ? pinEndAt(schematic, point.x, point.y, Math.min(0.8, reach)) : undefined;
   SchematicState.hovered = (tool === "select" || tool === "erase") && schematic && !pin ? itemAt(schematic, point.x, point.y, reach) : undefined;
   if (ViewState.spacePanHeld) setCursor("grab");
-  else if (tool === "select") setCursor(pin ? "crosshair" : SchematicState.hovered ? "move" : "default");
+  else if (tool === "select") setCursor(pin ? "crosshair" : SchematicState.hovered ? isReadOnly() ? "pointer" : "move" : "default");
   else setCursor("crosshair");
 }
 
@@ -109,7 +110,9 @@ function onPointerDown(e: PointerEvent) {
   // A selected segment has a handle at each end. Dragging a handle explicitly
   // reconnects that end, while a drag in the middle preserves both connections.
   const [picked] = SchematicState.selected;
-  if (!e.shiftKey && picked?.kind === "wire" && SchematicState.selected.length === 1) {
+  // Preview: no wire is drawn or taken off a pin, and nothing moves.
+  const locked = isReadOnly();
+  if (!locked && !e.shiftKey && picked?.kind === "wire" && SchematicState.selected.length === 1) {
     const wire = schematic.wires[picked.index];
     const end = wire && wireEndAt(wire, point.x, point.y, reach);
     if (end) {
@@ -118,7 +121,7 @@ function onPointerDown(e: PointerEvent) {
     }
   }
   // Out of a pin's end, a wire (not for a finger, whose drag pans: it has the wire tool).
-  const pin = !touch && !e.shiftKey ? pinEndAt(schematic, point.x, point.y, Math.min(0.8, reach)) : undefined;
+  const pin = !locked && !touch && !e.shiftKey ? pinEndAt(schematic, point.x, point.y, Math.min(0.8, reach)) : undefined;
   if (pin) {
     gesture = {
       ...drag, sheet: schematic, from: pin.pin.at, across: pin.pin.dir === "left" || pin.pin.dir === "right", symbolId: pin.symbol.id,
@@ -143,7 +146,7 @@ function onPointerDown(e: PointerEvent) {
     return;
   }
   // A finger moves only what's selected already; on anything else its drag pans, and a tap selects.
-  if (touch && !selected(item)) {
+  if (locked || (touch && !selected(item))) {
     gesture = {kind: "click", startX: e.clientX, startY: e.clientY, shift: false};
     return;
   }
@@ -381,7 +384,7 @@ function onPointerLeave() {
 
 function onDoubleClick(e: MouseEvent) {
   const schematic = SchematicState.current;
-  if (!schematic || SchematicState.tool.kind !== "select") return;
+  if (isReadOnly() || !schematic || SchematicState.tool.kind !== "select") return;
   const point = sheetPoint(e.clientX, e.clientY);
   const item = itemAt(schematic, point.x, point.y, sheetReach(8));
   if (item?.kind === "symbol") {

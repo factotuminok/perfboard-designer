@@ -38,6 +38,7 @@ import {undo} from "./project/undo-redo";
 import {fitToScreen} from "./zoom";
 import AutoplaceWorker from "./autoplace-worker?worker";
 import {isDrilledBoard} from "../project-file/board-kinds";
+import {isReadOnly} from "./read-only";
 
 // The auto-placer in the editor: To place's Auto-place puts every part waiting on the board in one
 // click (or one part, from its row), with the settings the Auto-place settings dialog keeps here.
@@ -158,7 +159,7 @@ function boardKey(project: ProjectFile): string {
 // Only switch layouts once the placer has a complete result. Stop, a failed run or a
 // concurrent edit must leave even hand-drawn wiring and strip cuts intact.
 export async function redoWholeLayout() {
-  if (AutoplaceState.running || AutorouteState.running) return;
+  if (isReadOnly() || AutoplaceState.running || AutorouteState.running) return;
   const project = boardSnapshot();
   const openProject = ProjectState.current;
   const source = project.schematic ? "schematic" : "parts list";
@@ -190,7 +191,7 @@ export function autoplaceParts(ids?: string[], seed = 1) {
 async function runAutoplace(scope: string[] | "whole" | undefined, seed: number) {
   const wholeLayout = scope === "whole";
   const ids = wholeLayout ? undefined : scope;
-  if (AutoplaceState.running || AutorouteState.running) return;
+  if (isReadOnly() || AutoplaceState.running || AutorouteState.running) return;
   const original = boardSnapshot();
   const project = wholeLayout ? forWholeLayout(original) : original;
   if (!partsToPlace(project.requirements, placedIds(project)).some(part => !ids || ids.includes(part.id))) {
@@ -221,8 +222,8 @@ async function runAutoplace(scope: string[] | "whole" | undefined, seed: number)
   } finally {
     AutoplaceState.running = undefined;
   }
-  // Another project opened meanwhile: this run was for the one before.
-  if (!result || ProjectState.current?.id !== openProject?.id) {
+  // Another project opened meanwhile, or this one locked: nothing of the run goes on it.
+  if (!result || isReadOnly() || ProjectState.current?.id !== openProject?.id) {
     notifyEditorChanged();
     return;
   }
@@ -335,7 +336,7 @@ export function shownAutoplaceOutcome(): AutoplaceOutcome | undefined {
 // the wiring the autorouter added straight after.
 export function canUndoAutoplace(): boolean {
   const change = AutoplaceState.last?.change;
-  if (!change) return false;
+  if (isReadOnly() || !change) return false;
   const top = HistoryState.changes[HistoryState.changeIndex];
   if (top === change) return true;
   return !!AutorouteState.last?.change && top === AutorouteState.last.change && HistoryState.changes[HistoryState.changeIndex - 1] === change;

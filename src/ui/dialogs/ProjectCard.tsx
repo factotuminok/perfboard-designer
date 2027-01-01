@@ -22,6 +22,7 @@ import {SERVER_SYNC} from "../../features/server/server-config";
 import {projectBuild} from "../../features/build-posts/build-posts";
 import {useEditor} from "../hooks/use-editor";
 import {isBreadboardBoard, isPcbBoard} from "../../project-file/board-kinds";
+import {isReadOnly} from "../../features/read-only";
 
 // One project in the Projects dialog: a picture of its board, its name, size and contents, and when
 // it was last edited, and, signed in, whether it's in the account too and shared. The card opens it;
@@ -104,6 +105,8 @@ export function ProjectCard({project, isOpen, mode, setMode, menuOpen, onToggleM
   const shared = useEditor(() => !!liveLinkOf(project.id));
   const onServer = useEditor(() => SERVER_SYNC && ServerSyncState.inStep.has(project.id));
   const blank = useEditor(() => ServerSyncState.blank.has(project.id));
+  // The open project's name can't change in Preview.
+  const locked = useEditor(() => isOpen && isReadOnly());
 
   const open = () => {
     if (!isOpen && !openProject(project.id)) return;
@@ -163,7 +166,7 @@ export function ProjectCard({project, isOpen, mode, setMode, menuOpen, onToggleM
       <button className="project-menu-btn" title="More actions" aria-label={`More actions for "${project.name}"`}
         aria-haspopup="menu" aria-expanded={menuOpen} onClick={onToggleMenu}>⋯</button>
       <div className="project-menu" role="menu" hidden={!menuOpen}>
-        <CardMenuItem icon="✎" label="Rename" onClick={fromMenu(() => setMode({kind: "rename", id: project.id}))}/>
+        {!locked && <CardMenuItem icon="✎" label="Rename" onClick={fromMenu(() => setMode({kind: "rename", id: project.id}))}/>}
         <CardMenuItem icon="⧉" label="Duplicate" onClick={fromMenu(() => {
           duplicateProject(project.id);
           onChanged();

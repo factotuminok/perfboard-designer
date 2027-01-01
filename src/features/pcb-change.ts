@@ -5,6 +5,7 @@ import type {ILine} from "../interfaces/line.interface";
 import {GridPos, wireGridPos} from "../project-file/grid";
 import {PcbSetupChange, withPcbSetup} from "../project-file/pcb/pcb-setup";
 import {linePoints} from "./line-path";
+import {isReadOnly} from "./read-only";
 
 // A change to the open PCB's sides, rules, plating or vias (project-file/pcb/pcb-setup.ts says what it
 // does to them), made as one undoable `set` of the board's setup, alone or with `also` in the same step
@@ -12,7 +13,7 @@ import {linePoints} from "./line-path";
 // pcb.ts so the tools may use it (they import nothing that draws).
 export function changePcbSetup(change: PcbSetupChange, also: IChange[] = []): boolean {
   const from = BoardState.setup;
-  if (!from.pcb) return false;
+  if (isReadOnly() || !from.pcb) return false;
   const pcb = withPcbSetup(from.pcb, change);
   const same = JSON.stringify(pcb) === JSON.stringify(from.pcb);
   if (same && !also.length) return false;

@@ -19,6 +19,7 @@ import {datasheetFor} from "../../parts/datasheets";
 import {selectedMicrocontroller} from "../../features/programs";
 import {openDatasheet} from "../lib/open-datasheet";
 import {openProgram} from "../program/program-store";
+import {isReadOnly} from "../../features/read-only";
 
 // What can be done to what's selected on the schematic, as a bar floating over its bottom edge,
 // as the board's selection bar: only what applies, so a finger has every action a key gives.
@@ -46,8 +47,16 @@ function selectedDatasheet() {
   return symbol && datasheetFor(symbol.part);
 }
 
+// Those that change nothing in the project, the only ones offered in Preview.
+const LOOKING: Partial<Record<Action, true>> = {program: true, show: true, datasheet: true};
+
 // What's selected, in a few words, and what applies to it.
 function selection(): {label: string; actions: Action[]} {
+  const {label, actions} = everyAction();
+  return {label, actions: isReadOnly() ? actions.filter(action => LOOKING[action]) : actions};
+}
+
+function everyAction(): {label: string; actions: Action[]} {
   const schematic = SchematicState.current;
   const selected = SchematicState.selected;
   if (!schematic || !selected.length || SchematicState.tool.kind !== "select") return {label: "", actions: []};

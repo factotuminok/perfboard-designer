@@ -6,6 +6,7 @@ import {ToolState} from "../state/ToolState";
 import {redrawCanvas} from "./draw-canvas";
 import {reportUsage} from "./analytics";
 import {isDrilledBoard} from "../project-file/board-kinds";
+import {isReadOnly} from "./read-only";
 
 // Perfboard or stripboard, and a stripboard's strip direction. Switching only changes how the
 // board is drawn and saved: wires, parts, marked holes and strip cuts all stay where they are.
@@ -24,7 +25,7 @@ export function mountsInUse() {
 
 // The Board section's switches: one undoable step.
 export function switchBoard(change: Partial<BoardSetup>) {
-  if (BoardState.setup.panels) return;
+  if (isReadOnly() || BoardState.setup.panels) return;
   const from = BoardState.setup;
   const to = {...from, ...change};
   // Keep the drills under fitted hardware when switching board types.

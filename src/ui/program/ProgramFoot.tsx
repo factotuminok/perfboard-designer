@@ -4,6 +4,8 @@ import {programOf, type ProgrammedPart} from "../../features/programs";
 import {Icon, type IconName} from "../components/Icon";
 import {cx} from "../lib/class-names";
 import {putProgram} from "./program-text";
+import {isReadOnly} from "../../features/read-only";
+import {useEditor} from "../hooks/use-editor";
 
 // The line along the program editor's foot: how things stand, how full the chip is and how fast it runs.
 
@@ -22,6 +24,7 @@ export function ProgramFoot({mcu, mhz, status, size}: {mcu: ProgrammedPart; mhz:
   const {part, board} = mcu;
   const {kind, says, act} = status;
   const sign = SIGNS[kind];
+  const readOnly = useEditor(isReadOnly);
   return (
     <footer className="program-foot">
       <p className={cx("program-status", `is-${kind}`)} role="status">
@@ -34,7 +37,7 @@ export function ProgramFoot({mcu, mhz, status, size}: {mcu: ProgrammedPart; mhz:
       {size && <Meter name="Memory" about="Its working memory (RAM), by what’s there from the start" used={size.ram} room={size.ramRoom}/>}
       <span className="program-chip" title={`Its chip: ${board.chip}`}>
         {board.clocks.length > 1 ? (
-          <select value={mhz} aria-label="How fast it runs" onChange={e => putProgram(part, {...programOf(part) ?? {code: ""}, clock: Number(e.target.value)})}>
+          <select value={mhz} aria-label="How fast it runs" disabled={readOnly} onChange={e => putProgram(part, {...programOf(part) ?? {code: ""}, clock: Number(e.target.value)})}>
             {[...new Set([...board.clocks, mhz])].sort((a, b) => a - b).map(clock => <option key={clock} value={clock}>{clock} MHz</option>)}
           </select>
         ) : `${mhz} MHz`}

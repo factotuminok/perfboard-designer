@@ -11,6 +11,7 @@ import {WorkspaceState} from "../../state/WorkspaceState";
 import {BoardState} from "../../state/BoardState";
 import {armedPick, pickSchematic, SchematicPick} from "../schematic/schematic-tool-picks";
 import {useSimulating} from "../simulation/SimulationLazy";
+import {isReadOnly} from "../../features/read-only";
 
 // The phone layout's toolbar along the bottom (hidden on wider screens): Select, Wire and Solder
 // pick a tool (on the schematic: Select, Wire and Label); Add, Nets and More slide up a sheet over
@@ -26,6 +27,8 @@ export function MobileNav() {
   const schematicTool = useEditor(armedPick);
   const breadboard = useEditor(() => BoardState.isBreadboard);
   const pcb = useEditor(() => BoardState.isPcb);
+  // Preview keeps Select, Nets and More.
+  const readOnly = useEditor(isReadOnly);
 
   const pickTool = (kind: "select" | "wire" | "solder") => {
     setSheet(undefined);
@@ -46,31 +49,37 @@ export function MobileNav() {
             <button className={cx(schematicTool === "select" && "active-mode")} onClick={() => pickOnSchematic("select")}>
               <Icon name="select" className="nav-icon"/><span>Select</span>
             </button>
-            <button className={cx(schematicTool === "wire" && "active-mode")} onClick={() => pickOnSchematic("wire")}>
-              <Icon name="wire" className="nav-icon"/><span>Wire</span>
-            </button>
-            <button className={cx(schematicTool === "net" && "active-mode")} onClick={() => pickOnSchematic("net")}>
-              <Icon name="net-label" className="nav-icon"/><span>Label</span>
-            </button>
+            {!readOnly && <>
+              <button className={cx(schematicTool === "wire" && "active-mode")} onClick={() => pickOnSchematic("wire")}>
+                <Icon name="wire" className="nav-icon"/><span>Wire</span>
+              </button>
+              <button className={cx(schematicTool === "net" && "active-mode")} onClick={() => pickOnSchematic("net")}>
+                <Icon name="net-label" className="nav-icon"/><span>Label</span>
+              </button>
+            </>}
           </>
         ) : (
           <>
             <button className={cx(tool === "select" && "active-mode")} onClick={() => pickTool("select")}>
               <Icon name="select" className="nav-icon"/><span>Select</span>
             </button>
-            <button className={cx(tool === "wire" && "active-mode")} onClick={() => pickTool("wire")}>
-              <Icon name="wire" className="nav-icon"/><span>Wire</span>
-            </button>
-            {!breadboard && (
+            {!readOnly && (
+              <button className={cx(tool === "wire" && "active-mode")} onClick={() => pickTool("wire")}>
+                <Icon name="wire" className="nav-icon"/><span>Wire</span>
+              </button>
+            )}
+            {!breadboard && !readOnly && (
               <button className={cx(tool === "solder" && "active-mode")} onClick={() => pickTool("solder")}>
                 <Icon name="solder-path" className="nav-icon"/><span>{pcb ? "Trace" : "Solder"}</span>
               </button>
             )}
           </>
         )}
-        <button {...sheetButton("add")} className={cx("nav-add", sheet === "add" && "active-mode")} aria-label="Add a part">
-          <span className="nav-add-disc"><Icon name="plus" className="nav-icon"/></span><span>Add</span>
-        </button>
+        {!readOnly && (
+          <button {...sheetButton("add")} className={cx("nav-add", sheet === "add" && "active-mode")} aria-label="Add a part">
+            <span className="nav-add-disc"><Icon name="plus" className="nav-icon"/></span><span>Add</span>
+          </button>
+        )}
         <button {...sheetButton("nets")}>
           <Icon name={simulating ? "wave" : building && !schematic ? "list-check" : "nets"} className="nav-icon"/>
           <span>{simulating ? "Scope" : building && !schematic ? "Steps" : "Nets"}</span>

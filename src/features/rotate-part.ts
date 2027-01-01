@@ -13,6 +13,7 @@ import type {PlacedStandardComponent} from "./standard-components/placed-standar
 import {GridPos, gridToPx, holesAlong, toGridPos} from "../project-file/grid";
 import {applyRotation} from "./part-rotation";
 import {isOffBoardPart, partRefusal, pinsRefusal} from "./off-board";
+import {isReadOnly} from "./read-only";
 
 // R and the selection's Rotate: the selected part turns a quarter turn clockwise, else the part
 // being placed (whose rotation goes with the placement), else the part under the pointer.
@@ -20,7 +21,7 @@ import {isOffBoardPart, partRefusal, pinsRefusal} from "./off-board";
 export function rotateSelectedPart() {
   // Several things selected: there's no one part to turn (and turning the one under the pointer
   // would drop the others from the selection).
-  if (SelectionState.isMany) return;
+  if (isReadOnly() || SelectionState.isMany) return;
   const selected = SelectionState.part;
   if (selected) {
     if (rotatePart(selected)) redrawCanvas();

@@ -4,6 +4,7 @@ import {PartState} from "../state/PartState";
 import {SelectionState} from "../state/SelectionState";
 import type {Part} from "../interfaces/placed-part.interface";
 import type {PlacedStandardComponent} from "./standard-components/placed-standard-component";
+import {isReadOnly} from "./read-only";
 
 // Parts in the wrong way round: the Nets panel lists those the supply rails show to be backwards
 // (src/project-file/polarity.ts, kept by board-nets.ts), and a polarized two-lead part turns round
@@ -16,6 +17,7 @@ export function canTurnRound(part: Part): part is PlacedStandardComponent {
 }
 
 export function turnPartRound(part: PlacedStandardComponent) {
+  if (isReadOnly()) return;
   const from = part.getAnchorDots();
   const to = [from[1], from[0]];
   part.setAnchorDots(to);

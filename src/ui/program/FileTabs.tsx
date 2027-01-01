@@ -15,11 +15,13 @@ interface FileTabsProps {
   // How many mistakes each file has.
   mistakes: ReadonlyMap<string, number>;
   onShow: (file: string) => void;
+  // No file added, renamed or deleted.
+  readOnly: boolean;
 }
 
 const names = (program: Program | undefined) => program?.files?.map(({name}) => name) ?? [];
 
-export function FileTabs({part, program, file, mistakes, onShow}: FileTabsProps) {
+export function FileTabs({part, program, file, mistakes, onShow, readOnly}: FileTabsProps) {
   const files = [MAIN_FILE, ...names(program)];
 
   const askName = (title: string, value: string, okLabel: string) => askText({
@@ -54,10 +56,10 @@ export function FileTabs({part, program, file, mistakes, onShow}: FileTabsProps)
     <div className="file-tabs" role="tablist" aria-label="Files of the sketch">
       {files.map(name => (
         <span key={name} className={cx("file-tab", name === file && "is-shown")}>
-          <button type="button" role="tab" aria-selected={name === file} onClick={() => onShow(name)} onDoubleClick={name === file && name !== MAIN_FILE ? rename : undefined}>
+          <button type="button" role="tab" aria-selected={name === file} onClick={() => onShow(name)} onDoubleClick={!readOnly && name === file && name !== MAIN_FILE ? rename : undefined}>
             {name}{!!mistakes.get(name) && <span className="count is-error" title={`${mistakes.get(name)} mistakes`}>{mistakes.get(name)}</span>}
           </button>
-          {name === file && name !== MAIN_FILE && (
+          {!readOnly && name === file && name !== MAIN_FILE && (
             <>
               <button type="button" className="file-act" title={`Rename ${name}`} aria-label={`Rename ${name}`} onClick={rename}><Icon name="pencil"/></button>
               <button type="button" className="file-act" title={`Delete ${name}`} aria-label={`Delete ${name}`} onClick={remove}><Icon name="x"/></button>
@@ -65,7 +67,7 @@ export function FileTabs({part, program, file, mistakes, onShow}: FileTabsProps)
           )}
         </span>
       ))}
-      {files.length <= MAX_PROGRAM_FILES && <button type="button" className="file-add" title="Another file for this sketch" aria-label="Add a file" onClick={add}><Icon name="plus"/></button>}
+      {!readOnly && files.length <= MAX_PROGRAM_FILES && <button type="button" className="file-add" title="Another file for this sketch" aria-label="Add a file" onClick={add}><Icon name="plus"/></button>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {SelectionState} from "../state/SelectionState";
 import {WorkspaceState} from "../state/WorkspaceState";
 import {editorVersion} from "./editor-events";
 import {requestRedraw} from "./redraw-request";
+import {isReadOnly} from "./read-only";
 
 // The programs in the project's microcontrollers, as its program editor (src/ui/program/) and what
 // copies parts change them. Undoing what's typed is the program editor's own, not the board's: a part
@@ -24,6 +25,7 @@ export function programOf(part: string): Program | undefined {
 /** Puts a program in a part, or takes it out. Returns false, leaving what was there, for one too long to
  *  keep. A caller handling keystrokes can defer the redraw without deferring the edit. */
 export function setProgram(part: string, program: Program | undefined, redraw = requestRedraw): boolean {
+  if (isReadOnly()) return false;
   const kept = keptProgram(program);
   if (program && !kept && (program.code.trim() || program.files?.length)) return false;
   if (JSON.stringify(kept) === JSON.stringify(programOf(part))) return true;

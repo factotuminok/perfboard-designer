@@ -1,6 +1,7 @@
 import {isNetlistFile, netlistExtensions, netlistSources, NetlistImport, readNetlistImport} from "../../features/integrations/netlist-import";
 import {pickFile} from "../lib/pick-file";
 import {openDialog} from "../dialogs/dialog-store";
+import {isReadOnly} from "../../features/read-only";
 
 // The ways into importing a schematic's netlist (src/features/integrations/), for the rest of the UI:
 // the File menu, Required connections, the empty board's card and a dropped file call these, and
@@ -23,6 +24,8 @@ export async function importNetlistFromFile() {
 
 // Opens a netlist file in the import; a file that isn't one is said so.
 export async function importNetlistFile(file: File, from: NetlistImport["from"]) {
+  // Nothing to import into in Preview, as the status over the board says.
+  if (isReadOnly()) return;
   let text: string;
   try {
     text = await file.text();

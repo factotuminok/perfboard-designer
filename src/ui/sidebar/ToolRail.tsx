@@ -10,6 +10,7 @@ import {WorkspaceState} from "../../state/WorkspaceState";
 import {layoutStore, toggleSheet} from "../layout/layout-store";
 import {useStore} from "../lib/store";
 import {SchematicToolRail} from "../schematic/SchematicToolRail";
+import {isReadOnly} from "../../features/read-only";
 
 // The tool rail along the left edge (wider screens; a phone has its bottom toolbar): what a click
 // on the board does. The modes first, then the two that draw: wires and solder paths. Cut exists
@@ -50,6 +51,9 @@ function pick(tool: RailTool) {
 // The board's, or while the schematic is in front, the schematic's.
 export function ToolRail() {
   const schematic = useEditor(() => WorkspaceState.focus === "schematic");
+  // Every tool but Select changes the project, and with it alone there's nothing to pick.
+  const readOnly = useEditor(isReadOnly);
+  if (readOnly) return null;
   return schematic ? <SchematicToolRail/> : <BoardToolRail/>;
 }
 

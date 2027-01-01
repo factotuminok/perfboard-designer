@@ -9,6 +9,7 @@ import {ProjectState} from "../../state/ProjectState";
 import {Modal} from "../components/Modal";
 import {SegmentedControl} from "../components/SegmentedControl";
 import {closeDialog} from "./dialog-store";
+import {isReadOnly} from "../../features/read-only";
 
 // The project's description: what the board is and how it works, saved with it and carried by its
 // share links. It opens on the text when there is some, as someone who was sent the board wants to
@@ -26,7 +27,9 @@ const MODES: {value: Mode; label: string}[] = [{value: "read", label: "Read"}, {
 
 export function DescriptionDialog({onClose}: {onClose: () => void}) {
   const [draft, setDraft] = useState(() => DescriptionState.current ?? "");
-  const [mode, setMode] = useState<Mode>(() => DescriptionState.current ? "read" : "write");
+  // In Preview it's only read.
+  const readOnly = isReadOnly();
+  const [mode, setMode] = useState<Mode>(() => DescriptionState.current || readOnly ? "read" : "write");
   // The board can't change while the dialog is open.
   const [findMention] = useState(() => partMentions(boardSnapshot()));
 
@@ -55,7 +58,7 @@ export function DescriptionDialog({onClose}: {onClose: () => void}) {
   return (
     <Modal title={ProjectState.current?.name ? `Description: ${ProjectState.current.name}` : "Description"} className="description-card" onClose={close}>
       <div className="modal-body">
-        <SegmentedControl id="descriptionMode" options={MODES} value={mode} onChange={setMode}/>
+        {!readOnly && <SegmentedControl id="descriptionMode" options={MODES} value={mode} onChange={setMode}/>}
         {mode === "write" ? (
           <>
             <textarea className="description-input" rows={12} autoFocus maxLength={MAX_DESCRIPTION_LENGTH} aria-label="Description"
@@ -74,7 +77,7 @@ export function DescriptionDialog({onClose}: {onClose: () => void}) {
             if (ref) findOnBoard(ref);
           }} dangerouslySetInnerHTML={{__html: descriptionHtml(draft, findMention)}}/>
         ) : (
-          <p className="share-note">Nothing here yet. Switch to Write to say what this board is and how it works.</p>
+          <p className="share-note">{readOnly ? "Nothing here yet." : "Nothing here yet. Switch to Write to say what this board is and how it works."}</p>
         )}
       </div>
       <div className="modal-footer">

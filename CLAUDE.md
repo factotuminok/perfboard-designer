@@ -1429,6 +1429,16 @@ one `BoardModel`'s pieces, `camera-path.ts` and `film.ts` film it, `take.ts` run
 Changing how parts or wires are modelled: `cast.ts` counts on `partObject()`, `wireObject()`, the "Solder joints" group's instances and `PLUGGED_IN`. The editor's side is
 `src/features/build-video.ts`, `VideoDialog.tsx` and `VideoOptionsFields.tsx`.
 
+**Edit and Preview**: a project is in one of two modes, kept per project in this browser
+(`project-mode:<id>`, never in its file; `src/features/project/project-mode.ts` switches it, the
+header's `ModeSwitch` or I). In Preview nothing saved in the project may change. `isReadOnly()`
+(`src/features/read-only.ts`) is the one answer, and **every new way to change a project must ask
+it first**, where the change starts, before any state is touched (`HistoryState.record` is too
+late); that includes automatic writes (schematic and layout syncs) and work that finishes later
+(workers, dialogs left open). `saveNow()` is the backstop: it refuses a changed file in Preview and
+puts the stored one back, but it reports a missed gate rather than replacing one. Changes from
+outside (another tab, sync) still load. The UI hides editing controls for clarity only.
+
 **Canvas coordinates**: mouse events are mapped to canvas drawing-space coordinates via
 `Canvas.toDrawingCoordinates(e)`, which accounts for CSS scaling of the canvas element (its
 rendered size vs. its `width`/`height` attributes) and the solder side's mirroring, or while the 3D board shows asks it

@@ -19,6 +19,7 @@ import {REFUSED_COLOR} from "../tools/tool";
 import {isDragging} from "../component-drag";
 import {wireDragFrom, wireDragKind, wireDragRoute} from "../wire-drag";
 import {isReshaping} from "../wire-reshape";
+import {isReadOnly} from "../read-only";
 import {isBoxSelecting, selectionBox} from "../box-select";
 import {linePoints} from "../line-path";
 import {pickToMark} from "./board-3d-input";
@@ -98,7 +99,7 @@ export function marks3d(project: ProjectFile): BoardMarks {
   if (box) marks.box = box;
   // The one selected wire's handles, to bend it by.
   const line = SelectionState.line;
-  if (line && tool.kind === "select") marks.handles = linePoints(line).map(wireGridPos);
+  if (line && tool.kind === "select" && !isReadOnly()) marks.handles = linePoints(line).map(wireGridPos);
   return marks;
 }
 

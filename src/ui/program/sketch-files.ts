@@ -1,5 +1,6 @@
 import {askConfirm, tell} from "../../features/ask-dialog";
 import {microcontrollers, programOf, type ProgrammedPart, selectedMicrocontroller} from "../../features/programs";
+import {isReadOnly} from "../../features/read-only";
 import {ProjectState} from "../../state/ProjectState";
 import {fileNameProblem, MAX_PROGRAM_FILES, type Program, type ProgramFile} from "../../project-file/programs";
 import {sketchDownload} from "../../project-file/sketch-download";
@@ -15,6 +16,7 @@ const main = ({name, code}: ProgramFile) => /\.(?:ino|pde)$/i.test(name) && /\bs
 /** Puts a sketch's files in a microcontroller: the one named, else the one whose program shows, the one
  *  selected or the project's first. A sketch takes the place of the one there; other files join it. */
 export async function takeSketchFiles(files: readonly File[], part?: string) {
+  if (isReadOnly()) return;
   if (files.length > MAX_PROGRAM_FILES + 1) return tell("Too many files", `A sketch can have up to ${MAX_PROGRAM_FILES} other files.`);
   const all = microcontrollers();
   const shown = programStore.get();
@@ -35,7 +37,7 @@ export async function takeSketchFiles(files: readonly File[], part?: string) {
   const replacesCode = sketch && before?.code.trim() && before.code !== sketch.code;
   if ((replacesCode || replacesFiles) && !await askConfirm(`Replace code in ${mcu.ref}?`,
     sketch ? `${sketch.name} replaces the sketch and its other files.` : "Files with matching names will be replaced.", "Replace")) return;
-  if (ProjectState.current?.id !== project || programOf(mcu.part) !== before) return;
+  if (isReadOnly() || ProjectState.current?.id !== project || programOf(mcu.part) !== before) return;
   const program: Program = {...before, code: sketch?.code ?? before?.code ?? ""};
   delete program.files;
   if (left.length + others.length) program.files = [...left, ...others];

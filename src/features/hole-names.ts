@@ -6,6 +6,7 @@ import {reportUsage} from "./analytics";
 import {GridPos} from "../project-file/grid";
 import {holeName, keptHoleNames, NamedBoard, sameHoleNames} from "../project-file/hole-names";
 import type {SavedHoleNames} from "../project-file/project-file";
+import {isReadOnly} from "./read-only";
 
 // The open board's hole names: the usual ones (rows lettered from A at the top, columns numbered
 // from 1 at the left) or, for a board printed another way or cut from a bigger one, its own
@@ -29,7 +30,7 @@ export function openHoleName(at: GridPos): string {
 export function setHoleNames(names: SavedHoleNames | undefined) {
   const from = BoardState.holeNames;
   const to = keptHoleNames(names);
-  if (sameHoleNames(from, to)) return;
+  if (isReadOnly() || sameHoleNames(from, to)) return;
   BoardState.holeNames = to;
   HistoryState.record({type: "set", kind: "hole-names", from, to});
   redrawCanvas();

@@ -9,6 +9,7 @@ import {cx} from "../lib/class-names";
 import {useStore} from "../lib/store";
 import {breadboardSides, inset} from "./board-inset";
 import {pointedBreadboard} from "./pointed-breadboard";
+import {isReadOnly} from "../../features/read-only";
 
 // Round the breadboards on the canvas, a slot in every place another could go: a strip along their right
 // end or under them, or all of a place left free among them. A click puts one there. On a phone, whose
@@ -18,6 +19,8 @@ export function AddBreadboardSlots() {
   const setup = useEditor(() => BoardState.breadboard);
   const insets = useEditor(() => BoardState.isBreadboard ? freeSpots(BoardState.breadboard).map(spot => slotInset(BoardState.breadboard, spot)) : [], shallowEqual);
   const pointed = useStore(pointedBreadboard, state => state.spot);
+  const readOnly = useEditor(isReadOnly);
+  if (readOnly) return null;
   return (
     <>
       {freeSpots(setup).map((spot, i) => {

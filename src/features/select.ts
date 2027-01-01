@@ -21,6 +21,7 @@ import {navigationOverride, ViewDrag} from "./board-navigation";
 import {scrollNavigation} from "./board-scroll";
 import {buildClickAt, buildModeHasBoard, setBuildEditing, setBuildMode} from "./build-mode";
 import {BuildState} from "../state/BuildState";
+import {isReadOnly} from "./read-only";
 
 // Board input: routes left clicks to the active tool (src/features/tools/), and owns panning,
 // the right-click context menu, Escape and Enter. Mouse and pen come through here
@@ -114,6 +115,8 @@ export function pressBoard(e: MouseEvent) {
   hideBoardMenus();
   const {x, y} = Canvas.toDrawingCoordinates(e);
   const tool = ToolState.active;
+  // Only Select changes nothing.
+  if (isReadOnly() && tool.kind !== "select") return;
   if (!behaviorOf(tool).onPointerDown(tool, {x, y, hoverDot: DotState.hoverDot, keepArmed: e.shiftKey, bendOnly: e.shiftKey})) {
     // A placement tool clicked away from any pad: plain selection instead. The wire tool
     // doesn't pick parts up, so a slightly-off click near a pin can't grab the whole part
@@ -166,6 +169,13 @@ export function boardMouseDown(e: PointerEvent) {
   if (addsToSelection(e)) {
     hideBoardMenus();
     pendingBox = {clientX: e.clientX, clientY: e.clientY, from: {x, y}};
+    return;
+  }
+
+  // Preview: nothing is picked up, so a press anywhere is a click or a drag that pans.
+  if (isReadOnly() && canPickUpParts()) {
+    hideBoardMenus();
+    pendingPan = {clientX: e.clientX, clientY: e.clientY, event: e};
     return;
   }
 
@@ -258,7 +268,9 @@ function onPointerUp(e: PointerEvent) {
     // Released without moving: it was a plain click after all.
     const {event} = pendingPan;
     pendingPan = undefined;
-    clickBareBoard(event);
+    // In Preview a press on a part waited here too: the click selects it.
+    if (isReadOnly() && !buildModeHasBoard()) clickBoard(event);
+    else clickBareBoard(event);
   }
   if (pendingWire) {
     const {event} = pendingWire;
@@ -386,6 +398,7 @@ export function cancelPlacement() {
 
 // Enter completes what the active tool is building: a wire ends at its last bend.
 export function finishActiveTool() {
+  if (isReadOnly()) return;
   const tool = ToolState.active;
   if (!behaviorOf(tool).finish?.(tool)) return;
   redrawCanvas();

@@ -12,6 +12,7 @@ import {findDotAt} from "./dot-lookup";
 import {redrawCanvas} from "./draw-canvas";
 import {distanceAlong} from "./line-path";
 import {splitWiresAt} from "./wire-merge";
+import {isReadOnly} from "./read-only";
 
 // Connect to wire: joins the jumpers running over a hole to what's in it. A jumper joins only the
 // holes at its two ends, so a lead, a pin or another jumper's end in a hole it passes over isn't
@@ -44,7 +45,7 @@ function jumpersOver(dot: IDot): ILine[] {
 
 // Whether a jumper passes over `dot` without joining what's in it.
 export function canConnectWiresAt(dot: IDot): boolean {
-  return jumpersOver(dot).length > 0;
+  return !isReadOnly() && jumpersOver(dot).length > 0;
 }
 
 // The one pin of `part` that a jumper passes over, if there's exactly one: where Connect to wire
@@ -60,6 +61,7 @@ export function partPinUnderWire(part: Part): IDot | undefined {
 
 // Cuts the jumpers passing over `dot` in two there, joining them to what's in it: one undoable step.
 export function connectWiresAt(dot: IDot) {
+  if (isReadOnly()) return;
   const removed: ILine[] = [];
   const added: ILine[] = [];
   for (const face of new Set(jumpersOver(dot).map(faceOf))) {

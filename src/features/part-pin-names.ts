@@ -9,6 +9,7 @@ import {advancedPinCount} from "../parts/part-geometry";
 import {keptPinNames, PinNames} from "../parts/pin-names";
 import type {Part} from "../interfaces/placed-part.interface";
 import {withSyncedSchematic} from "./schematic/schematic-document";
+import {isReadOnly} from "./read-only";
 
 // A fixed-pin part's own pin names: a JST connector whose pins carry +5V and GND, a header whose
 // pins are RS and EN. Only the placed part is renamed (SavedAdvancedComponent.pinDescription), so
@@ -29,7 +30,7 @@ export function setPartPinNames(part: PlacedAdvancedComponent, names: readonly s
   // to what the part is called by default stops being an override. Kept as a saved file keeps
   // them (keptPinNames), so what's set here is what the board has after it's saved and reopened.
   const def = catalogDefinitionFor(part);
-  if (!def) return;
+  if (isReadOnly() || !def) return;
   const typed = Object.fromEntries(names.map((name, i) => [i + 1, name]));
   const to = keptPinNames(typed, def, advancedPinCount(def, part.rows, part.cols));
   const from = part.pinDescription;

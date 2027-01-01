@@ -17,6 +17,7 @@ import {BoardState} from "../../state/BoardState";
 import {reportUsage} from "../analytics";
 import {breadboardHole, BreadboardSetup} from "../../project-file/breadboard";
 import {copperOnBoard} from "../../project-file/pcb/pcb-board";
+import {isReadOnly} from "../read-only";
 
 // The board's size in holes, as the Board section shows it.
 export function boardSize(): {cols: number; rows: number} {
@@ -68,7 +69,7 @@ const plus = ([col, row]: GridPos, [dc, dr]: GridPos): GridPos => [col + dc, row
 // too). Whatever falls off the new board (or out of the new space) is removed, after asking.
 // Resolves false if the size isn't one or the user cancelled.
 export async function resizeBoard(cols: number, rows: number, space = BoardState.offBoardSpace): Promise<boolean> {
-  if (!(cols > 0 && rows > 0 && space >= 0)) return false;
+  if (isReadOnly() || !(cols > 0 && rows > 0 && space >= 0)) return false;
   space = Math.min(Math.round(space), MAX_OFF_BOARD_SPACE);
   const old = boardSize();
   if (BoardState.setup.panels && (cols !== old.cols || rows !== old.rows)) return false;
@@ -97,6 +98,7 @@ export async function resizeBoard(cols: number, rows: number, space = BoardState
         ? {title: "Shrink the space round the board?", message: `This will remove ${what} that no longer fit in the space round the board. Undo restores them.`, action: "Shrink"}
         : {title: "Remove the off-board parts?", message: `Turning off the space round the board will remove ${what} off the board. Undo restores them.`, action: "Remove"};
     if (!await askConfirm(question.title, question.message, question.action, true)) return false;
+    if (isReadOnly()) return false;
   }
 
   // Rebuild on an independent grid so earlier edits keep their original anchors.

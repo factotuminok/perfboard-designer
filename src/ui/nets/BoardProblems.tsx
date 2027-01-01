@@ -11,6 +11,7 @@ import {useEditor} from "../hooks/use-editor";
 import {cx} from "../lib/class-names";
 import {PartIcon} from "./PinList";
 import {partInfo} from "./part-info";
+import {isReadOnly} from "../../features/read-only";
 
 // The board's problems (src/project-file/board-checks.ts), the same the MCP server's
 // validate_project reports, at the same levels, in people's words (problem-text.ts). Problems
@@ -26,6 +27,7 @@ const OWN_FOLD = new Set<ProblemKind>(["backwards", "loose-pins", "stray-wires"]
 export function BoardProblems({problems, project}: {problems: BoardProblem[]; project: ProjectFile}) {
   const [open, setOpen] = useState(true);
   const lit = useEditor(litProblem);
+  const readOnly = useEditor(isReadOnly);
   const shown = problems.filter(problem => problem.level !== "note" && !OWN_FOLD.has(problem.kind))
     // Errors first, each kept in the checker's order.
     .sort((a, b) => Number(b.level === "error") - Number(a.level === "error"));
@@ -42,7 +44,7 @@ export function BoardProblems({problems, project}: {problems: BoardProblem[]; pr
         <details className={cx("nets-fold polarity-fold problems-fold", errors > 0 && "has-errors")} open={open}
           onToggle={e => setOpen(e.currentTarget.open)}>
           <summary>{shown.length === 1 ? "1 problem" : `${shown.length} problems`}</summary>
-          {outdated > 1 && (
+          {outdated > 1 && !readOnly && (
             <button type="button" className="polarity-fix" title="One step, which Undo takes back" onClick={() => fixFootprints()}>
               Update all {outdated} footprints
             </button>
@@ -62,6 +64,7 @@ export function BoardProblems({problems, project}: {problems: BoardProblem[]; pr
 
 function ProblemRow({problem, project, lit}: {problem: BoardProblem; project: ProjectFile; lit: boolean}) {
   const text = problemText(problem, project);
+  const readOnly = useEditor(isReadOnly);
   const parts = partInfo(project);
   const id = problem.kind === "esp32-header-width" ? project.placedIcs.find(p => p.ref === problem.ref)?.instanceId : undefined;
   const outdated = problem.kind === "footprint-outdated" ? project.placedAdvancedComponents.find(p => p.ref === problem.ref) : undefined;
@@ -82,11 +85,11 @@ function ProblemRow({problem, project, lit}: {problem: BoardProblem; project: Pr
       </button>
       {outdated && correction && (
         <div className="width-actions">
-          <button type="button" className="polarity-fix" title="Undo takes it back" onClick={() => fixFootprints([outdated.ref])}>Update footprint</button>
+          {!readOnly && <button type="button" className="polarity-fix" title="Undo takes it back" onClick={() => fixFootprints([outdated.ref])}>Update footprint</button>}
           <a className="polarity-fix" href={correction.source.url} target="_blank" rel="noopener noreferrer" title={correction.source.title}>Source</a>
         </div>
       )}
-      {id && (
+      {id && !readOnly && (
         <div className="width-actions">
           <button type="button" className="polarity-fix" onClick={() => fixEsp32Width(id, 11)}>Fix to 11 columns</button>
           <button type="button" className="polarity-fix" onClick={() => fixEsp32Width(id, 10)}>Keep 10 columns</button>

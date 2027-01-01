@@ -35,6 +35,7 @@ import type {IconName} from "../components/Icon";
 import {SchematicState} from "../../state/SchematicState";
 import {WorkspaceState} from "../../state/WorkspaceState";
 import {addBoardPartToSchematic, showPartsInSchematic} from "../../features/schematic/schematic-actions";
+import {isReadOnly} from "../../features/read-only";
 
 // What can be done to the selected part, wire or pad, or to several parts and wires. The selection
 // bar over the board and the context menu offer the same actions, each only where it applies.
@@ -78,8 +79,14 @@ export const ACTIONS: Record<SelectionAction, {icon: IconName; label: string; ti
 // Offered in the context menu only, not on the selection bar.
 export const MENU_ONLY: readonly SelectionAction[] = ["length"];
 
-// The actions that apply to the selection, in the selection bar's order.
+// Those that change nothing in the project, the only ones offered in Preview.
+const LOOKING: Partial<Record<SelectionAction, true>> = {
+  program: true, zoom: true, datasheet: true, "in-schematic": true, "see-through": true, "make-solid": true, "select-more": true,
+};
+
+// The wires that can be started from a hole.
 export function routeActions(dot: IDot): SelectionAction[] {
+  if (isReadOnly()) return [];
   if (BoardState.isBreadboard) return wireEndHole(dot) ? ["wire"] : [];
   // On a PCB the solder path tool draws copper traces.
   return dot.offBoard ? ["wire"] : ["wire", BoardState.isPcb ? "trace" : "solder"];
@@ -100,7 +107,13 @@ function seeThroughActions(): SelectionAction[] {
   return [...(solid.length ? ["see-through" as const] : []), ...(seeThrough.length ? ["make-solid" as const] : [])];
 }
 
+// The actions that apply to the selection, in the selection bar's order.
 export function availableActions(): SelectionAction[] {
+  const actions = selectionActions();
+  return isReadOnly() ? actions.filter(action => LOOKING[action]) : actions;
+}
+
+function selectionActions(): SelectionAction[] {
   const selection = SelectionState.current;
   if (!selection) return SelectionState.adding ? ["select-more"] : [];
   if (selection.kind === "many") return [...seeThroughActions(), "duplicate", "select-more", "delete"];

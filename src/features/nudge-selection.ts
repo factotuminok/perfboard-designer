@@ -10,6 +10,7 @@ import {buildDotIndex} from "./dot-lookup";
 import {redrawCanvas} from "./draw-canvas";
 import {linePoints} from "./line-path";
 import {isReshaping} from "./wire-reshape";
+import {isReadOnly} from "./read-only";
 
 // Moving the selected parts and wires one hole at a time with the arrow keys: the same step as
 // dragging them by one hole, so the same rule (nothing goes off the board) and one undoable step.
@@ -17,7 +18,7 @@ import {isReshaping} from "./wire-reshape";
 // Whether an arrow key moves the selection: parts or wires are selected in Select mode, and
 // nothing is being dragged or bent. Otherwise the key does what it would (scrolls the page).
 export function canNudge(): boolean {
-  return ToolState.active.kind === "select" && !BuildState.on && !isDragging() && !isReshaping()
+  return ToolState.active.kind === "select" && !isReadOnly() && !BuildState.on && !isDragging() && !isReshaping()
     && movableParts(SelectionState.parts).length + SelectionState.lines.length > 0;
 }
 

@@ -11,8 +11,10 @@ import {linePoints} from "./line-path";
 import {activeLayout, getSaveJson} from "./project/save-project";
 import {applyAndRecord} from "./project/undo-redo";
 import {resetInteraction} from "./reset-interaction";
+import {isReadOnly} from "./read-only";
 
 export function fixEsp32Width(id: string, columns: 10 | 11) {
+  if (isReadOnly()) return;
   const before = getSaveJson();
   const after = resolveEsp32Width(before, id, columns);
   const blocked = () => tell("Couldn’t change ESP32 spacing", "Nothing changed. Check for obstacles and wiring beside both headers on the board and breadboard.");

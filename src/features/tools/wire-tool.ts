@@ -15,6 +15,7 @@ import {padAt} from "../trace-pads";
 import {mmToMil} from "../../project-file/pcb/rules";
 import {drawRefusal, drawStartMarker, REFUSED_COLOR, START_MARKER_COLOR, ToolBehavior} from "./tool";
 import {wireEndHole, wireEndRefusal} from "../breadboard-holes";
+import {isReadOnly} from "../read-only";
 
 // A solder path is solder on the board's copper: it can't reach a place off the board (IDot.offBoard), and
 // nor can a PCB's trace (which may lie between holes).
@@ -80,7 +81,7 @@ export function routeWire(points: IDot[], style: WireStyle, replacing?: ILine, n
   const [start, end] = [route[0], route[route.length - 1]];
   // A trace's ends may lie between holes and it joins by its copper, so it never splits or carries on a wire.
   const trace = style.kind === "trace";
-  if (route.length < 2 || start === end || (trace ? samePlace(start, end) || route.some(dot => dot.offBoard) : start.noHole || end.noHole)) return undefined;
+  if (isReadOnly() || route.length < 2 || start === end || (trace ? samePlace(start, end) || route.some(dot => dot.offBoard) : start.noHole || end.noHole)) return undefined;
   if (BoardState.isBreadboard && (style.kind === "solder" || style.side === "bottom"
     || wireEndHole(start, replacing) !== start || wireEndHole(end, replacing) !== end)) return undefined;
 

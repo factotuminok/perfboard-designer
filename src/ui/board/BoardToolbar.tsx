@@ -22,6 +22,7 @@ import {useStore} from "../lib/store";
 import {cx} from "../lib/class-names";
 import {layoutStore, toggleFocusMode} from "../layout/layout-store";
 import {StatusBadge} from "./StatusBadge";
+import {isReadOnly} from "../../features/read-only";
 
 // The board's views, as the picker lists them: the layout first, the normal view to come back to.
 const VIEWS: {view: BoardViewName; id: string; icon: IconName; label: string; title: string; badge?: string}[] = [
@@ -40,7 +41,8 @@ export function BoardToolbar() {
   const placing = useEditor(() => isPlacementTool(ToolState.active));
   const solderSide = useEditor(() => ViewState.solderSide);
   // With something selected the selection bar says what; else the solder side says how to use it.
-  const quiet = useEditor(() => ToolState.active.kind === "select" && (!ViewState.solderSide || SelectionState.current !== undefined || SelectionState.adding));
+  const quiet = useEditor(() => !isReadOnly() && ToolState.active.kind === "select" && (!ViewState.solderSide || SelectionState.current !== undefined || SelectionState.adding));
+  const readOnly = useEditor(isReadOnly);
   const board3d = useEditor(() => ViewState.board3d);
   const shownView = useEditor(shownBoardView);
   const zoom = useEditor(() => Math.round(ViewState.zoom * 100));
@@ -70,10 +72,12 @@ export function BoardToolbar() {
           hidden={!placing} onClick={cancelPlacement}/>
       </div>
       <div className="bar-groups">
-        <div className="bar-group">
-          <BarButton id="backBtn" icon="undo" title={`Undo (${modifier}+Z)`} ariaLabel="Undo" disabled={!undoable} onClick={undo}/>
-          <BarButton id="forwardBtn" icon="redo" title={`Redo (${modifier}+Y or ${modifier}+Shift+Z)`} ariaLabel="Redo" disabled={!redoable} onClick={redo}/>
-        </div>
+        {!readOnly && (
+          <div className="bar-group">
+            <BarButton id="backBtn" icon="undo" title={`Undo (${modifier}+Z)`} ariaLabel="Undo" disabled={!undoable} onClick={undo}/>
+            <BarButton id="forwardBtn" icon="redo" title={`Redo (${modifier}+Y or ${modifier}+Shift+Z)`} ariaLabel="Redo" disabled={!redoable} onClick={redo}/>
+          </div>
+        )}
         <div className="bar-group">
           <BarButton id="zoomOutBtn" icon="zoom-out" title="Zoom out (-)" ariaLabel="Zoom out" onClick={zoomOut}/>
           {!board3d && <span id="zoomLevelText" className="zoom-level">{zoom}%</span>}

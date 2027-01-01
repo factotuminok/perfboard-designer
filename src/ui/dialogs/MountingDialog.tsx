@@ -9,6 +9,7 @@ import {buildChanged} from "../../features/build-guide";
 import {HistoryState} from "../../state/HistoryState";
 import {Modal} from "../components/Modal";
 import {cx} from "../lib/class-names";
+import {isReadOnly} from "../../features/read-only";
 
 const choices: Record<Mounting, [string, string]> = {
   top: ["Component side", "Face the header up and solder its pins on the underside."],
@@ -64,7 +65,7 @@ export function MountingDialog({part, onClose}: {part: RotatablePart; onClose: (
   });
   const editable = !blocked || orientable;
   const save = () => {
-    if (editable && (selected !== current || upright !== !!wasUpright)) {
+    if (!isReadOnly() && editable && (selected !== current || upright !== !!wasUpright)) {
       const mounting = selected === current ? part.mounting : selected === options[0] ? undefined : selected;
       const from = {mounting: part.mounting, upright: wasUpright};
       const to = {mounting, upright: upright ? true as const : undefined};

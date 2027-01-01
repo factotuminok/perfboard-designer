@@ -6,6 +6,7 @@ import {partsToPlace, transposePlannedBlock} from "../../project-file/requiremen
 import {plannedPartValue} from "../../project-file/part-list";
 import {SchematicState} from "../../state/SchematicState";
 import {turnPlannedSymbol} from "../schematic/schematic-document";
+import {isReadOnly} from "../read-only";
 
 // What the placement tools do for a part placed from the Nets panel's To place list (an imported
 // netlist's parts, parts-to-place.ts): the new part is the required one, with its identity, ref,
@@ -35,7 +36,7 @@ export function applyPlan(part: Part, planned: PlannedPlacement) {
 // turned, and the requirements follow it.
 export function commitPlannedTurn(planned: PlannedPlacement) {
   const plan = planned.part;
-  if (plan.kind !== "advanced-component" || !plan.rows || !plan.cols || !planned.rows || !planned.cols) return;
+  if (isReadOnly() || plan.kind !== "advanced-component" || !plan.rows || !plan.cols || !planned.rows || !planned.cols) return;
   if (planned.rows === plan.rows && planned.cols === plan.cols) return;
   if (SchematicState.current) {
     if (turnPlannedSymbol(planned.componentId)) planned.part = {...plan, rows: plan.cols, cols: plan.rows};

@@ -21,6 +21,7 @@ import {applyPartFacts} from "../part-facts";
 import {LayoutState} from "../../state/LayoutState";
 import {fitToScreen} from "../zoom";
 import {replaceLayout, switchLayout, twinsOf} from "../layouts";
+import {isReadOnly} from "../read-only";
 
 // Where `line` is on the board: that very wire, else one running the same way between the same
 // holes (the objects history holds are the ones it put on the board, so this is a fallback).
@@ -32,6 +33,7 @@ function indexOfLine(line: ILine): number {
 }
 
 export function applyAndRecord(change: IChange) {
+  if (isReadOnly()) return;
   applyChange(change, "apply");
   HistoryState.record(change);
   redrawCanvas();
@@ -173,7 +175,7 @@ function openLayoutOf(index: number) {
 }
 
 export function undo(){
-  if(HistoryState.changeIndex >= 0){
+  if(canUndo()){
     const change = HistoryState.changes[HistoryState.changeIndex];
     openLayoutOf(HistoryState.changeIndex);
     applyChange(change, "revert");
@@ -184,7 +186,7 @@ export function undo(){
 }
 
 export function redo(){
-  if(HistoryState.changeIndex < HistoryState.changes.length - 1){
+  if(canRedo()){
     HistoryState.changeIndex++;
     const change = HistoryState.changes[HistoryState.changeIndex];
     if (change == undefined){
@@ -199,9 +201,9 @@ export function redo(){
 
 // Whether there's a change to undo or redo (the buttons are greyed out otherwise).
 export function canUndo(): boolean {
-  return HistoryState.changeIndex >= 0;
+  return !isReadOnly() && HistoryState.changeIndex >= 0;
 }
 
 export function canRedo(): boolean {
-  return HistoryState.changeIndex < HistoryState.changes.length - 1;
+  return !isReadOnly() && HistoryState.changeIndex < HistoryState.changes.length - 1;
 }

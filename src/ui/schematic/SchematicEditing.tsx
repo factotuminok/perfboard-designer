@@ -18,6 +18,7 @@ import {useEditor} from "../hooks/use-editor";
 import {SchematicPicker} from "./SchematicPicker";
 import {SchematicLayoutDialog} from "./SchematicLayoutDialog";
 import {ValueField} from "./SchematicInspector";
+import {isReadOnly} from "../../features/read-only";
 import {
   closeSchematicDialog as close, ContextPick, openSchematicDialog as open, schematicUi, ValuePick,
 } from "./schematic-ui";
@@ -36,7 +37,7 @@ export function SchematicEditing() {
     };
     document.addEventListener("schematic-context", context);
     document.addEventListener("schematic-value", value);
-    const add = ShortcutRegistry.add({key: "a", scope: "schematic", description: "Search for a part to add.", event: () => {
+    const add = ShortcutRegistry.add({key: "a", scope: "schematic", description: "Search for a part to add.", when: () => !isReadOnly(), event: () => {
       const p = SchematicState.pointer;
       const at = p && sheetToClient(p.x, p.y);
       open({kind: "add", anchor: at && {clientX: at.x, clientY: at.y}});
@@ -123,22 +124,24 @@ function ContextMenu({pick}: {pick: ContextPick}) {
   // The build a part's placed on or shown on: the one open.
   const onBuild = LayoutState.active;
   const action = (label: string, run: () => void) => <button type="button" onClick={() => {close(); run();}}>{label}</button>;
+  // Preview offers only what changes nothing.
+  const edit = !isReadOnly();
   return (
     <>
       {!item && <>
-        {action("Add a part…", () => open({kind: "add", anchor: pick}))}
+        {edit && action("Add a part…", () => open({kind: "add", anchor: pick}))}
         {action("Find part or net…", () => open({kind: "find"}))}
-        {action("Add text here…", () => void placeText(at))}
-        {hasSchematicCopy() && action("Paste", pasteSchematic)}
+        {edit && action("Add text here…", () => void placeText(at))}
+        {edit && hasSchematicCopy() && action("Paste", pasteSchematic)}
         {action("Select all", selectAllSchematic)}
         {action("Fit drawing", fitSchematic)}
       </>}
-      {single && item && ["symbol", "label", "text"].includes(item.kind) &&
+      {edit && single && item && ["symbol", "label", "text"].includes(item.kind) &&
         action(item.kind === "label" ? "Rename…" : "Edit…", () => void editSchematicItem(item))}
-      {id && action("Replace part…", () => open({kind: "replace", id}))}
+      {edit && id && action("Replace part…", () => open({kind: "replace", id}))}
       {id && (boardPartOf(id) ? action(`Show on ${onBuild}`, () => showSymbolOnBoard(id))
-        : action(`Place on ${onBuild}`, () => placeSymbolOnBoard(id)))}
-      {(!item || item.kind === "wire") && <>
+        : edit && action(`Place on ${onBuild}`, () => placeSymbolOnBoard(id)))}
+      {edit && (!item || item.kind === "wire") && <>
         {action("Start wire here", () => {pickSchematicTool("wire"); wireClick(at, false);})}
         {action("Label here…", async () => {
           await armNetLabel();
@@ -149,15 +152,15 @@ function ContextMenu({pick}: {pick: ContextPick}) {
         })}
       </>}
       {net && key && action("Highlight net", () => toggleSchematicHighlight(key, netMarks(net)))}
-      {item && (symbols.length > 0 || item.kind === "label") && <>
+      {edit && item && (symbols.length > 0 || item.kind === "label") && <>
         {action("Rotate", () => rotateSchematic())}
         {action("Mirror", mirrorSchematic)}
         {symbols.length > 0 && action(symbols.every(s => s.locked) ? "Unlock position" : "Lock position", toggleLocks)}
       </>}
       {item && <>
         {action("Copy", copySchematic)}
-        {action("Duplicate", duplicateSchematic)}
-        {action("Delete", deleteSchematicSelection)}
+        {edit && action("Duplicate", duplicateSchematic)}
+        {edit && action("Delete", deleteSchematicSelection)}
       </>}
     </>
   );

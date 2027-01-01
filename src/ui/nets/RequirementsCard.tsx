@@ -27,6 +27,7 @@ import {AutorouteState} from "../../state/AutorouteState";
 import {SchematicState} from "../../state/SchematicState";
 import {bringForward} from "../../features/schematic/workspace";
 import "./requirements-card.css";
+import {isReadOnly} from "../../features/read-only";
 
 // Required connections: the nets the circuit should have (the project's requirements), an optional
 // list at the top of the Nets panel. Folded away until wanted; a net is added by clicking its pins
@@ -83,6 +84,8 @@ export function RequirementsCard({project, nets}: RequirementsCardProps) {
 
 function NoRequirements({project, nets, tool, startPicking}: {project: ProjectFile; nets: Net[]; tool?: Picking; startPicking: (netId?: string) => void}) {
   const wired = nets.some(net => net.pins.length > 1);
+  const readOnly = useEditor(isReadOnly);
+  if (readOnly) return <p className="reqs-intro">No required connections are listed.</p>;
   return (
     <>
       <p className="reqs-intro">
@@ -141,9 +144,12 @@ function RequiredNets({project, nets, tool, startPicking}: RequiredNetsProps) {
   const unlisted = result.unspecified.length;
   const routing = useEditor(() => !!AutorouteState.running);
   const fromSchematic = useEditor(() => !!SchematicState.current);
+  const readOnly = useEditor(isReadOnly);
+  // A schematic's are changed there, and in Preview nothing is.
+  const editable = !fromSchematic && !readOnly;
   return (
     <>
-      {fromSchematic && (
+      {fromSchematic && !readOnly && (
         <div className="reqs-note reqs-from-schematic">
           <Icon name="schematic"/>
           <span>These are the schematic&apos;s connections: change them there.</span>
@@ -152,11 +158,11 @@ function RequiredNets({project, nets, tool, startPicking}: RequiredNetsProps) {
       )}
       <RatsnestSwitch/>
       <ToPlaceList project={project}/>
-      {reports.length > 0 ? <AutoroutePanel reports={reports} busy={!!tool} conflict={!!problems.length}/> : !tool && <AutorouteLocked/>}
+      {!readOnly && (reports.length > 0 ? <AutoroutePanel reports={reports} busy={!!tool} conflict={!!problems.length}/> : !tool && <AutorouteLocked/>)}
       {!checking && (
         <div className="reqs-note">
           Checking is off, so nets aren't ticked off and nothing is compared.
-          <button className="reqs-link" onClick={() => setRequirementsChecking(true)}>Turn it on</button>
+          {!readOnly && <button className="reqs-link" onClick={() => setRequirementsChecking(true)}>Turn it on</button>}
         </div>
       )}
       {problems.slice(0, MAX_PROBLEMS).map((issue, i) => (
@@ -164,7 +170,7 @@ function RequiredNets({project, nets, tool, startPicking}: RequiredNetsProps) {
           <button className="reqs-problem-text" title="Show it on the board" onClick={() => toggleRequiredPins(issue.pins)}>
             {issue.message}
           </button>
-          {issue.kind === "missing-component" && issue.pins[0] && !fromSchematic && (
+          {issue.kind === "missing-component" && issue.pins[0] && editable && (
             <button className="reqs-link" title="Stop requiring this part and its pins" onClick={() => forgetRequiredPart(issue.pins[0].componentId)}>
               Forget it
             </button>
@@ -177,11 +183,11 @@ function RequiredNets({project, nets, tool, startPicking}: RequiredNetsProps) {
           {reports.map((report, i) => tool?.netId === report.id
             ? <li key={report.id}><PickingNet tool={tool} project={project}/></li>
             : <RequiredNetRow key={report.id} report={report} index={i} conflict={conflictingNets.has(report.id)} checking={checking} lit={lit} busy={!!tool || routing}
-              project={project} view={view} toPlace={toPlace} onEdit={fromSchematic ? undefined : () => startPicking(report.id)}/>)}
+              project={project} view={view} toPlace={toPlace} onEdit={editable ? () => startPicking(report.id) : undefined}/>)}
         </ul>
       )}
       {tool && !tool.netId && <PickingNet tool={tool} project={project}/>}
-      {!tool && !fromSchematic && (
+      {!tool && editable && (
         <div className="reqs-actions">
           <button onClick={() => startPicking()}><Icon name="plus"/>Add a net</button>
           <button title={`Replace this list with a ${importSources()} schematic's, from its netlist (${importExtensions()})`}
@@ -234,6 +240,7 @@ function RequiredNetRow({report, index, conflict, checking, lit, busy, project, 
   const isLit = lit === pinsKey(pins);
   const missing = report.pins.filter(item => !item.onBoard);
   const wired = report.wired && !conflict;
+  const readOnly = useEditor(isReadOnly);
   const state = conflict ? "Conflict" : wired ? "Wired" : !missing.length ? "To wire"
     : missing.every(item => toPlace.has(item.pin.componentId)) ? "To place" : "Part missing";
   return (
@@ -252,7 +259,7 @@ function RequiredNetRow({report, index, conflict, checking, lit, busy, project, 
         }))}/>
       </button>
       <span className="reqs-net-actions">
-        {routable(report) && (
+        {!readOnly && routable(report) && (
           <button title="Route this net" aria-label="Route this net" disabled={busy} onClick={() => void routeRequiredNets([report.id])}>
             <Icon name="autoroute"/>
           </button>
