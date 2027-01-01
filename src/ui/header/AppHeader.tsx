@@ -1,6 +1,9 @@
 import {Icon} from "../components/Icon";
 import {Menu, MenuBar, MenuCheckbox, MenuControl, MenuDivider, MenuItem, MenuLink} from "./Menu";
 import {ProjectNameButton} from "./ProjectNameButton";
+import {ServerSyncChip} from "./ServerSyncChip";
+import {hasEarlierVersions} from "../../features/server/server-restore";
+import {ProjectState} from "../../state/ProjectState";
 import {AccountButton} from "./AccountButton";
 import {AssistantButton} from "../assistant/Assistant";
 import {openDialog} from "../dialogs/dialog-store";
@@ -88,6 +91,7 @@ export function AppHeader() {
               {PUBLISHING && <MenuItem onClick={() => openPublishDialog("menu")}>Publish Build...</MenuItem>}
               {PUBLISHING && <MenuItem onClick={() => openDialog({kind: "my-builds"})}>My Builds...</MenuItem>}
               <MenuItem onClick={() => openDialog({kind: "description"})}>Description...</MenuItem>
+              <RestoreVersionMenuItem/>
               <MenuDivider/>
               <MenuItem onClick={() => void downloadAsImage()}>Download Image</MenuItem>
               <MenuItem onClick={() => void downloadAsSvg()}>Download SVG</MenuItem>
@@ -119,6 +123,7 @@ export function AppHeader() {
               {hasConsentSettings() && <MenuItem onClick={openConsentSettings}>Cookie Settings...</MenuItem>}
             </Menu>
             <ProjectNameButton/>
+            <ServerSyncChip/>
           </>
         )}
       </MenuBar>
@@ -163,6 +168,13 @@ function DescriptionButton() {
       <Icon name="note"/><span className="btn-label">{hasDescription ? "Description" : "Add description"}</span>
     </button>
   );
+}
+
+// The open project's earlier saves on the server, where it has some.
+function RestoreVersionMenuItem() {
+  const has = useEditor(() => !!ProjectState.current && hasEarlierVersions(ProjectState.current.id));
+  if (!has) return null;
+  return <MenuItem onClick={() => openDialog({kind: "restore-version"})}>Restore Earlier Version...</MenuItem>;
 }
 
 // The schematic as a picture, when the project has one.

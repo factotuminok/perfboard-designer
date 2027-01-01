@@ -6,6 +6,9 @@
 //   project-sync:<id>   for a project kept in an account too (account/account-sync.ts): which
 //                       account, the revision it last had from there, and whether it's changed since
 //   project-deleted:<id> a project of an account deleted here, until the account hears of it
+//   project-server:<id>  for a project kept on the self-hosted server (server/server-sync.ts): the
+//                       revision and content hash it last had in step with the server
+//   project-server-deleted:<id>  a project of the server deleted here, until the server hears of it
 //   project-build:<id>  build mode's progress on it (build-mode.ts): whether it's on, the step
 //                       showing and what's been ticked off (only once it's been built a bit)
 //   project-see-through:<id>  the parts shown see-through (see-through.ts), by instanceId (only
@@ -32,6 +35,8 @@ const META_PREFIX = "project-meta:";
 const LINKS_PREFIX = "project-links:";
 const SYNC_PREFIX = "project-sync:";
 const DELETED_PREFIX = "project-deleted:";
+const SERVER_PREFIX = "project-server:";
+const SERVER_DELETED_PREFIX = "project-server-deleted:";
 const BUILD_PREFIX = "project-build:";
 const SEE_THROUGH_PREFIX = "project-see-through:";
 const SIMULATION_PREFIX = "project-simulation:";
@@ -111,7 +116,7 @@ export function createStoredProject(name: string, json: string): StoredProject {
   }
   // Made while signed in: kept in the account too.
   if (linkNewTo) writeSyncRecord(project.id, {account: linkNewTo, revision: 0, changed: true});
-  changed();
+  changed(project.id);
   return project;
 }
 
@@ -122,14 +127,16 @@ export function renameStoredProject(id: string, name: string) {
   markChanged(id);
 }
 
-// `forAccount`: a project of an account deleted here, so the account deletes it too; false when
-// it's being removed from this browser only (signing out), or the account has deleted it already.
+// `forAccount`: a project of an account or of the server deleted here, so they delete it too; false
+// when it's being removed from this browser only (signing out), or they have deleted it already.
 export function deleteStoredProject(id: string, forAccount = true) {
   const sync = readSyncRecord(id);
+  const server = readServerRecord(id);
   localStorage.removeItem(META_PREFIX + id);
   localStorage.removeItem(DATA_PREFIX + id);
   localStorage.removeItem(LINKS_PREFIX + id);
   localStorage.removeItem(SYNC_PREFIX + id);
+  localStorage.removeItem(SERVER_PREFIX + id);
   localStorage.removeItem(BUILD_PREFIX + id);
   localStorage.removeItem(SEE_THROUGH_PREFIX + id);
   localStorage.removeItem(SIMULATION_PREFIX + id);
@@ -141,7 +148,88 @@ export function deleteStoredProject(id: string, forAccount = true) {
       console.error("Can't note the deletion for the account in local storage.", e);
     }
   }
-  changed();
+  if (server && forAccount && server.revision > 0) noteServerDeletion(id, server.revision);
+  changed(id);
+}
+
+// The key a project's file is stored under, for telling which project a `storage` event is about.
+export function storedProjectFileKey(id: string): string {
+  return DATA_PREFIX + id;
+}
+
+// A project as it comes from the server: written without counting as changed here, under the id
+// the server knows it by, as of `updatedAt`. All or nothing: a write the browser refuses (its
+// storage full) leaves the project as it was.
+export function writeProjectFromServer(id: string, name: string, json: string, record: ServerRecord, updatedAt = Date.now()) {
+  const keys = [DATA_PREFIX + id, META_PREFIX + id, SERVER_PREFIX + id];
+  const was = keys.map(key => localStorage.getItem(key));
+  try {
+    localStorage.setItem(DATA_PREFIX + id, json);
+    writeMeta({id, name, updatedAt});
+    writeServerRecord(id, record);
+  } catch (e) {
+    keys.forEach((key, i) => {
+      try {
+        if (was[i] === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, was[i]);
+      } catch {
+        // Putting back what was there can't need more room than it had.
+      }
+    });
+    throw e;
+  }
+}
+
+// How a project stands with the server: the revision it last had in step there, and a hash of its
+// name and content then (server-hash.ts). Different from what's stored now: changed here since.
+export interface ServerRecord {
+  revision: number;
+  hash: string;
+}
+
+export function readServerRecord(id: string): ServerRecord | undefined {
+  try {
+    const record = JSON.parse(localStorage.getItem(SERVER_PREFIX + id) ?? "null") as Partial<ServerRecord> | null;
+    if (typeof record?.revision !== "number" || typeof record.hash !== "string") return undefined;
+    return {revision: record.revision, hash: record.hash};
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeServerRecord(id: string, record: ServerRecord | undefined) {
+  if (record) localStorage.setItem(SERVER_PREFIX + id, JSON.stringify(record));
+  else localStorage.removeItem(SERVER_PREFIX + id);
+}
+
+// The projects deleted here that the server still has, with the revision it had them at.
+export function pendingServerDeletions(): {id: string; revision: number}[] {
+  const pending: {id: string; revision: number}[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(SERVER_DELETED_PREFIX)) continue;
+    try {
+      const note = JSON.parse(localStorage.getItem(key) ?? "null") as {revision?: unknown} | null;
+      if (typeof note?.revision === "number") pending.push({id: key.slice(SERVER_DELETED_PREFIX.length), revision: note.revision});
+    } catch {
+      // Not one of ours.
+    }
+  }
+  return pending;
+}
+
+// A project deleted here while it was on its way to the server: the server hears of it as of the
+// revision it made.
+export function noteServerDeletion(id: string, revision: number) {
+  try {
+    localStorage.setItem(SERVER_DELETED_PREFIX + id, JSON.stringify({revision}));
+  } catch (e) {
+    console.error("Can't note the deletion for the server in local storage.", e);
+  }
+}
+
+export function forgetServerDeletion(id: string) {
+  localStorage.removeItem(SERVER_DELETED_PREFIX + id);
 }
 
 // A project as it comes from an account: written without counting as changed here.
@@ -207,18 +295,19 @@ export function linkNewProjectsTo(account: string | undefined) {
 function markChanged(id: string) {
   const record = readSyncRecord(id);
   if (record && !record.changed) writeSyncRecord(id, {...record, changed: true});
-  changed();
+  changed(id);
 }
 
-const listeners: (() => void)[] = [];
+const listeners: ((id: string) => void)[] = [];
 
-// Called after any project is written, created, renamed or deleted, for sending changes on.
-export function onStoredProjectsChanged(listener: () => void) {
+// Called after any project is written, created, renamed or deleted, with its id, for sending
+// changes on.
+export function onStoredProjectsChanged(listener: (id: string) => void) {
   listeners.push(listener);
 }
 
-function changed() {
-  listeners.forEach(listener => listener());
+function changed(id: string) {
+  listeners.forEach(listener => listener(id));
 }
 
 // A project's short links, newest first. Whatever can't be read as one is left out, and storage

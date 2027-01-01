@@ -13,7 +13,7 @@ import {emptyProjectOn, lastNewBoard, NewBoard, rememberNewBoard} from "./new-bo
 import {ProjectFileError, readProjectFile, ReadProjectResult} from "../../project-file/read-project-file";
 import {
   createStoredProject, deleteStoredProject, getLastOpenProjectId, getStoredProject, listStoredProjects,
-  migrateLegacySave, readStoredProjectFile, renameStoredProject, setLastOpenProjectId, unusedProjectName,
+  migrateLegacySave, readStoredProjectFile, renameStoredProject, setLastOpenProjectId, storedProjectFileKey, unusedProjectName,
   writeStoredProjectFile,
 } from "./project-store";
 
@@ -223,6 +223,21 @@ export function reloadOpenProject() {
   setCurrent({id: project.id, name});
 }
 
+// What this tab does when storage says another tab (or a sync run there) wrote the open project's
+// file: show it, unless it's what this tab has already or the board holds an edit not saved yet,
+// whose save then goes over it (the last save wins, as it does between tabs without a server).
+export function storedChangeAction(newValue: string | null, lastSavedJson: string | undefined, unsavedEdit: boolean): "reload" | "ignore" {
+  if (newValue === null || newValue === lastSavedJson || unsavedEdit) return "ignore";
+  return "reload";
+}
+
+function onStorageChanged(event: StorageEvent) {
+  const project = ProjectState.current;
+  if (!project || event.storageArea !== localStorage || event.key !== storedProjectFileKey(project.id)) return;
+  const unsaved = pendingSave !== undefined && JSON.stringify(getSaveJson()) !== lastSaved;
+  if (storedChangeAction(event.newValue, lastSaved, unsaved) === "reload") reloadOpenProject();
+}
+
 // Reopens the project open last time, or else the most recently edited one, or starts the first.
 function reopenLastProject() {
   try {
@@ -243,6 +258,7 @@ export function startProjects() {
   onRedraw(scheduleSave);
   // A tab being closed or sent to the background may never get to run the pending save.
   window.addEventListener("pagehide", saveNow);
+  window.addEventListener("storage", onStorageChanged);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") saveNow();
   });

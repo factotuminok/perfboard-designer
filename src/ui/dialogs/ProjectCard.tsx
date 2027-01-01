@@ -17,6 +17,8 @@ import {inAccount, liveLinkOf} from "../../features/account/account";
 import {keepInAccount} from "../../features/account/account-sync";
 import {tell} from "../../features/ask-dialog";
 import {AccountState} from "../../state/AccountState";
+import {ServerSyncState} from "../../state/ServerSyncState";
+import {SERVER_SYNC} from "../../features/server/server-config";
 import {useEditor} from "../hooks/use-editor";
 import {isBreadboardBoard, isPcbBoard} from "../../project-file/board-kinds";
 
@@ -99,6 +101,8 @@ export function ProjectCard({project, isOpen, mode, setMode, menuOpen, onToggleM
   const signedIn = useEditor(() => AccountState.status === "signed-in");
   const kept = useEditor(() => AccountState.status !== "signed-out" && inAccount(project.id));
   const shared = useEditor(() => !!liveLinkOf(project.id));
+  const onServer = useEditor(() => SERVER_SYNC && ServerSyncState.inStep.has(project.id));
+  const blank = useEditor(() => ServerSyncState.blank.has(project.id));
 
   const open = () => {
     if (!isOpen && !openProject(project.id)) return;
@@ -138,6 +142,9 @@ export function ProjectCard({project, isOpen, mode, setMode, menuOpen, onToggleM
       <span className="project-edited">
         Edited {editedAgo(project.updatedAt)}
         {kept && <span className="project-cloud" title="Kept in your account too"> · in account{shared ? ", shared" : ""}</span>}
+        {SERVER_SYNC && !blank && (onServer
+          ? <span className="project-cloud" title="The server has this project's latest version"> · saved to server</span>
+          : <span className="project-unsynced" title="The server doesn't have this project's latest version yet. It's sent automatically when the server can be reached."> · not on server yet</span>)}
       </span>
     </div>
   );

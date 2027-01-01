@@ -160,8 +160,12 @@ body {
   display: flex;
   align-items: center;
   gap: 0.15rem;
+  /* Takes the room the header's buttons leave, whatever their number: the server chip beside the
+     project's name asks how much that is (@container menubar). */
+  flex: 1 1 0;
   min-width: 0;
   margin-left: 0.75rem;
+  container: menubar / inline-size;
 }
 
 .menu {

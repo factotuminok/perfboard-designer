@@ -27,6 +27,7 @@ import {createDotGrid} from "./project/resize-grid";
 import {startProjects} from "./project/current-project";
 import {startOpeningSharedLinks} from "./project/open-shared-link";
 import {startAccount} from "./account/account";
+import {startServerSync} from "./server/server-sync";
 import {startSchematicEditor} from "./schematic/schematic-editor";
 import {trackLayouts} from "./layouts";
 import {trackBuildPosts} from "./build-posts/build-posts";
@@ -49,7 +50,7 @@ let started = false;
 
 // Starts the editor, once per page: its keyboard shortcuts, the board's first grid, then the
 // project open last time (and a shared one the page was opened with), kept saved from then on,
-// and in the account of whoever signed in here last.
+// and in the account of whoever signed in here last, and on the server if the editor has one.
 // Then the page says so (data-editor-ready on <html>), for anything driving it in a browser to
 // wait for; on the dev server, window.__perfboard shows what the editor holds (test-handle.ts).
 export function startEditor() {
@@ -81,6 +82,8 @@ export function startEditor() {
   startAccount();
   trackBuildPosts();
   startProjects();
+  // After the last project is open, so what it has is sent and what the server has comes in.
+  startServerSync();
   requestAnimationFrame(() => fitToScreen(true));
   startOpeningSharedLinks();
   redrawCanvas();

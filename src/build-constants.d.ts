@@ -7,6 +7,10 @@ declare const __PERFBOARD_AI_TRIAL__: boolean;
 // PERFBOARD_PROJECTS_URL from the environment, or "" for the public project storage.
 declare const __PERFBOARD_PROJECTS_URL__: string;
 
+// PERFBOARD_SERVER_URL from the environment: the base of the editor's own server (`/api`,
+// `http://localhost:8081`), or "" or "off" for an editor without one (the default).
+declare const __PERFBOARD_SERVER_URL__: string;
+
 // The OAuth client id for Sign in with Google: PERFBOARD_GOOGLE_CLIENT_ID from the environment, else
 // the public one in a build and "" on the dev server; "" or "off" for an editor without accounts
 // (docs/accounts.md).
