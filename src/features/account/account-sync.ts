@@ -1,6 +1,6 @@
 import {AccountState} from "../../state/AccountState";
 import {notifyEditorChanged} from "../editor-events";
-import {openQuestion, tell} from "../ask-dialog";
+import {tellWhenFree} from "../ask-dialog";
 import {ProjectState} from "../../state/ProjectState";
 import {deleteProjects, reloadOpenProject, saveNow} from "../project/current-project";
 import {
@@ -222,15 +222,6 @@ function tellKeptHere() {
     : reason === "too-big" ? ` ${one ? "It stays" : "They stay"} here, and Download file in Projects saves a copy.` : "";
   tellWhenFree(one ? `"${kept[0].name}" is saved in this browser only` : `${kept.length} projects are saved in this browser only`,
     `${whyRefused(kept[0], one)}${advice}`);
-}
-
-// Tells the user something from a sync, which runs in the background, once they've answered any
-// question that's open: asking anything closes an open question (ask-dialog.ts), which would lose
-// what they're typing or answer it for them. A notice waits its turn behind another anyway.
-function tellWhenFree(title: string, message: string) {
-  const question = openQuestion();
-  if (question && question.kind !== "notice") window.setTimeout(() => tellWhenFree(title, message), 1000);
-  else void tell(title, message);
 }
 
 // Writes the account's version of a project over this browser's (or as a new one here).

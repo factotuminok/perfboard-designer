@@ -1,0 +1,20 @@
+{
+  "name": "perfboard-designer-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted project storage for Perfboard Designer: a small HTTP API over one SQLite file.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test tests/",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

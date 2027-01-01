@@ -160,8 +160,12 @@ body {
   display: flex;
   align-items: center;
   gap: 0.15rem;
+  /* Takes the room the header's buttons leave, whatever their number: the server chip beside the
+     project's name asks how much that is (@container menubar). */
+  flex: 1 1 0;
   min-width: 0;
   margin-left: 0.75rem;
+  container: menubar / inline-size;
 }
 
 .menu {
@@ -4468,6 +4472,142 @@ button.size-preset.is-on .size-preset-holes {
 /* A project kept in the account too, on its card. */
 .project-cloud {
   color: var(--copper);
+}
+
+/* A project the editor's own server doesn't have in its latest version yet. */
+.project-unsynced {
+  color: var(--warn);
+}
+
+/* Whether the editor's own server has the open project's changes (src/ui/header/ServerSyncChip.tsx),
+   beside the project's name: a dot lit by how it stands. */
+button.server-chip {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: 0.4rem;
+  padding: 0.3rem 0.65rem;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--silk-dim);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+button.server-chip:hover {
+  background-color: var(--ink-2);
+  border-color: var(--copper-line);
+}
+
+/* The words only where the menu bar has room to spare beside the project's name and the menus.
+   Otherwise the chip takes no room at all: its dot sits on the name's corner, a badge, and the
+   words are its tooltip. */
+@container menubar (max-width: 36rem) {
+  button.server-chip {
+    width: 0;
+    height: 0;
+    /* Cancels the menu bar's gap, so the name has all it had without the chip. */
+    margin: 0 0 0 -0.15rem;
+    padding: 0;
+    overflow: visible;
+    background: none;
+    border: 0;
+  }
+
+  button.server-chip:hover {
+    background: none;
+  }
+
+  .server-chip-label {
+    display: none;
+  }
+
+  .server-chip-dot {
+    position: absolute;
+    top: -1.15rem;
+    left: -0.6rem;
+    width: 0.6rem;
+    height: 0.6rem;
+    outline: 2px solid var(--ink-1);
+  }
+}
+
+.server-chip-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background-color: var(--copper);
+}
+
+.server-chip.is-syncing .server-chip-dot {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--copper-line);
+}
+
+.server-chip.is-offline .server-chip-dot,
+.server-chip.is-conflict-kept .server-chip-dot {
+  background-color: var(--warn);
+}
+
+.server-chip.is-error .server-chip-dot {
+  background-color: var(--danger);
+}
+
+/* The open project's earlier saves on the server (RestoreVersionDialog.tsx). */
+.version-lead {
+  margin: 0;
+  color: var(--silk-dim);
+  font-size: 0.85rem;
+}
+
+.version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button.version-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--silk);
+  text-align: left;
+}
+
+button.version-row:hover:not(:disabled) {
+  background-color: var(--ink-2);
+  border-color: var(--copper-line);
+}
+
+.version-time {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.version-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--silk-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version-note {
+  flex-shrink: 0;
+  color: var(--silk-dim);
+  font-size: 0.78rem;
 }
 
 /* The account (src/ui/header/AccountButton.tsx, AccountDialog.tsx): the header's button is the

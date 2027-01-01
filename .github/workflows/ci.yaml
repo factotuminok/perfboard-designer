@@ -24,6 +24,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             mcp/package-lock.json
+            server/package-lock.json
       - run: npm ci
       # Some root tests load mcp/ source, so its dependencies go in first.
       - name: Install MCP server dependencies
@@ -39,20 +40,31 @@ jobs:
           npm run typecheck
           npm run build
           node --test tests/
+      - name: Project storage server
+        working-directory: server
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
 
   image:
-    # Builds the image from this checkout; only pushes it for branch pushes, never for pull requests.
+    # Builds both images (the editor and the project storage server) from this checkout, build context the repo
+    # root; only pushes them for branch pushes, never for pull requests.
     needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: perfboard-designer-fork
+            file: deploy/Dockerfile
+          - image: perfboard-designer-server
+            file: server/Dockerfile
     steps:
       - uses: actions/checkout@v4
-      - id: tag
-        run: echo "tag=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         if: github.event_name == 'push'
@@ -63,15 +75,15 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: deploy/Dockerfile
+          file: ${{ matrix.file }}
           push: ${{ github.event_name == 'push' }}
-          tags: ghcr.io/factotuminok/perfboard-designer-fork:${{ steps.tag.outputs.tag }}
+          tags: ghcr.io/factotuminok/${{ matrix.image }}:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
-  # Commits the new tag to the homelab repo's kustomization on main only; Argo CD then shows
+  # Commits the new tags (both images) to the homelab repo's kustomization on main only; Argo CD then shows
   # perfboard-designer as OutOfSync and a Sync rolls it out. Feature branches publish an image but never deploy.
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -89,14 +101,26 @@ jobs:
           ref: main
       - name: Commit the new image tag
         env:
-          TAG: ${{ needs.image.outputs.tag }}
+          TAG: sha-${{ github.sha }}
         run: |
+          # Sets newTag of the one kustomization image called $1 (the `- name:` line above it), nothing else, so
+          # each tag lands on its own image and a second run changes nothing.
+          pin() {
+            awk -v name="$1" -v tag="$TAG" '
+              $1 == "-" && $2 == "name:" { current = $3 }
+              $1 == "newTag:" && current == name { sub(/newTag:.*/, "newTag: " tag); found = 1 }
+              { print }
+              END { if (!found) { print "no newTag for image " name > "/dev/stderr"; exit 1 } }
+            ' "$KUSTOMIZATION" > "$KUSTOMIZATION.new" && mv "$KUSTOMIZATION.new" "$KUSTOMIZATION"
+          }
+          KUSTOMIZATION=apps/perfboard-designer/kustomization.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for i in 1 2 3; do
             # Re-apply the edit on the latest main each attempt, so a concurrent change can't conflict.
             git fetch origin main && git reset --hard origin/main
-            sed -i "s/newTag: .*/newTag: ${TAG}/" apps/perfboard-designer/kustomization.yaml
+            pin ghcr.io/factotuminok/perfboard-designer-fork
+            pin ghcr.io/factotuminok/perfboard-designer-server
             git diff --quiet && exit 0
             git commit -am "perfboard-designer: image ${TAG}" && git push origin HEAD:main && exit 0
             sleep 5

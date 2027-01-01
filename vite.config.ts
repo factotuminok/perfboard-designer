@@ -44,6 +44,12 @@ const config = ({command, mode}: ConfigEnv): UserConfig => ({
     // Generated videos, Python environments and build output can exhaust Linux file
     // watchers when running the standalone editor and a trial side by side.
     watch: {ignored: ["**/demo/build/**", "**/dist/**"]},
+    // The server sends no CORS headers (it's used from the editor's own origin), so with
+    // PERFBOARD_SERVER_URL=/api the dev server passes /api on to one running locally
+    // (`cd server && node src/server.ts`, PORT 8081), as the homelab's proxy does.
+    ...(process.env.PERFBOARD_SERVER_URL?.trim() === "/api" ? {
+      proxy: {"/api": {target: process.env.PERFBOARD_SERVER_PROXY || "http://localhost:8081", rewrite: (path: string) => path.replace(/^\/api/, "")}},
+    } : {}),
   },
   // Bundled up front: found only when the 3D view is first opened, they'd make the dev server
   // reload the page then.
@@ -63,6 +69,9 @@ const config = ({command, mode}: ConfigEnv): UserConfig => ({
     // `PERFBOARD_PROJECTS_URL=http://localhost:8787 npm run start` with a local Worker
     // (`cd mcp && npm run worker:dev`), or `off` for an editor without short links.
     __PERFBOARD_PROJECTS_URL__: JSON.stringify(process.env.PERFBOARD_PROJECTS_URL ?? ""),
+    // Where the editor's own server is (src/features/server/server-config.ts): a base such as `/api` or
+    // `http://localhost:8081`, and empty or `off` for none, the default: no requests and no UI for it.
+    __PERFBOARD_SERVER_URL__: JSON.stringify(process.env.PERFBOARD_SERVER_URL ?? ""),
     // The OAuth client id for Sign in with Google (src/features/account/, docs/accounts.md), the same
     // as the Worker's GOOGLE_CLIENT_ID: the public one in a build, none on the dev server (whose
     // local Worker has no accounts) unless PERFBOARD_GOOGLE_CLIENT_ID says otherwise, and `off` for an

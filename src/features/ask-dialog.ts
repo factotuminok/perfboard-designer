@@ -74,6 +74,15 @@ export async function askConfirm(title: string, message: string, okLabel = "Cont
   return (await ask({title, message, okLabel, danger, kind: "confirm", ...(cancelLabel ? {cancelLabel} : {})})) !== null;
 }
 
+// Tells the user something from a background task (a sync), once they've answered any question
+// that's open: asking anything closes an open question, which would lose what they're typing or
+// answer it for them. A notice waits its turn behind another anyway.
+export function tellWhenFree(title: string, message: string) {
+  const question = openQuestion();
+  if (question && question.kind !== "notice") setTimeout(() => tellWhenFree(title, message), 1000);
+  else void tell(title, message);
+}
+
 let notices: Promise<unknown> = Promise.resolve();
 
 // Tells the user something, with only an OK button: the editor's alert(). Resolves once it's

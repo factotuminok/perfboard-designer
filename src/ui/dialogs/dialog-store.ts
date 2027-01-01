@@ -23,6 +23,8 @@ export type CustomPartEditor =
 export type OpenDialog =
   | {kind: "projects"; startNew: boolean}
   | {kind: "share"}
+  // The open project's earlier saves on the server, to open one as a copy (RestoreVersionDialog.tsx).
+  | {kind: "restore-version"}
   // The example projects, to open one (ExampleProjectsDialog.tsx).
   | {kind: "examples"}
   // The open project published as a build with its own page, or the published one named changed (../posts/). `built`:
