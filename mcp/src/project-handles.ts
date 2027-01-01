@@ -16,6 +16,9 @@ export interface HeldProject {
   // The netlist the agent meant, given once to validate_project or edit_project: every later
   // check of this project compares against it.
   expectNets?: string[][];
+  // The id the project storage server keeps it under, once save_to_server has saved it: saving
+  // again updates that project.
+  serverId?: string;
 }
 
 export interface ProjectStore {
