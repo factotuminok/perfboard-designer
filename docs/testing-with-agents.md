@@ -474,6 +474,10 @@ The MCP server reads the same project files, so it can judge a board the editor 
 https://projects.perfboarddesigner.com/mcp; a local one is `cd mcp && npm run build && npm start`
 (stdio), or `npm run inspect` to call tools by hand.
 
+## Check server storage
+
+With `cd server && node src/server.ts` running and the editor started with `PERFBOARD_SERVER_URL=/api npm run start`: change a project and wait for "Saved to server" next to its name. Clear the site's data (or use a new browser profile), reload, and the project comes back from the server. A blank untitled project shows no chip and is never sent.
+
 ## Pitfalls
 
 - The editor is at `/app/`, not `/`.

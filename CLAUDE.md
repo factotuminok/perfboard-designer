@@ -873,6 +873,8 @@ old files must keep opening. The two `examples/*-555-blinker.json` files (v9 and
 as those articles say, so keep them free of mistakes and tidy (no warnings, no unconnected pins),
 and change the articles with them (`npm run learn-links` updates the articles' links to them).
 
+**Server storage** (optional; `docs/server-storage.md` has the build setting, the API and the sync rules). An editor built with `PERFBOARD_SERVER_URL` (unset, empty or `off` is the default: none) also saves each project to a self-hosted server: the zero-dependency Node service in `server/` (`node:sqlite`, one SQLite file; API in `server/README.md`). `src/features/server/` is the editor's side: `server-config.ts` (the build setting), `server-reconcile.ts` (`decide()`: one project's step from its local and server revisions; a project changed on both sides is kept twice, the server's copy as `<name> (server copy)`), `server-sync.ts` (the loop: a push 2 s after a change, a refresh every 60 s while visible, backoff to 5 min when unreachable, Web Lock `perfboard-server-sync`) and `server-restore.ts` (File › Restore Earlier Version... opens a server revision as a new project). `src/state/ServerSyncState.ts` holds the status `src/ui/header/ServerSyncChip.tsx` shows. The browser stays the working copy, so the editor works without the server; blank untitled projects are never sent. No application authentication yet: the server is for the LAN, and proxy auth comes later.
+
 **MCP server** (`mcp/`): a separate npm package (`perfboard-designer-mcp`, own `package.json`, Node
 22+, stdio) that lets AI agents design boards. **It depends on the editor, never the other way
 round**: the editor must not import anything from `mcp/` (an ESLint `no-restricted-imports` rule

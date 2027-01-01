@@ -1541,6 +1541,8 @@ names a copy stored on Perfboard Designer's project storage instead.
 > stdio copy likewise only points at the Worker for `image` and `store`, each of which can be
 > turned off (section 12). Don't build a feature that needs them.
 
+**Server storage** (optional; `docs/server-storage.md` has the build setting, the API and the sync rules). An editor built with `PERFBOARD_SERVER_URL` (unset, empty or `off` is the default: none) also saves each project to a self-hosted server: the zero-dependency Node service in `server/` (`node:sqlite`, one SQLite file; API in `server/README.md`). `src/features/server/` is the editor's side: `server-config.ts` (the build setting), `server-reconcile.ts` (`decide()`: one project's step from its local and server revisions; a project changed on both sides is kept twice, the server's copy as `<name> (server copy)`), `server-sync.ts` (the loop: a push 2 s after a change, a refresh every 60 s while visible, backoff to 5 min when unreachable, Web Lock `perfboard-server-sync`) and `server-restore.ts` (File › Restore Earlier Version... opens a server revision as a new project). `src/state/ServerSyncState.ts` holds the status `src/ui/header/ServerSyncChip.tsx` shows. The browser stays the working copy, so the editor works without the server; blank untitled projects are never sent. No application authentication yet: the server is for the LAN, and proxy auth comes later.
+
 **Accounts** (optional; `docs/accounts.md` has the setup steps and the HTTP API). Signed in with
 Google, the projects a user keeps in their account are saved on the project storage too, and can
 be shared by a live link:

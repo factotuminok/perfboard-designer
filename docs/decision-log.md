@@ -51,3 +51,32 @@ entry is not rewritten but linked from its successor.
 - **Open questions:** the PDF's etch page uses the PDF's single bar scale rather than `etch_calibration`
   (review item 9) | `engineer`. The build step is kept only in memory (`build-mode.ts`, `stepOf`; review
   item 11) | `engineer`. Items 3, 4, 7 and 10 are not confirmed landed by Main | `engineer`.
+
+## 2027-01-01 — Server storage: optional projects saved on a self-hosted server
+
+- **Change set:** branch `feature/server-storage` in this repo and `feature/perfboard-server-storage` in the homelab repo, both uncommitted. No commit or PR yet. Driving issue: none recorded.
+- **Decisions:** (the change summary gives each decision but not who owns it, so the owner is not recorded)
+  - Each project is also saved automatically to a server on the user's network; the browser copy stays the working copy.
+  - The server is a zero-dependency Node service under `server/`, storing projects in SQLite (`node:sqlite`) on a PVC.
+  - A project changed on both sides since it was last in step is kept twice: the server's copy becomes a new project named `<name> (server copy)`.
+  - Blank untitled projects are not synced.
+  - No application authentication yet. The host resolves to the LAN address 192.168.1.3; Traefik basic auth comes later.
+  - The feature is optional: off unless `PERFBOARD_SERVER_URL` is set at build time, and the editor works without it.
+- **Alternatives rejected:** none recorded.
+- **Pages touched:** `docs/server-storage.md` (new), `ARCHITECTURE.md` and `CLAUDE.md` (Server storage), `guide/index.html` (Save to a server), `docs/testing-with-agents.md` (Check server storage), `docs/decision-log.md` (this entry).
+- **Open questions:** authentication at the proxy (Traefik basic auth) before the server leaves the LAN | unassigned.
+
+## 2027-01-01 — Server storage: second pass after the review fixes
+
+- **Change set:** the same branches as the entry above (`feature/server-storage`, `feature/perfboard-server-storage`), uncommitted. No commit or PR yet. Driving issue: none recorded.
+- **Decisions:** No new decisions; this implements the decisions in the entry above. The facts below were corrected to match the code after the review fixes:
+  - Bodies are limited to 6 MiB (`MAX_BODY_BYTES` in `server/src/api.ts`); writes are handled one at a time. Owner not stated.
+  - A project keeps its head, its newest 20 revisions, its newest per hour for 48 hours and per day for 30 days, within a 32 MiB per-project cap and a 512 MiB whole-database cap on non-head revisions (`DEFAULT_RETENTION` in `server/src/store.ts`). `GET /projects/:id/revisions` can therefore list up to 98. Owner not stated.
+  - The database uses `auto_vacuum = INCREMENTAL`, and pruning and purging give pages back afterwards. Owner not stated.
+  - A save is a no-op when its stored text and name match the head's; the server compares a SHA-256 of the stored text, not of sorted keys. Owner not stated.
+  - A project open in a tab is not deleted locally when the server deletes it; it goes once the user moves on, and an edit before then revives it on the server. When another tab saves the open project, this tab reloads it unless it has an unsaved edit. Owner not stated.
+  - If this browser's storage is full, only that project is refused; the rest keep syncing. Owner not stated.
+  - Deploy (homelab `apps/perfboard-designer`): 512Mi memory limit, `NODE_OPTIONS=--max-old-space-size=384`, read-only root filesystem with a `/tmp` emptyDir, `RuntimeDefault` seccomp, uid 1000, and the PVC with `Delete=false,Prune=false`. Owner not stated.
+- **Alternatives rejected:** none recorded.
+- **Pages touched:** `docs/server-storage.md` (Node 24.2; retention and the 6 MiB body limit in the API section; the no-op wording; open-project and tab behaviour; restore message; homelab backup method), `docs/decision-log.md` (this entry). `ARCHITECTURE.md` and `CLAUDE.md` already matched the code and were not changed; `guide/index.html` was checked and needs no change.
+- **Open questions:** merge order: the homelab PR goes first (it adds the image entries the perfboard CI pin script needs); if perfboard merges first, its deploy job fails safe and must be re-run after homelab lands | unassigned. Account sync and server sync are not designed to run together (a sign-out would be re-imported); the homelab build has accounts off | unassigned. Authentication at the proxy (Traefik basic auth) before the server leaves the LAN | unassigned.
