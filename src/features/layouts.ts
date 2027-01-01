@@ -34,6 +34,7 @@ import {requestRedraw} from "./redraw-request";
 import {applyPartFacts, factsFor, partFacts, sameFacts} from "./part-facts";
 import {reportUsage} from "./analytics";
 import {onRedraw} from "./draw-canvas";
+import {isBreadboardBoard, isDrilledBoard, isPcbBoard} from "../project-file/board-kinds";
 
 // The project's layouts in the editor: its board (a perfboard or stripboard), its breadboard and
 // any other build in src/project-file/layouts.ts's list, the same circuit built several ways. One is
@@ -76,8 +77,8 @@ function rememberLayout(kind: LayoutKind) {
 export function layoutFromEntries(entries: LayoutEntries): LayoutContents {
   const {board} = entries;
   const space = offBoardSpace(board);
-  const breadboard = board.type === "breadboard" ? board : {size: DEFAULT_BREADBOARD_SIZE};
-  const dots = makeDotGrid(board.cols, board.rows, undefined, space, board.type === "breadboard" ? board : undefined);
+  const breadboard = isBreadboardBoard(board) ? board : {size: DEFAULT_BREADBOARD_SIZE};
+  const dots = makeDotGrid(board.cols, board.rows, undefined, space, isBreadboardBoard(board) ? board : undefined);
   const index = new Map<string, IDot>();
   for (const dot of dots) index.set(dotPositionKey(dot.x, dot.y), dot);
   const dotAt = ([col, row]: GridPos): IDot => index.get(dotPositionKey(gridToPx(col), gridToPx(row))) as IDot;
@@ -96,12 +97,13 @@ export function layoutFromEntries(entries: LayoutEntries): LayoutContents {
     setup: {
       ...(board.panels ? {panels: board.panels} : {}),
       type: board.type, strips: board.type === "stripboard" ? board.strips : "horizontal",
-      appearances: board.type !== "breadboard" && board.appearance
+      appearances: isDrilledBoard(board) && board.appearance
         ? {...DEFAULT_APPEARANCES, [board.type]: board.appearance} : DEFAULT_APPEARANCES,
+      ...(isPcbBoard(board) ? {pcb: {layers: board.layers, rules: {...board.rules}, plated: board.plated, vias: board.vias.map((via): GridPos => [...via])}} : {}),
     },
     breadboard,
     offBoardSpace: space,
-    ...(board.type !== "breadboard" && board.holeNames ? {holeNames: board.holeNames} : {}),
+    ...(isDrilledBoard(board) && board.holeNames ? {holeNames: board.holeNames} : {}),
     gridWidth: board.cols * GridConfig.dotSpace,
     gridHeight: board.rows * GridConfig.dotSpace,
     dots,
@@ -146,7 +148,7 @@ export function replaceLayout(layout: LayoutContents, record = true) {
   const change = {type: "set", kind: "layout", from: activeLayout(), to: layout} as const;
   if (record) HistoryState.record(change);
   putLayout(layout);
-  if (layout.setup.type !== "breadboard" && AutoplaceState.destinations.size) {
+  if (isDrilledBoard(layout.setup) && AutoplaceState.destinations.size) {
     const letters = new Set(layout.setup.panels?.map(p => p.id));
     AutoplaceState.destinations = new Map([...AutoplaceState.destinations].filter(([, id]) => letters.has(id)));
   }

@@ -4,6 +4,7 @@ import {
   type ProjectFile, renderBoardSvg, solderJoints, supplyRails, wireColorText, wireList, wireListNote, wireListSum, wireTotalLength,
 } from "../editor";
 import {schematicSvg} from "../board-image";
+import {isBreadboardBoard} from "../editor";
 
 // What a post's page says and shows of its board, worked out once when it's published and kept with the
 // post, so that showing the page costs next to nothing: its parts, wires, connections and build steps
@@ -33,7 +34,7 @@ export const DETAILS_VERSION = 1;
 // Enough for any real board: past them a page is only slower, so the rest is counted, not listed.
 const MOST = {parts: 150, wires: 250, nets: 150, steps: 400};
 
-const TYPE_NAMES = {perfboard: "Perfboard", stripboard: "Stripboard", breadboard: "Breadboard"} as const;
+const TYPE_NAMES = {perfboard: "Perfboard", stripboard: "Stripboard", breadboard: "Breadboard", pcb: "PCB"} as const;
 const mm = (length: number) => String(Math.round(length));
 
 // Icons as the site can show them: the main site's own files, or a drawing in the address itself.
@@ -55,17 +56,17 @@ export function boardDetails(file: ProjectFile, siteUrl: string): BoardDetails {
     if (list.length > MOST[what]) more[what] = list.length - MOST[what];
     return list.slice(0, MOST[what]);
   };
-  const size = board.type === "breadboard" ? undefined : boardSizeMm(board);
+  const size = isBreadboardBoard(board) ? undefined : boardSizeMm(board);
 
   return {
     version: DETAILS_VERSION,
-    board: board.type === "breadboard"
+    board: isBreadboardBoard(board)
       ? `${TYPE_NAMES.breadboard}, ${breadboardSummary(board).name.toLowerCase()}`
       : `${TYPE_NAMES[board.type]}, ${board.cols} × ${board.rows} holes`,
     ...(size ? {size: `${mm(size.width)} × ${mm(size.height)} mm`} : {}),
     counts: {
       parts: rows.length, wires: jumpers, solderPaths: project.wires.length - jumpers,
-      joints: board.type === "breadboard" ? 0 : solderJoints(project).length, nets: nets.length,
+      joints: isBreadboardBoard(board) ? 0 : solderJoints(project).length, nets: nets.length,
     },
     parts: some(groups, "parts").map(group => {
       const icon = group.hardwareIcon ?? icons.get(group.refs[0]);
@@ -169,7 +170,7 @@ export function boardPictures(file: ProjectFile): BoardPicture[] {
   const schematic = schematicSvg(file);
   if (schematic) pictures.push({kind: "schematic", ...schematic});
   if (onlyBreadboard || (file.breadboard && hasLayoutItems(file.breadboard))) {
-    const picture = draw("breadboard", file.board.type === "breadboard" ? file : breadboardProject(file), TOP);
+    const picture = draw("breadboard", isBreadboardBoard(file.board) ? file : breadboardProject(file), TOP);
     if (onlyBreadboard) pictures.unshift(picture);
     else pictures.push(picture);
   }

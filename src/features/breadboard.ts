@@ -1,5 +1,5 @@
 import type {ProjectFile} from "../project-file/project-file";
-import {type CircuitSource, circuitSources, LAYOUT_KINDS, type LayoutKind} from "../project-file/layouts";
+import {type CircuitSource, circuitSources, LAYOUT_KINDS, layoutInEditor, type LayoutKind} from "../project-file/layouts";
 import {BoardState} from "../state/BoardState";
 import {LayoutState} from "../state/LayoutState";
 import {ViewState} from "../state/ViewState";
@@ -130,7 +130,7 @@ function questionFor(action: BreadboardAction, size: BreadboardSize, removed?: s
 }
 
 // The layouts not being edited: every other build in the list (one never opened is empty).
-export const otherLayouts = (): LayoutKind[] => LAYOUT_KINDS.filter(kind => kind !== LayoutState.active);
+export const otherLayouts = (): LayoutKind[] => LAYOUT_KINDS.filter(kind => kind !== LayoutState.active && layoutInEditor(kind));
 
 // Layout `kind`, one not being edited, as a project file of its own (layouts.ts's layoutProject()),
 // with the project's circuit; undefined for a build never opened.
@@ -162,7 +162,7 @@ export function otherLayoutProgress(kind: LayoutKind): ReturnType<typeof boardPr
 
 // The builds this one can be given a circuit from, the most populated first (layouts.ts's
 // circuitSources()): the first is the one to offer unless another is picked.
-export const circuitSourcesHere = (): CircuitSource[] => circuitSources(LayoutState.active, layoutPartCount);
+export const circuitSourcesHere = (): CircuitSource[] => circuitSources(LayoutState.active, layoutPartCount).filter(({kind}) => layoutInEditor(kind));
 
 // Whether this layout can be given another one's circuit: one has parts, and the project has no
 // circuit of its own yet (a schematic, or required connections with any nets or parts to place).

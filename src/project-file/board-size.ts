@@ -1,5 +1,6 @@
 import {GRID_PITCH_PX, HOLE_PITCH_MM} from "./grid";
 import type {Panel, SavedBoard} from "./project-file";
+import {isBreadboardType, isDrilledType} from "./board-kinds";
 
 export const DEFAULT_PERFBOARD_GRID = {cols: 24, rows: 18} as const;
 export const DEFAULT_PERFBOARD_BORDER = {mounting: true} as const;
@@ -56,12 +57,12 @@ export function boardSizeMm({type, cols, rows, appearance, panels}: BoardGrid): 
   }
   const turned = cols > rows;
   const across = turned ? rows : cols, down = turned ? cols : rows;
-  const preset = type === "breadboard" ? undefined :
+  const preset = isBreadboardType(type) ? undefined :
     GRID_PRESETS.find(p => p.cols === across && (p.rows === down || p.alternateRows === down));
   const short = across * HOLE_PITCH_MM, long = down * HOLE_PITCH_MM;
   const stock = preset?.rows === down;
   if (type === "perfboard") appearance ??= DEFAULT_PERFBOARD_BORDER;
-  const mounts = type !== "breadboard" && appearance?.mounting;
+  const mounts = isDrilledType(type) && appearance?.mounting;
   const edges = type === "perfboard" && appearance?.edgePads;
   const expanded = !stock && !!(mounts || edges);
   let width = preset?.widthMm ?? short, height = preset?.heightMm ?? long;

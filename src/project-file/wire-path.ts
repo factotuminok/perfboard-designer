@@ -14,7 +14,14 @@ export function isSolderPath(wire: {kind?: string}): boolean {
   return wire.kind === "solder";
 }
 
-// A jumper on the solder side (SavedWire.side).
+// An etched PCB's trace (SavedWire.kind): copper, `widthMm` wide, that joins what its copper touches on its
+// own side. Its ends and corners may lie on the half grid. solderPathHoles() gives the whole holes its route
+// covers, as it does a solder path's; what it joins is the nets' to say (nets.ts).
+export function isTrace(wire: {kind?: string}): boolean {
+  return wire.kind === "trace";
+}
+
+// A jumper or a trace on the solder side (SavedWire.side).
 export function isBottomWire(wire: {side?: string}): boolean {
   return wire.side === "bottom";
 }

@@ -13,6 +13,7 @@ import {symbolBounds} from "../project-file/schematic/schematic-symbols";
 import {STRIP_WIDTH_PITCH} from "../project-file/stripboard-geometry";
 import {conductorsOf, type SimConductor, type SimPlace, type SimulationCircuit, type SimulationSource} from "../simulation";
 import {actionsOn, controlsOn, lampsOn, type SceneAction, type SceneControl, type SceneLamp, type SceneScreen, screensOn} from "./places";
+import {isBreadboardBoard} from "../project-file/board-kinds";
 
 // Where everything in a running circuit is on its picture, in the picture's own pixels (the board's
 // drawing px, the schematic's sheet px): the metal its currents run through, its parts, and on them
@@ -106,7 +107,7 @@ function drawn(conductor: SimConductor, corners: Point[], layout: ProjectFile, s
   };
 }
 
-const stripWidth = (layout: ProjectFile) => (layout.board.type === "breadboard" ? 0.3 : STRIP_WIDTH_PITCH) * GRID_PITCH_PX;
+const stripWidth = (layout: ProjectFile) => (isBreadboardBoard(layout.board) ? 0.3 : STRIP_WIDTH_PITCH) * GRID_PITCH_PX;
 
 // Stretches one after another, each starting where the one before it ends, as they're drawn: a wire's
 // rounded bends are a little shorter than its corners.

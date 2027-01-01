@@ -18,6 +18,7 @@ import {keepInAccount} from "../../features/account/account-sync";
 import {tell} from "../../features/ask-dialog";
 import {AccountState} from "../../state/AccountState";
 import {useEditor} from "../hooks/use-editor";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // One project in the Projects dialog: a picture of its board, its name, size and contents, and when
 // it was last edited, and, signed in, whether it's in the account too and shared. The card opens it;
@@ -56,7 +57,7 @@ export function storedFile(project: StoredProject): ProjectFile | undefined {
 
 function describe(file: LayoutEntries): string {
   const parts = file.placedIcs.length + file.placedStandardComponents.length + file.placedAdvancedComponents.length;
-  const board = file.board.type === "breadboard" ? breadboardSummary(file.board).name + " breadboard"
+  const board = isBreadboardBoard(file.board) ? breadboardSummary(file.board).name + " breadboard"
     : `${file.board.cols}×${file.board.rows} ${file.board.type}`;
   return `${board} · ${plural(parts, "part")} · ${plural(file.wires.length, "wire")}`;
 }

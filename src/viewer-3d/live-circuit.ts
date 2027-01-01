@@ -11,6 +11,7 @@ import {
 import {SCREEN} from "./parts/display-module";
 import {BOARD_BOTTOM_Y, PITCH, PX_PER_PITCH, tubeGeometry} from "./scene-kit";
 import {stackWires} from "./wire-stack";
+import {isBreadboardBoard} from "../project-file/board-kinds";
 
 // A running circuit on the 3D board: its wires edged in their voltages' colours, its currents moving
 // along them as dots, its lamps lit and shining on what's round them, in a room gone darker so that
@@ -286,7 +287,7 @@ export class LiveCircuitLayer {
   private layOut(circuit: LiveCircuit, project: ProjectFile): Stretch[] {
     const {model} = this;
     const jumpers = new Map(stackWires(project, model.frame).map(wire => [wire.index, wire]));
-    const breadboard = project.board.type === "breadboard";
+    const breadboard = isBreadboardBoard(project.board);
     return circuit.metal.map((metal): Stretch => {
       const color = sharedColor();
       const stretch: Stretch = {metal, color};

@@ -38,7 +38,7 @@ function layoutChanges(before: ProjectFile, after: ProjectFile, kind: LayoutKind
     different(old.board, next.board) && "Changed board",
     different(old.pads, next.pads) && "Updated pads",
   ].filter(Boolean).join(" · ");
-  return {view: kind === "board" ? "top" : kind, summary: summary || "Updated layout", refs: [...added, ...updated], wires};
+  return {view: kind === "breadboard" ? "breadboard" : "top", summary: summary || "Updated layout", refs: [...added, ...updated], wires};
 }
 
 export function previewChanges(before: ProjectFile | undefined, after: ProjectFile): PreviewChanges {

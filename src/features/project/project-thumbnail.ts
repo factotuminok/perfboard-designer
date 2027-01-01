@@ -4,6 +4,7 @@ import {GRID_PITCH_PX} from "../../project-file/grid";
 import type {ProjectFile} from "../../project-file/project-file";
 import {CanvasPainter} from "../board-canvas/canvas-painter";
 import {browserIcons} from "../board-canvas/browser-icons";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // A small picture of a project for the Projects dialog, where it tells projects apart at a glance:
 // the board as the editor draws it (by the board renderer, from the project file), scaled to fit
@@ -34,7 +35,7 @@ function draw(canvas: HTMLCanvasElement, project: ProjectFile, view: BoardView) 
   // Breadboards side by side cast a shadow each: there's nothing where none of them is.
   const {board} = project;
   const hole = GRID_PITCH_PX * scale;
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     const {cols, rows} = breadboardShape(board.size);
     for (const each of breadboardBlocks(board)) {
       ctx.fillRect(left + each.left * hole, top + each.top * hole, cols * hole, rows * hole);

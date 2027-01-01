@@ -21,6 +21,7 @@ import {cx} from "../lib/class-names";
 import {SchematicState} from "../../state/SchematicState";
 import {WorkspaceState} from "../../state/WorkspaceState";
 import {bringForward} from "../../features/schematic/workspace";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // To place: the required parts not on the board yet that come with what to place (an imported
 // schematic's, features/parts-to-place.ts), at the top of Required connections. Auto-place puts them
@@ -120,7 +121,7 @@ export function ToPlaceList({project}: {project: ProjectFile}) {
           {redo}
           <ul className="reqs-to-place-list">
             {parts.map(part => {
-              const plan = planForLayout(part.part as RequiredPart, project.board.type === "breadboard");
+              const plan = planForLayout(part.part as RequiredPart, isBreadboardBoard(project.board));
               const icon = planIcon(part.ref, plan);
               return (
                 <li key={part.id} className={cx("reqs-to-place-item", placing === part.id && "is-placing")}>

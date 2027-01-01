@@ -4,6 +4,7 @@ import {boardAppearance, BoardAppearance} from "../project-file/board-appearance
 import {HOLE_PITCH_MM} from "../project-file/grid";
 import {columnLabel, rowLabel} from "../project-file/hole-names";
 import type {SavedBoard} from "../project-file/project-file";
+import {isBreadboardBoard} from "../project-file/board-kinds";
 
 // The physical features shared by flat artwork and the 3D model. Distances are mm
 // from the centre of the board, x to the right, y down, looking at the component side.
@@ -59,7 +60,7 @@ export interface BoardLetter {
 // Keep printing out of the pads and screw holes, including on a rotated stock size.
 // Back face lettering reads normally, with the column order reversed.
 export function boardLetters(board: SavedBoard, mirrored: boolean): BoardLetter[] {
-  if (board.type === "breadboard") return [];
+  if (isBreadboardBoard(board)) return [];
   const appearance = boardAppearance(board);
   if (appearance.silk === "none") return [];
   const {width, height} = boardSizeMm(board);

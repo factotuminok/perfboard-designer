@@ -5,6 +5,7 @@ import {partPins} from "./pin-positions";
 import {PartKind} from "./part-refs";
 import {isSolderPath, legsMeet, solderPathHoles, wireLegs} from "./wire-path";
 import {breadboardHole, breadboardStrips} from "./breadboard";
+import {isBreadboardBoard} from "./board-kinds";
 
 // Which pins are connected to which: the board's nets, worked out from a project file and nothing
 // else, so the editor (from its save snapshot) and any program reading the same file always agree.
@@ -118,7 +119,7 @@ export function computeNets(project: ProjectFile): Netlist {
   const cuts = new Set(panelCuts(board).map(key));
   // A breadboard's places with no hole (its channel, its margins…) hold nothing: as a cut hole,
   // what's put there joins nothing.
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (let col = 0; col < board.cols; col++) {
       for (let row = 0; row < board.rows; row++) if (!breadboardHole(board, [col, row])) cuts.add(key([col, row]));
     }
@@ -155,7 +156,7 @@ export function computeNets(project: ProjectFile): Netlist {
   }
 
   // A breadboard's contacts: each column's two strips of five holes, and each rail.
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (const strip of breadboardStrips(board)) {
       for (let i = 1; i < strip.length; i++) union(key(strip[i - 1]), key(strip[i]));
     }

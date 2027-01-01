@@ -17,6 +17,7 @@ import {validateLayout} from "../validate";
 import {failure, pngReply, reply, textReply} from "../reply";
 import {errorMessage, offBoard, outsideSpace, placeOf, plural, showPlace} from "../text";
 import {drawnView, layoutFor, layoutInput, layoutSaid, layoutView, viewInput} from "../layout-source";
+import {isBreadboardBoard} from "../editor";
 
 // Looking at a board: validate_project, get_nets, get_pin_positions, get_build_steps and
 // render_board. Each takes a project kept here or a whole file.
@@ -189,9 +190,9 @@ function areaGiven(project: ProjectFile, area: string | {from: readonly number[]
     if (!p) throw new OpError("Choose a board letter from " + board.panels.map(p => p.id).join(", "));
     return {from: [p.x, p.y], to: [p.x + p.cols - 1, p.y + p.rows - 1]};
   }
-  const blocks = board.type === "breadboard" ? breadboardBlocks(board) : [];
+  const blocks = isBreadboardBoard(board) ? breadboardBlocks(board) : [];
   const block = blocks.find(({label}) => (label || "A") === area.trim().toUpperCase());
-  if (board.type !== "breadboard" || !block) {
+  if (!isBreadboardBoard(board) || !block) {
     const has = blocks.map(({label}) => `"${label}"`).join(", ");
     throw new OpError(`\`area\` "${area}" isn't a breadboard here${blocks.length > 1 ? ` (they're ${has})` : ""}: give two corner holes, {"from": …, "to": …}.`);
   }
@@ -230,7 +231,7 @@ async function pngBoard(project: ProjectFile, area?: Area) {
     const board = boardSummary(project.board);
     const part = area && (area.breadboard ? `breadboard ${area.breadboard}` : `${showPlace(project.board, shown.from)} to ${showPlace(project.board, shown.to)}`);
     const what = part ? `${part} of the ${board}` : `the ${board}`;
-    const several = project.board.type === "breadboard" && project.board.arrangement && !area;
+    const several = isBreadboardBoard(project.board) && project.board.arrangement && !area;
     const small = holePx < MIN_READABLE_HOLE_PX ? ` Too small to read: give \`area\` to zoom in${several ? ', one breadboard at a time ("A")' : ""}.` : "";
     return pngReply(png, `${width}×${height} px picture of ${what}, holes ${Math.round(holePx * 10) / 10} px apart.${small}`);
   } catch (err) {

@@ -5,8 +5,8 @@ import {
 } from "./layout-list";
 
 // A project's circuit is built in several ways, its builds: soldered on its board (a perfboard or a
-// stripboard, the file's own `board`, `wires` and parts) and plugged into a breadboard (the file's
-// `breadboard`). Each is a layout: a board, its wires and its parts, the same parts in every build (by
+// stripboard, the file's own `board`, `wires` and parts), plugged into a breadboard (the file's
+// `breadboard`) and etched as a PCB (the file's `pcb`). Each is a layout: a board, its wires and its parts, the same parts in every build (by
 // `instanceId`). The circuit they build is the project's: its schematic, its requirements, its description.
 //
 // The builds are a list (layout-list.ts), each naming the project field that holds its layout (the
@@ -20,8 +20,8 @@ import {
 // src/project-file/.
 
 export {
-  emptyBreadboard, emptyLayoutEntries, hasLayout, hasLayoutItems, keepsLayout, LAYOUT_KINDS, type LayoutDefinition, type LayoutEntries, layoutEntries, layoutField,
-  layoutLabel, type LayoutKind, layoutNameFor, layoutsOf, registerLayoutKindForTests, unregisterLayoutKindForTests,
+  emptyBreadboard, emptyLayoutEntries, emptyPcb, hasLayout, hasLayoutItems, keepsLayout, LAYOUT_KINDS, type LayoutDefinition, type LayoutEntries, layoutEntries, layoutField,
+  layoutInEditor, layoutLabel, type LayoutKind, layoutNameFor, layoutsOf, registerLayoutKindForTests, unregisterLayoutKindForTests,
 } from "./layout-list";
 
 // Prefer the populated build. With several the editor can restore the last one looked at (`preferred`),

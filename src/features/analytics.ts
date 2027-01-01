@@ -1,3 +1,4 @@
+import type {LayoutKind} from "../project-file/layouts";
 import type {BoardType} from "../project-file/project-file";
 
 // Counting which features get used, as Google Analytics (GA4) events, through the site's consent
@@ -117,7 +118,7 @@ export type UsageEvent =
   | {name: "schematic"; schematic_action: "start" | "from_board" | "from_requirements" | "example" | "delete"}
   | {name: "workspace"; workspace_shown: "schematic" | "board" | "split"}
   // The other layout opened: the project's board, or its breadboard (src/features/layouts.ts).
-  | {name: "layout"; layout_shown: "board" | "breadboard"}
+  | {name: "layout"; layout_shown: LayoutKind}
   // The breadboard: its size changed, another added beside it, taken away or moved, the gap between them
   // changed, or a circuit brought onto it (or onto the board) from the other layout
   // (src/features/breadboard.ts).

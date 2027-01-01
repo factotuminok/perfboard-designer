@@ -12,6 +12,7 @@ import {GridPos, gridToPx, toGridPos, wireGridPos} from "../project-file/grid";
 import {computeNets, pinId, pinName} from "../project-file/nets";
 import {PartPins, partPins} from "../project-file/pin-positions";
 import {ProjectFile, SavedBreadboard, SavedWire} from "../project-file/project-file";
+import type {LayoutKind} from "../project-file/layouts";
 import {openQuestion, QuestionKind} from "./ask-dialog";
 import {editorVersion, subscribeEditor} from "./editor-events";
 import {saveNow} from "./project/current-project";
@@ -32,6 +33,7 @@ import type {SchematicPoint} from "../project-file/schematic/schematic-file";
 import {itemKey} from "../project-file/schematic/schematic-edit";
 import {connectionsOf} from "./schematic/schematic-document";
 import {sheetToClient} from "./schematic/schematic-view";
+import {isBreadboardBoard} from "../project-file/board-kinds";
 
 // window.__perfboard: what the editor holds, for a person or a coding agent driving it in a
 // browser, without reading pixels or digging through localStorage. On the dev server only
@@ -87,8 +89,8 @@ export interface TestHandle {
   describe(): string;
   // Which side shows (the header's switch: "schematic", "board" or "split", both side by side) and
   // which one is in front, taking the keys, the tool rail and the panels.
-  // `building`: the layout the board's side shows, the project's board or its breadboard.
-  workspace(): {layout: WorkspaceLayout; focus: Workspace; building: "board" | "breadboard"};
+  // `building`: the layout the board's side shows: the project's board, its breadboard or its PCB.
+  workspace(): {layout: WorkspaceLayout; focus: Workspace; building: LayoutKind};
   // The project's schematic, null without one: each symbol (`ref`, `part`: its catalog id or chip
   // name, where it is and each pin's end, in grid steps), the wires, labels (net labels, power
   // ports, grounds), each net with its pins ("R1.2") and name, the problems the schematic panel
@@ -187,7 +189,7 @@ function describe(): string {
   const connected = netList.filter(net => net.pins.length > 1);
   const unconnected = netList.filter(net => net.pins.length === 1).map(net => net.pins[0]);
   return [
-    `"${ProjectState.current?.name ?? "(not saved)"}": ${board.panels ? "assembly" : board.type} ${board.type === "breadboard" ? `${breadboards(board)} ` : ""}${board.cols}×${board.rows}` +
+    `"${ProjectState.current?.name ?? "(not saved)"}": ${board.panels ? "assembly" : board.type} ${isBreadboardBoard(board) ? `${breadboards(board)} ` : ""}${board.cols}×${board.rows}` +
       (board.type === "stripboard" ? `, ${board.strips} strips, cuts at ${board.cuts.map(hole).join(" ") || "none"}` : ""),
     ...(board.panels ?? []).map(p => `  ${p.id} ${p.name ?? ""} ${p.type} ${p.cols}×${p.rows} at [${p.x},${p.y}]` +
       (p.type === "stripboard" ? `, ${p.strips} strips, local cuts ${p.cuts.map(hole).join(" ") || "none"}` : "")),

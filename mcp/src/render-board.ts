@@ -4,6 +4,7 @@ import {
 } from "./editor";
 import {holeKey, joinList, showPlace} from "./text";
 import {boardSummary, breadboardLayoutText} from "./project-summary";
+import {isBreadboardBoard} from "./editor";
 
 // render_board's text drawing of a board: one cell per hole, so an agent can see where things are,
 // which holes are free and where wires run, without working it out from the file. A breadboard's holes
@@ -116,7 +117,7 @@ export function renderBoard(project: ProjectFile, area?: Area): string {
   }
 
   const cell = (at: GridPos) => cells.get(holeKey(at)) ?? (!isOnBoard(board, at) ? "_" : hasHole(board, at) ? "." : " ");
-  const lines = board.type === "breadboard"
+  const lines = isBreadboardBoard(board)
     ? breadboardsDrawn(board, {from: [left, top], to: [right, bottom]}, cell)
     : drawnGrid(span(left, right).map(col => ({col, label: String(col)})), span(top, bottom).map(row => ({row, label: String(row)})), cell);
 
@@ -128,7 +129,7 @@ export function renderBoard(project: ProjectFile, area?: Area): string {
     ? `, with ${space} holes of space round it for parts off the board (columns ${-space} to ${board.cols + space - 1}, rows ${-space} to ${board.rows + space - 1})`
     : "";
   const reachesOff = left < 0 || top < 0 || right >= board.cols || bottom >= board.rows;
-  const out = board.type === "breadboard"
+  const out = isBreadboardBoard(board)
     ? [`${board.arrangement ? "" : "A "}${boardSummary(board)}. ${breadboardLayoutText(board)}`, `Key: ${KEYS.join(", ")}.`, "", ...lines]
     : [
       `${board.panels ? boardSummary(board) : board.cols + "×" + board.rows + " " + board.type}${strips}${offSpace}. Holes are [column, row] from 0${whole ? "" : `; showing columns ${left}-${right}, rows ${top}-${bottom}`}.`,
@@ -183,7 +184,7 @@ export function renderBoard(project: ProjectFile, area?: Area): string {
       const bends = wire.via?.length ? ` bending at ${wire.via.map(at => showPlace(board, at)).join(", ")}` : "";
       // A lead to a part off the board, fastened to a connector rather than soldered.
       const fastened = [fittings[i]?.from, fittings[i]?.to].flatMap(fitting => fitting ? [`, ${fittingText(fitting)}`] : []).join("");
-      out.push(`${i}: ${isSolderPath(wire) ? "solder path " : wire.side === "bottom" ? "solder side " : ""}${showPlace(board, wire.from)}${board.type === "breadboard" ? " to " : "-"}${showPlace(board, wire.to)}${bends}, ${netText(netOf.get(i))}${fastened}`);
+      out.push(`${i}: ${isSolderPath(wire) ? "solder path " : wire.side === "bottom" ? "solder side " : ""}${showPlace(board, wire.from)}${isBreadboardBoard(board) ? " to " : "-"}${showPlace(board, wire.to)}${bends}, ${netText(netOf.get(i))}${fastened}`);
     }
   }
   return out.join("\n");

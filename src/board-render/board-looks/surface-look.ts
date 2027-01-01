@@ -1,7 +1,6 @@
-import type {BoardAppearance} from "../../project-file/board-appearance";
+import type {AppearanceType, BoardAppearance} from "../../project-file/board-appearance";
 import {boardMarginPx} from "../../project-file/board-size";
 import {GRID_PITCH_PX, HOLE_PITCH_MM} from "../../project-file/grid";
-import type {SolderedBoardType} from "../../project-file/project-file";
 import {CORNER_MM, DRILL_MM, edgePadLayout, FINISHES, MOUNT_MM, mountingHoles, PAD_MM} from "../board-surface";
 import type {LinearGradient, Stamp} from "../painter/painter";
 import type {BoardLook} from "./board-look";
@@ -47,7 +46,7 @@ function outline(w: number, h: number, r: number, holes: {x: number; y: number}[
   return edge + holes.map(hole => ` M${hole.x*MM-d/2} ${hole.y*MM} ${arc} ${d} 0 ${arc} ${-d} 0 Z`).join("");
 }
 
-export function surfaceLook(type: SolderedBoardType, surface: BoardAppearance, below: boolean): BoardLook {
+export function surfaceLook(type: AppearanceType, surface: BoardAppearance, below: boolean): BoardLook {
   const padded = type === "perfboard" && (below || surface.sides === "double");
   return {
     paintBoard(painter, board, width, height) {

@@ -107,10 +107,14 @@ export {onOwnStrips} from "../../src/project-file/breadboard-landing";
 export {resizedBreadboard} from "../../src/project-file/breadboard-size";
 export {breadboardsToTry, couldGoAcross, freeOnOneBoard, headerPitch, inches, partsAcross, suitedGap, widthAcross} from "../../src/project-file/breadboard-modules";
 export {
-  breadboardProject, circuitSources, emptyBreadboard, hasLayout, hasLayoutItems, initialLayout, LAYOUT_KINDS, type LayoutKind, layoutEntries, layoutNameFor,
+  breadboardProject, circuitSources, emptyBreadboard, emptyPcb, hasLayout, hasLayoutItems, initialLayout, LAYOUT_KINDS, type LayoutKind, layoutEntries, layoutNameFor,
   layoutProject, layoutsOf, projectParts, withLayout, withTwinsInStep,
 } from "../../src/project-file/layouts";
 export {hasHole} from "../../src/project-file/board-holes";
+// What a board is: the one place a board's `type` is compared with "breadboard" or "pcb" (ESLint holds the editor to it).
+export {
+  isBreadboardBoard, isBreadboardType, isDrilledBoard, isDrilledType, isPcbBoard, isPcbType, isSolderedBoard, isSolderedType,
+} from "../../src/project-file/board-kinds";
 export {placedEntries, type PlacedEntry} from "../../src/project-file/part-plans";
 
 // The circuit simulator (src/simulation/): it runs the circuit, tests it, works its controls, compares

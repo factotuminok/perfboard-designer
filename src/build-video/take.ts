@@ -1,6 +1,6 @@
 import type {ProjectFile} from "../project-file/project-file";
 import type {LayoutKind} from "../project-file/layouts";
-import type {SimulationCircuit, SimulationFrame, SimulationSettings} from "../simulation";
+import {type SimulationCircuit, type SimulationFrame, type SimulationSettings, type SimulationSource, simulationSourceFor} from "../simulation";
 import {PlayedCircuit} from "../simulation-player";
 import {FRAMES_PER_SECOND} from "./picture";
 
@@ -114,7 +114,7 @@ class Bench {
   }
 
   /** Builds it from the beginning, with its programs in. Returns whether it can run. */
-  async build(project: ProjectFile, source: LayoutKind, settings: SimulationSettings, signal: AbortSignal): Promise<boolean> {
+  async build(project: ProjectFile, source: SimulationSource, settings: SimulationSettings, signal: AbortSignal): Promise<boolean> {
     const {played} = this, {runner} = played;
     const giveUp = performance.now() + COMPILING;
     played.build(project, source, settings, {fresh: true});
@@ -163,10 +163,11 @@ class Bench {
 export async function takeOf(
   project: ProjectFile, layout: LayoutKind, settings: SimulationSettings, {seconds, card}: {seconds: number; card: number}, signal: AbortSignal,
 ): Promise<Take | undefined> {
-  if (signal.aborted) return undefined;
+  const source = simulationSourceFor(layout);
+  if (signal.aborted || !source) return undefined;
   const bench = new Bench();
   try {
-    if (!await bench.build(project, layout, settings, signal)) return undefined;
+    if (!await bench.build(project, source, settings, signal)) return undefined;
     const {circuit} = bench;
     if (!circuit || !isWhole(circuit)) return undefined;
     const frames = await bench.record(seconds, [], signal);
@@ -178,7 +179,7 @@ export async function takeOf(
       const until = performance.now() + TRYING;
       for (const move of movesOf(circuit)) {
         if (signal.aborted || performance.now() > until) break;
-        if (!await bench.build(project, layout, settings, signal)) break;
+        if (!await bench.build(project, source, settings, signal)) break;
         const tried = await bench.record(TRIED_FOR, [{at: 0.3, move}], signal, until - performance.now());
         const lively = liveliness(circuit, tried);
         if (lively > best.lively) Object.assign(best, {move, lively});
@@ -186,7 +187,7 @@ export async function takeOf(
     }
     const {move} = best;
     if (!move) return alone > 0 ? {circuit, frames, touches: []} : undefined;
-    if (!await bench.build(project, layout, settings, signal)) return undefined;
+    if (!await bench.build(project, source, settings, signal)) return undefined;
     // A button is pressed again, in case once was only the half of it.
     const times: number[] = [];
     for (let at = TOUCHED_AT; at < card - 1; at += AGAIN) if (!times.length || move.back !== undefined) times.push(at);

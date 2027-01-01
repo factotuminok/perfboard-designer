@@ -524,6 +524,7 @@ src/
   parts/               PURE: part definitions, categories, values, and where a placed part's pins and body are
   project-file/        PURE: the project file format, its reader, pins, nets, rails and polarity, crossings, share links,
                        the auto-placer (autoplace/), the autorouter (autoroute/),
+                       the etched PCB's design rules and stroke font (pcb/),
                        the schematic (schematic/: format, symbols, connections, layout),
                        what a published build has to be (build-post.ts, build-post-moderation.ts)
   board-render/        PURE: draws a board (and a schematic, schematic/) from a project file onto any Painter
@@ -1147,7 +1148,26 @@ pad is a pin in its hole.
 
 A board is a **perfboard** (a separate pad per hole) or a **stripboard** (copper strips along every
 row or column, cut at chosen holes). A project's breadboard is a third type, only ever a layout's own
-board (The breadboard, under Requirements above).
+board (The breadboard, under Requirements above), and so is its **PCB** (version 22): an etched
+board with a perfboard's grid, hole names, size and mounting holes, its own `layers`, design `rules`
+(mm), `plated` and `vias`, and copper traces (`kind: "trace"`, `widthMm`, `side`) on the half grid
+instead of jumpers and solder paths. It has no strips, cuts or panels.
+
+- **Asking what a board is.** `src/project-file/board-kinds.ts` is the one place a board's `type` is
+  compared with "breadboard" or "pcb": `isBreadboardBoard()`, `isPcbBoard()`, `isSolderedBoard()` (a
+  perfboard or a stripboard, where strips, cuts, panels and the perfboard's look belong) and
+  `isDrilledBoard()` (every board but the breadboard: a drilled hole in every place, named, sized and
+  soldered alike), each with a twin for a bare type (`isBreadboardType()`…). A bare comparison
+  elsewhere fails lint (`no-restricted-syntax` in `.eslintrc.cjs`), so the PCB, and any board type
+  after it, goes into a branch only by choice. `SolderedBoardType` is the perfboard and the
+  stripboard; a `@ts-expect-error` fixture (`board-kinds.type-test.ts`) has `npm run build` check it
+  excludes `"pcb"`.
+- **The PCB's own pure code** is `src/project-file/pcb/`: `rules.ts` (`PCB_DEFAULTS`, 65 mil pads, 16 mil
+  traces, 10 mil narrow traces and clearance, a 0.8 mm drill, which fit the 0.1 inch pitch;
+  `readPcbRules()`, which raises a trace or clearance under 8 mil to it and gives a rule out of range or
+  not a number its default; mil/mm helpers), `pcb-board.ts` (a new board's entry) and `stroke-font.ts`
+  (one 0.15 mm single-stroke font, polylines in mm, for the etch pattern's labels and the silkscreen:
+  `textStrokes()`, `textWidth()`, `mirrorStrokes()`, `strokePathData()`; never a `<text>`).
 
 - `BoardState.setup` holds the type and strip direction. Change it through `setBoardSetup()`
   (`src/features/board-type.ts`); the Board section's switches (`src/ui/sidebar/BoardSection.tsx`)
@@ -1300,7 +1320,7 @@ redraw. History is cleared whenever the board is replaced (load, reset, resize) 
 **The format** lives in `src/project-file/`, pure code shared by the editor, the 3D viewer and the
 MCP server.
 
-- `project-file.ts` defines version 21 (half-grid jumper bends, version 20 microcontroller sketches, version 19 multiple soldered boards, above, version 18 a corrected footprint, `footprint`: section 6, Part geometry;
+- `project-file.ts` defines version 22 (a PCB layout's own file, and the `pcb` entry: Board types, section 6; version 21 half-grid jumper bends, version 20 microcontroller sketches, version 19 multiple soldered boards, above, version 18 a corrected footprint, `footprint`: section 6, Part geometry;
   version 17 several breadboards; version 16 added the
   breadboard, version 15 the schematic, both under Requirements above, and the board's own hole
   names, `holeNames`: section 6;
@@ -1315,7 +1335,7 @@ MCP server.
   with refs (a custom module with its whole spec, a fixed-pin part's own pin names), and the
   user's custom ICs. It's written to be read by people and programs: facts only, nothing derivable
   (no nets, strip segments or resolved pin positions).
-- A file says the oldest version that holds it (`fileVersionFor()`): 18 with a part whose
+- A file says the oldest version that holds it (`fileVersionFor()`): 22 with a file whose own board is a PCB, else 21 with a half-step bend in a jumper, else 20 with microcontroller sketches, else 19 with several soldered boards, else 18 with a part whose
   corrected footprint has its pins in other holes than before, else 17 with several breadboards, else
   13 with a part or wire off the board, else 9 with a wire on the solder side, else 8 with requirements, else 6 with a custom module, else 5 with a solder path, else 4 if
   a wire bends, else 3. So a board without them still opens in editors and MCP servers from before.
@@ -1324,7 +1344,7 @@ MCP server.
   breadboard): older readers skip
   the field, and the board is the same without it, its pins going by the part's own names, its build
   by the automatic order and its holes by the usual names. Nor does an empty off-board space. The hosted Worker stores projects as its reader reads them, so the editor, the MCP server
-  and the Worker are released together for these (and for versions 13, 17 and 18, which older readers refuse).
+  and the Worker are released together for these (and for versions 13, 17, 18, 19, 20, 21 and 22, which older readers refuse).
 - `description.ts` owns the description: what the board is and how it works, in its maker's words,
   in a small part of Markdown. Its `descriptionHtml()` is the one place that text becomes HTML, for
   the editor's dialog (`src/ui/dialogs/DescriptionDialog.tsx`), the project PDF and the shared

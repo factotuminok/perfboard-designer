@@ -2,6 +2,7 @@ import {BoardProblem, breadboardHoleName, footprintCorrection, GridPos, pinName,
 import {partsLike} from "./parts";
 import {WireIndex} from "./nets-report";
 import {joinList, offBoard, outsideSpace, plural, showHole, showPlace, wireName} from "./text";
+import {isBreadboardBoard} from "./editor";
 
 // The board's problems in agents' words: holes as [column, row] from 0 or, on a breadboard, by the names
 // printed on them, wires by their place in the file as given ("wires[3]"), and what to change to fix
@@ -11,7 +12,7 @@ import {joinList, offBoard, outsideSpace, plural, showHole, showPlace, wireName}
 export function problemMessage(problem: BoardProblem, project: ProjectFile, wireIndex: WireIndex): string {
   const wire = (i: number) => wireName(wireIndex(i));
   const hole = (at: readonly number[]) => showPlace(project.board, at);
-  const noHole = (at: GridPos) => `${showHole(at)}${project.board.type === "breadboard" ? ` (${breadboardHoleName(project.board, at)})` : ""}`;
+  const noHole = (at: GridPos) => `${showHole(at)}${isBreadboardBoard(project.board) ? ` (${breadboardHoleName(project.board, at)})` : ""}`;
   const {cols, rows} = project.board;
   // Several boards each keep cuts of their own, in their own holes: the op takes the names printed on them.
   const cutsWith = project.board.panels ? "add_cuts" : "board.cuts";
@@ -55,7 +56,7 @@ export function problemMessage(problem: BoardProblem, project: ProjectFile, wire
     const why = not
       ? ` ${not.ref} isn't plugged into ${not.header}: a part plugs into female headers with every pin in a socket, and its pin${one ? "" : "s"} ${joinList(not.pins.map(String))} ${one ? "isn't" : "aren't"}.`
       : "";
-    const join = project.board.type === "breadboard" ? "another hole of the same strip joins them" : "to connect them, run a wire between their pins";
+    const join = isBreadboardBoard(project.board) ? "another hole of the same strip joins them" : "to connect them, run a wire between their pins";
     return `Hole ${hole(problem.at)} is used twice: ${users}. A hole takes one part's pin or lead: move one, and ${join}.${why}`;
   }
   case "parts-overlap":
@@ -92,7 +93,7 @@ export function problemMessage(problem: BoardProblem, project: ProjectFile, wire
     return `${wire(problem.wire)} ends in cut hole ${hole(problem.at)}, so that end connects to nothing.`;
   case "strip-joins-pins": {
     const board = project.board;
-    if (board.type === "breadboard") {
+    if (isBreadboardBoard(board)) {
       const groups = problem.groups.map(pins => `pins ${pins.map(pin => pin.pin).join(" & ")} (${pins.map(pin => hole(pin.at)).join(", ")})`);
       return `${problem.ref}: ${groups.join(", ")} are in one strip of five, so the breadboard joins them. Turn or move the part so each pin has a column of its own: a chip straddles the channel, its pins in the rows either side of it.`;
     }
@@ -117,7 +118,7 @@ export function problemMessage(problem: BoardProblem, project: ProjectFile, wire
     return `${wire(problem.wire)} ${problem.bend ? "bends over" : "passes over"} the end of ${problem.wires.map(wire).join(" and ")} at ${hole(problem.at)} without joining ${problem.wires.length === 1 ? "it" : "them"}.`;
   case "part-shorted": {
     const leads = joinList(problem.pins.map(pinName));
-    if (problem.byStrip && project.board.type === "breadboard") {
+    if (problem.byStrip && isBreadboardBoard(project.board)) {
       return `${problem.ref}: both leads (${leads}) are in one strip of five, so ${problem.ref} is shorted out and does nothing in the circuit. Put its leads in different columns (or either side of the channel).`;
     }
     return problem.byStrip

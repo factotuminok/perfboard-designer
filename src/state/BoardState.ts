@@ -1,8 +1,9 @@
 import {DEFAULT_APPEARANCES} from "../project-file/board-appearance";
 import {panelAt} from "../project-file/panels";
 import {toGridPos} from "../project-file/grid";
-import {Panel, BoardType, SavedHoleNames, StripDirection} from "../project-file/project-file";
+import {Panel, BoardType, PcbSetup, SavedHoleNames, StripDirection} from "../project-file/project-file";
 import {BreadboardSetup, DEFAULT_BREADBOARD_SIZE} from "../project-file/breadboard";
+import {isBreadboardBoard} from "../project-file/board-kinds";
 
 // What kind of board the layout is on. Change it through setBoardSetup (board-type.ts), which
 // also keeps the sidebar switches and the Cut tool in step. Strip cuts live on the dots
@@ -14,6 +15,8 @@ export interface BoardSetup {
   strips: StripDirection;
   // Switching types keeps the other surface available until the project closes.
   appearances: typeof DEFAULT_APPEARANCES;
+  // A PCB's sides, rules, plating and vias (type "pcb"): the setup's, as its file entry has them.
+  pcb?: PcbSetup;
 }
 
 export class BoardState {
@@ -44,6 +47,6 @@ export class BoardState {
   // The layout open is the breadboard: nothing soldered, a hole takes one thing, the board's own
   // strips and rails.
   static get isBreadboard(): boolean {
-    return BoardState.setup.type === "breadboard";
+    return isBreadboardBoard(BoardState.setup);
   }
 }

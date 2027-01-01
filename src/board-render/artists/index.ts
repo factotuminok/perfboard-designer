@@ -10,6 +10,7 @@ import {icArtist} from "./ic-artist";
 import {boardPicture} from "./ic-package/module-shape";
 import {BoardPart, PartArtist, PartLook} from "./part-artist";
 import {standardArtist} from "./standard-artist";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // Every kind of placed part and its artist. A new kind of part is a new artist and a line here
 // (plus its BoardPart variant and its array in the project file).
@@ -32,7 +33,7 @@ export function boardParts(project: ProjectFile): BoardPart[] {
     ...project.placedStandardComponents.map(entry => ({kind: "standard-component", entry}) as const),
     ...project.placedAdvancedComponents.map(entry => ({
       kind: "advanced-component",
-      entry: entry.mounting === "bottom" && (project.board.type === "breadboard" || !isOnBoard(project.board, entry.at))
+      entry: entry.mounting === "bottom" && (isBreadboardBoard(project.board) || !isOnBoard(project.board, entry.at))
         ? {...entry, mounting: undefined} : physicalPlacement(project.board, entry),
     }) as const),
   ];

@@ -10,6 +10,7 @@ import {expectNetsInput, keepExpectNets, keptProject, projectIdInput, projectInp
 import {checkedProject} from "../checked-project";
 import {layoutFor, layoutInput, layoutOfOps, layoutView, otherLayout, withLayoutView} from "../layout-source";
 import {failure, reply} from "../reply";
+import {isBreadboardType, isSolderedBoard} from "../editor";
 
 // Making and changing the projects kept here: new_project, edit_project and get_project.
 
@@ -41,15 +42,15 @@ export function registerProjectTools(server: McpServer) {
       project = exampleProject(example)!;
     } else {
       if (strips && type !== "stripboard") return failure("`strips` is for a stripboard: add type \"stripboard\".");
-      if ((size || arrangement || gap !== undefined) && type !== "breadboard") return failure("`size`, `arrangement` and `gap` are for breadboards: add type \"breadboard\".");
-      if (type === "breadboard" && (cols || rows || appearance)) return failure("Breadboards come in sizes: give `size` and `arrangement` instead of cols, rows and appearance.");
+      if ((size || arrangement || gap !== undefined) && !isBreadboardType(type)) return failure("`size`, `arrangement` and `gap` are for breadboards: add type \"breadboard\".");
+      if (isBreadboardType(type) && (cols || rows || appearance)) return failure("Breadboards come in sizes: give `size` and `arrangement` instead of cols, rows and appearance.");
       const grid = type === "stripboard" ? DEFAULT_STRIPBOARD_GRID : DEFAULT_PERFBOARD_GRID;
       project = blankProject(cols ?? grid.cols, rows ?? grid.rows, type === "stripboard" ? strips ?? "horizontal" : undefined);
     }
     let places: string[] = [];
     try {
       setInitialAppearance(project.board, appearance);
-      if (type === "breadboard") {
+      if (isBreadboardType(type)) {
         const {project: view, changes} = applyEdits(layoutView(project, "breadboard"), [{op: "set_breadboard", size, arrangement, gap}]);
         project = withLayoutView(project, "breadboard", view);
         places = changes;
@@ -150,6 +151,6 @@ function blankProject(cols: number, rows: number, strips?: "horizontal" | "verti
 }
 
 function setInitialAppearance(board: ProjectFile["board"], input: z.infer<typeof appearanceInput>) {
-  if (board.type === "breadboard" || input === undefined) return;
+  if (!isSolderedBoard(board) || input === undefined) return;
   board.appearance = resolveAppearance(board.type, input, board.appearance);
 }

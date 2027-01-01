@@ -4,14 +4,15 @@ import {
 } from "three";
 import {boardLetters, CORNER_MM, edgePadLayout, FINISHES, MOUNT_MM, mountingHoles, PAD_MM, silkColor, squarePad} from "../board-render";
 import {boardAppearance} from "../project-file/board-appearance";
-import type {SavedPerfboard, SavedStripboard} from "../project-file/project-file";
+import type {SavedPcb, SavedPerfboard, SavedStripboard} from "../project-file/project-file";
 import {boardSizeMm} from "../project-file/board-size";
 import {toGridPos} from "../project-file/grid";
 import type {ViewerDot} from "./project-data";
 import {BOARD_BOTTOM_Y, BOARD_THICKNESS, BoardFrame, LABEL_FONT, paintedTexture, PITCH} from "./scene-kit";
 import {HOLE_RADIUS, instanced, roundedRect, SURFACE_LIFT} from "./board-geometry";
 
-type Stock = SavedPerfboard | SavedStripboard;
+// A PCB stands on the stock of a perfboard until its own board is built (its substrate and pads are not its copper).
+type Stock = SavedPerfboard | SavedStripboard | SavedPcb;
 
 function bore(x = 0, y = 0, radius = HOLE_RADIUS) {
   return new Path().absarc(x, y, radius, 0, Math.PI * 2, true);

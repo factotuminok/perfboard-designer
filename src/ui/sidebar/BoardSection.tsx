@@ -15,6 +15,7 @@ import {SidebarSection} from "./SidebarSection";
 import {openHoleName} from "../../features/hole-names";
 import {openDialog} from "../dialogs/dialog-store";
 import {Icon} from "../components/Icon";
+import {isSolderedType} from "../../project-file/board-kinds";
 
 // The Board section: perfboard or stripboard (and a stripboard's strip direction), the board's
 // size in holes, typed or picked from the common board sizes, Off-board parts: room round the
@@ -49,7 +50,7 @@ export function BoardSection() {
   // Show the applied grid even while the user is editing the hole counts.
   const dimensions = (
     <span className="board-dimensions" title="Board width × height">
-      {setup.type !== "breadboard" && boardSpan({...setup, type: setup.type, cols, rows})}
+      {isSolderedType(setup.type) && boardSpan({...setup, type: setup.type, cols, rows})}
     </span>
   );
 
@@ -89,7 +90,7 @@ export function BoardSection() {
           }}>{preset.widthMm / 10}x{preset.heightMm / 10}</button>
         ))}
       </div>
-      {setup.type !== "breadboard" && (
+      {isSolderedType(setup.type) && (
         <BoardAppearanceButton board={{...setup, type: setup.type, cols, rows}} holeNames={holeNames} mounted={mounted}
           onChange={appearances => switchBoard({appearances})}/>
       )}

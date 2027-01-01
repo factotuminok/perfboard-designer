@@ -3,6 +3,7 @@ import type {PartSide} from "../../parts/advanced-component-definitions";
 import {isModulePart} from "../../parts/ic-package";
 import type {PartShape} from "./part-shapes";
 import type {PlaceModel} from "./place-model";
+import {isBreadboardBoard, isDrilledBoard} from "../board-kinds";
 
 // The search: places the parts to place on the board (place-model.ts), each in one of its shapes at
 // one hole, never where the board or another part is in the way, and moves them about to bring the
@@ -121,8 +122,8 @@ export class Placer {
     this.bottomUse = new Uint16Array(model.n);
     this.ownerAt = new Int32Array(model.n).fill(-1);
     this.groupCount = new Int32Array(model.groupHoles.length);
-    const strips = model.type === "breadboard" ? model.groupHoles.length : 0;
-    this.breadboard = model.type === "breadboard";
+    const strips = isBreadboardBoard(model) ? model.groupHoles.length : 0;
+    this.breadboard = isBreadboardBoard(model);
     this.groupFree = new Int32Array(strips);
     this.groupOwner = new Int32Array(strips).fill(-1);
     this.groupCost = new Float64Array(strips);
@@ -270,7 +271,7 @@ export class Placer {
       holes.push(this.hole(c + pin.dx, r + pin.dy));
       owners.push(part.owner.get(pin.pin) as number);
     }
-    if (m.type === "breadboard") {
+    if (isBreadboardBoard(m)) {
       const groups = new Set<number>();
       for (let i = 0; i < holes.length; i++) {
         const g = m.group[holes[i]];
@@ -745,7 +746,7 @@ export class Placer {
       const [a, b] = shape.pins.map(pin => this.hole(this.col[p] + pin.dx, this.row[p] + pin.dy));
       if (m.group[a] >= 0 && m.group[a] === m.group[b]) cost += ALONG_STRIP;
     }
-    if (this.settings.connectorsAtEdges && m.type !== "breadboard") {
+    if (this.settings.connectorsAtEdges && isDrilledBoard(m)) {
       const toEdge = {
         left: box.left + 0.5, right: m.cols - 0.5 - box.right, up: box.top + 0.5, down: m.rows - 0.5 - box.bottom,
       };

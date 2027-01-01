@@ -140,6 +140,21 @@ const BROWSER_GLOBALS = [
   "requestAnimationFrame", "matchMedia", "getComputedStyle", "devicePixelRatio", "alert", "confirm", "prompt",
 ].map(name => ({name, message: "Pure code must not use the browser: keep it in the editor (e.g. src/features/board-canvas/)."}));
 
+// A board's `type` says what it is (perfboard, stripboard, breadboard, PCB), and the code does different things
+// for each, so the question is asked in one place, src/project-file/board-kinds.ts, by what it means:
+// isBreadboardBoard(), isPcbBoard(), isSolderedBoard() (perfboard or stripboard), isDrilledBoard() (not a
+// breadboard). A bare comparison of a type with "breadboard" or "pcb" anywhere else takes one of the other
+// kinds into a branch it wasn't written for, without a word.
+const BOARD_KIND = "/^(breadboard|pcb)$/";
+const BOARD_TYPE = ["[left.property.name=/^(type|boardType)$/]", "[left.name=/^(type|boardType)$/]"];
+const BOARD_TYPE_RIGHT = ["[right.property.name=/^(type|boardType)$/]", "[right.name=/^(type|boardType)$/]"];
+const BOARD_KIND_MESSAGE = "Don't compare a board's type with \"breadboard\" or \"pcb\": ask isBreadboardBoard(), isPcbBoard(), isSolderedBoard() or isDrilledBoard() (src/project-file/board-kinds.ts).";
+const BOARD_KIND_SYNTAX = [
+  ...BOARD_TYPE.map(side => `BinaryExpression[operator=/^(===|!==|==|!=)$/][right.value=${BOARD_KIND}]:matches(${side})`),
+  ...BOARD_TYPE_RIGHT.map(side => `BinaryExpression[operator=/^(===|!==|==|!=)$/][left.value=${BOARD_KIND}]:matches(${side})`),
+  `SwitchStatement:matches([discriminant.property.name=/^(type|boardType)$/], [discriminant.name=/^(type|boardType)$/]) > SwitchCase[test.value=${BOARD_KIND}]`,
+].map(selector => ({selector, message: BOARD_KIND_MESSAGE}));
+
 module.exports = {
   root: true,
   parser: "@typescript-eslint/parser",
@@ -159,9 +174,12 @@ module.exports = {
   },
   rules: {
     "no-restricted-imports": imports(),
+    "no-restricted-syntax": ["error", ...BOARD_KIND_SYNTAX],
     "import/no-restricted-paths": ["error", {basePath: __dirname, zones: [...INTEGRATION_ZONES, ...SIMULATION_ZONES, ...PROGRAM_ZONES]}],
   },
   overrides: [
+    // The one place a board's type is compared with those kinds.
+    {files: ["src/project-file/board-kinds.ts"], rules: {"no-restricted-syntax": "off"}},
     {files: ["src/parts/**"], rules: {"no-restricted-imports": imports(EDITOR, RENDERER, PROJECT_FILE), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
     {files: ["src/project-file/**"], rules: {"no-restricted-imports": imports(EDITOR, RENDERER), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
     // Integrations are pure too: the MCP server could import a schematic as the editor does.

@@ -22,6 +22,7 @@ import {componentTable, IconFor, shoppingTable, wireLengthsHtml} from "./print-p
 import {facts, iconTile, Paper, PAPERS, plural, PRINT_STYLE, tag, today} from "./print-style";
 import {embeddedIcons} from "./embedded-icons";
 import {reportUsage} from "../analytics";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // File › Export PDF: one document about the project, its sections picked in the Export PDF dialog.
 // An overview (the board, its figures and how its checks came out), its description, its schematic,
@@ -264,7 +265,7 @@ export function projectDocument({project: file, layout = initialLayout(file), na
   const board = project.board;
   const size = boardSizeMm(board);
   const boardLine = board.panels ? board.panels.map(p => `${escapeHtml(panelTitle(p))}, ${p.cols} × ${p.rows} ${p.type}`).join(" / ")
-    : board.type === "breadboard"
+    : isBreadboardBoard(board)
     ? `${breadboardSummary(board).name} breadboard · ${breadboardSummary(board).tiePoints} holes`
     : `${board.type === "stripboard" ? "Stripboard" : "Perfboard"} · ${board.cols} × ${board.rows} holes · ${mm(size.width)} × ${mm(size.height)} mm${size.nominal ? "" : " (approx.)"}`;
 
@@ -287,7 +288,7 @@ export function projectDocument({project: file, layout = initialLayout(file), na
         [String(nets.length), nets.length === 1 ? "net" : "nets"],
         [String(jumpers), jumpers === 1 ? "wire" : "wires"],
         ...(solderPaths ? [[String(solderPaths), solderPaths === 1 ? "solder path" : "solder paths"] as [string, string]] : []),
-        ...(board.type === "breadboard" ? [] : [[String(solderJoints(project).length), "joints"] as [string, string]]),
+        ...(isBreadboardBoard(board) ? [] : [[String(solderJoints(project).length), "joints"] as [string, string]]),
       ])}
       <figure class="frame hero">${boardPicture(project, TOP_VIEW, icons, "c-", ink)}</figure>
       ${contents ? `<ol class="contents">${contents}</ol>` : ""}

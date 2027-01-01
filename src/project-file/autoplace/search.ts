@@ -1,5 +1,6 @@
 import type {ModelBlocks} from "./place-model";
 import {canSpan, type Placer} from "./placer";
+import {isBreadboardBoard, isDrilledBoard} from "../board-kinds";
 
 // How the placer looks for a good layout (placer.ts says what a good one is): first each part goes
 // where it's cheapest, the biggest and most connected first, each near what it's to be joined to;
@@ -45,7 +46,7 @@ function placingOrder(placer: Placer): number[] {
   // A decoupling capacitor belongs with its chip, though the supply joins it to everything.
   const besideItsChip = (p: number) => m.decoupling.some(tie => tie.part === p
     && tie.ties.some(({to}) => to.some(target => "part" in target && !!placed[target.part])));
-  const joined = (p: number) => m.type === "breadboard"
+  const joined = (p: number) => isBreadboardBoard(m)
     ? (strength(p) + (besideItsChip(p) ? 2 : 0)) / Math.max(1, m.parts[p].nets.length) * 1000
     : strength(p) * 100;
   for (let k = 0; k < count; k++) {
@@ -107,7 +108,7 @@ function bestNear(
     }
     // A front facing out: along its edge too.
     const front = shapes[s].front;
-    if (front && placer.settings.connectorsAtEdges && m.type !== "breadboard") {
+    if (front && placer.settings.connectorsAtEdges && isDrilledBoard(m)) {
       const box = shapes[s].box;
       if (front === "left" || front === "right") {
         const c = front === "left" ? Math.ceil(-0.5 - box.left) : Math.floor(m.cols - 0.5 - box.right);
@@ -305,7 +306,7 @@ export function anneal(placer: Placer, steps: number, random: () => number, repo
 
   // On a breadboard: one of the part's pins into a strip its net has something in already, which
   // joins them with no wire, or into the one beside it. A move at random seldom hits that column.
-  const strips = m.type === "breadboard";
+  const strips = isBreadboardBoard(m);
   const pinsOnNets = m.parts.map((part, p) => strips && placer.shape[p] >= 0
     ? [...part.owner].flatMap(([pin, owner]) => m.netIndex.has(owner) ? [{pin, net: m.nets[m.netIndex.get(owner) as number]}] : []) : []);
   const tryJoin = (p: number, temperature: number): boolean => {

@@ -29,6 +29,7 @@ import {buildGuide} from "./build-guide";
 import {previewChanges} from "./preview-changes";
 import type {RunOnPage} from "./run/run-circuit";
 import {Preview, watchProject} from "./watch-project";
+import {isBreadboardBoard} from "../project-file/board-kinds";
 
 // The shared board's page (view/index.html): a share link's board for reading, with its description,
 // parts, its microcontrollers' sketches, wire lengths and nets, and a way into the editor for a copy. It
@@ -125,7 +126,7 @@ function statsList(project: ProjectFile, rows: PartListRow[], nets: Net[]): HTML
   list.append(
     ...(board.panels ? [stat("board", String(board.panels.length), "boards"),
       stat("ruler", String(board.panels.reduce((total, p) => total + p.cols * p.rows, 0)), "holes")]
-      : board.type === "breadboard"
+      : isBreadboardBoard(board)
       ? [stat("board", breadboardSummary(board).name, "breadboard"), stat("ruler", String(breadboardSummary(board).tiePoints), "holes")]
       : [stat("board", `${board.cols} × ${board.rows}`, `holes · ${board.type}`), stat("ruler", `${mm(size.width)} × ${mm(size.height)}`, size.nominal ? "mm" : "mm (approx.)")]),
     stat("chip", String(rows.length), rows.length === 1 ? "part" : "parts"),
@@ -133,7 +134,7 @@ function statsList(project: ProjectFile, rows: PartListRow[], nets: Net[]): HTML
     stat("wire", String(jumpers), jumpers === 1 ? "wire" : "wires"),
   );
   if (solderPaths) list.append(stat("wire", String(solderPaths), solderPaths === 1 ? "solder path" : "solder paths"));
-  if (board.type === "breadboard") return list;
+  if (isBreadboardBoard(board)) return list;
   const joints = solderJoints(project).length;
   list.append(stat("solder", String(joints), joints === 1 ? "solder joint" : "solder joints"));
   return list;

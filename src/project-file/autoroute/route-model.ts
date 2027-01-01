@@ -13,6 +13,7 @@ import {getComponentBodyAcross, getComponentBodySize, getComponentDefinition} fr
 import {AutorouteOptions} from "./options";
 import {type BreadboardBlock, breadboardBlocks, breadboardHole, breadboardShape, breadboardStrips, MAX_BREADBOARDS} from "../breadboard";
 import {supplyRails} from "../rails";
+import {isBreadboardBoard} from "../board-kinds";
 
 // The board as the autorouter sees it: a grid of holes, what's in each already (pins, wire ends,
 // solder, strips' copper, cuts, parts' bodies), whose each hole is (which net it's joined to), and
@@ -217,7 +218,7 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
   const n = cols * rows;
   const holeAt = ([c, r]: GridPos) => isOnBoard(board, [c, r]) ? r * cols + c : -1;
   const stripboard = board.type === "stripboard";
-  const breadboard = board.type === "breadboard";
+  const breadboard = isBreadboardBoard(board);
   const withCuts = stripboard && options.cuts;
 
   const nbr = new Int32Array(n * 8).fill(-1);
@@ -250,7 +251,7 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
   if (board.type === "stripboard") for (const at of board.cuts) if (holeAt(at) >= 0) cut[holeAt(at)] = 1;
   // A breadboard: where it has no hole nothing joins (as a cut hole); its terminal strips run down
   // its columns, five holes each.
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (let h = 0; h < n; h++) if (!breadboardHole(board, [h % cols, Math.floor(h / cols)])) cut[h] = 1;
     for (const strip of breadboardStrips(board)) {
       if (strip.length !== 5 || strip[0][0] !== strip[4][0]) continue;
@@ -646,7 +647,7 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
   return {
     ...(grid ? {panelRuns: grid.runs} : {}),
     cols, rows, n, ...(board.type === "stripboard" ? {strips: board.strips} : breadboard ? {strips: "vertical" as const, fixedStrips: true, oneEach: true} : {}),
-    ...(board.type === "breadboard" && board.arrangement ? {block: blockNumbers(board)} : {}),
+    ...(isBreadboardBoard(board) && board.arrangement ? {block: blockNumbers(board)} : {}),
     topBlocked, bottomBlocked, hardware, bridgesOnly: options.wires === "jumpers" && !stripboard && !breadboard,
     copper, layers, nbr, stripNbr, cut, pin, throughPin, owner, ends, solder, pass, covered, under, hidden, plugRoom, connector, run, cross, solderEdge, solderCorner, nets,
   };

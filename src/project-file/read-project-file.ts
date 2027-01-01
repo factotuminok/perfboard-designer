@@ -6,7 +6,7 @@ import {readMounting} from "./mounting";
 import {GRID_PITCH_PX, GridPos, holesAlong, pxToGrid} from "./grid";
 import {
   fileVersionFor, PROJECT_FILE_VERSION, ProjectFile, Rotation, SavedAdvancedComponent, SavedBoard, SavedBreadboardLayout, SavedCustomIc,
-  SavedIc, SavedPad, SavedPerfboard, SavedStandardComponent, SavedWire
+  SavedIc, SavedPad, SavedPcb, SavedPcbLayout, SavedPerfboard, SavedStandardComponent, SavedWire
 } from "./project-file";
 import {BoardRefs, refPrefixFor} from "./part-refs";
 import {
@@ -27,7 +27,10 @@ import {readAppearance} from "./board-appearance";
 import {keptHoleNames} from "./hole-names";
 import {readSchematic} from "./schematic/read-schematic";
 import {breadboardBoard, BreadboardSize, isBreadboardSize, readArrangement} from "./breadboard";
-import {placedEntries} from "./part-plans";
+import {type PlacedEntry, placedEntries} from "./part-plans";
+import {projectParts} from "./layouts";
+import {isBreadboardBoard, isBreadboardType, isPcbBoard, isPcbType, isSolderedBoard} from "./board-kinds";
+import {readPcbRules, readTraceWidth} from "./pcb/rules";
 import {partRefs, readPrograms} from "./programs";
 
 // Reads any version of a project file into the current ProjectFile shape. Pure: no DOM and no
@@ -239,10 +242,40 @@ class Reader {
     return Array.isArray(value) && value.length === 2 ? this.inWorkspace(value[0], value[1]) : undefined;
   }
 
-  bend(value: unknown): GridPos | undefined {
+  // A point on the half grid (version 21: a jumper's bend; version 22: a trace's ends and bends, a via), whole
+  // or half a hole either way, with the holes round it all in `within`.
+  private halfStep(value: unknown, within: (col: number, row: number) => GridPos | undefined): GridPos | undefined {
     if (!Array.isArray(value) || value.length !== 2 || !value.every(n => typeof n === "number" && Number.isInteger(2 * n))) return undefined;
     const [c, r] = value;
-    return this.inWorkspace(Math.floor(c), Math.floor(r)) && this.inWorkspace(Math.ceil(c), Math.ceil(r)) ? [c, r] : undefined;
+    return within(Math.floor(c), Math.floor(r)) && within(Math.ceil(c), Math.ceil(r)) ? [c, r] : undefined;
+  }
+
+  // A jumper's bend: on the half grid, on the board or in the space round it.
+  bend(value: unknown): GridPos | undefined {
+    return this.halfStep(value, (col, row) => this.inWorkspace(col, row));
+  }
+
+  // A trace's end or bend, or a via: on the half grid, on the board (copper is never off it).
+  copper(value: unknown): GridPos | undefined {
+    return this.halfStep(value, (col, row) => this.onBoard(col, row));
+  }
+
+  // A PCB's vias, each place once.
+  vias(value: unknown): GridPos[] {
+    const vias: GridPos[] = [];
+    const seen = new Set<string>();
+    for (const item of Array.isArray(value) ? value : []) {
+      const at = this.copper(item);
+      if (!at) {
+        this.skipped++;
+        continue;
+      }
+      const key = `${at[0]},${at[1]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      vias.push(at);
+    }
+    return vias;
   }
 
   // Version 1: pixel coordinates, which must sit exactly on a hole.
@@ -287,14 +320,21 @@ class Reader {
     return {type: "perfboard", cols: this.cols, rows: this.rows, appearance};
   }
 
-  // Version 3's board entry. Anything but a stripboard reads as a perfboard. Any version may name
-  // its holes its own way (version 15's `holeNames`): older readers skip them, so the file's
-  // version doesn't say.
-  board(entry: Entry): SavedBoard {
+  // Version 3's board entry. Anything but a stripboard reads as a perfboard (or, where `pcb` says a PCB
+  // may be read, a PCB: a layout's file, version 22, and the project's `pcb`; a project's own board of
+  // that type reads as a perfboard of its size). Any version may name its holes its own way (version
+  // 15's `holeNames`): older readers skip them, so the file's version doesn't say.
+  board(entry: Entry, pcb = false): SavedBoard {
     const space = this.space ? {offBoardSpace: this.space} : {};
-    if (entry.type === "breadboard" && isBreadboardSize(entry.size)) return readBreadboardBoard(entry.size, entry, this.space);
+    if (isBreadboardType(entry.type as string) && isBreadboardSize(entry.size)) return readBreadboardBoard(entry.size, entry, this.space);
     const holeNames = keptHoleNames(entry.holeNames);
     const details = {...space, ...(holeNames ? {holeNames} : {})};
+    if (pcb && isPcbType(entry.type as string)) {
+      return {
+        type: "pcb", cols: this.cols, rows: this.rows, ...details, appearance: readAppearance("pcb", entry.appearance),
+        layers: entry.layers === 1 ? 1 : 2, rules: readPcbRules(entry.rules), plated: entry.plated === true, vias: this.vias(entry.vias),
+      };
+    }
     if (entry.type !== "stripboard") return {...this.perfboard(entry.appearance), ...details};
     const appearance = readAppearance("stripboard", entry.appearance, this);
     return {
@@ -370,17 +410,18 @@ function offBoardSpaceOf(entry: Entry): number {
   return Number.isFinite(space) && space > 0 ? Math.min(space, MAX_OFF_BOARD_SPACE) : 0;
 }
 
-// Versions 2 to 21: grid positions. Version 3 added the board type (with a stripboard's cuts) and
-// part refs, version 4 bent wires, version 5 solder paths, version 6 custom parts, version 9 wires on the solder side, version 10 the description, version 11 parts' own pin names, version 12 the build order, version 13 parts and wires off the board, version 14 parts to place and nets' names in the requirements, version 15 the board's own hole names and the schematic, version 16 the breadboard, version 17 several breadboards, version 18 corrected footprints, version 19 multiple soldered boards, version 20 microcontroller sketches, version 21 half-grid jumper bends. A version 2 board
+// Versions 2 to 22: grid positions. Version 3 added the board type (with a stripboard's cuts) and
+// part refs, version 4 bent wires, version 5 solder paths, version 6 custom parts, version 9 wires on the solder side, version 10 the description, version 11 parts' own pin names, version 12 the build order, version 13 parts and wires off the board, version 14 parts to place and nets' names in the requirements, version 15 the board's own hole names and the schematic, version 16 the breadboard, version 17 several breadboards, version 18 corrected footprints, version 19 multiple soldered boards, version 20 microcontroller sketches, version 21 half-grid jumper bends, version 22 the PCB. A version 2 board
 // is always a perfboard, and its parts are given refs on reading.
-type GridVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21;
+type GridVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22;
 
 function readGridFile(data: Entry, version: GridVersion): ReadProjectResult {
   const boardEntry = asEntry(data.board);
   if (!boardEntry) throw new ProjectFileError(NOT_A_PROJECT);
   const r = readerFor(boardEntry, version);
   if (!r) throw new ProjectFileError(NOT_A_PROJECT);
-  let board = version >= 3 ? r.board(boardEntry) : r.perfboard();
+  // A file whose own board is a PCB is a layout's (version 22, as layoutProject() writes it).
+  let board = version >= 3 ? r.board(boardEntry, version >= 22) : r.perfboard();
   if (boardEntry.panels !== undefined) {
     if (boardEntry.type !== "perfboard" || !Array.isArray(boardEntry.panels) || boardEntry.panels.length > MAX_PANELS)
       throw new ProjectFileError("Invalid board assembly.");
@@ -392,7 +433,7 @@ function readGridFile(data: Entry, version: GridVersion): ReadProjectResult {
         throw new ProjectFileError("Invalid board in assembly.");
       const local = new Reader(p.cols, p.rows);
       const single = local.board(p);
-      if (single.type === "breadboard" || local.skipped) throw new ProjectFileError("Invalid panel or cut.");
+      if (!isSolderedBoard(single) || local.skipped) throw new ProjectFileError("Invalid panel or cut.");
       const name = text(p.name)?.trim().slice(0, 32);
       return {...single, id: p.id, x: p.x, y: p.y, ...(name ? {name} : {})};
     });
@@ -426,6 +467,9 @@ function readGridFile(data: Entry, version: GridVersion): ReadProjectResult {
   // Any version may have one as well (version 16), older readers skipping it.
   const breadboard = readBreadboard(data.breadboard, result.project);
   if (breadboard.layout) result.project.breadboard = breadboard.layout;
+  // And the PCB (version 22), which older readers skip too.
+  const pcb = readPcb(data.pcb, result.project);
+  if (pcb.layout) result.project.pcb = pcb.layout;
   if (board.panels) {
     const problem = panelProblem(result.project);
     if (problem) throw new ProjectFileError(problem);
@@ -435,7 +479,7 @@ function readGridFile(data: Entry, version: GridVersion): ReadProjectResult {
     ? readPrograms(data.programs, partRefs(result.project)) : {skipped: 0};
   if (programs) result.project.programs = programs;
   if (programs || breadboard.layout) result.project.version = fileVersionFor(result.project);
-  return {...result, skipped: result.skipped + schematicSkipped + breadboard.skipped + programsSkipped};
+  return {...result, skipped: result.skipped + schematicSkipped + breadboard.skipped + pcb.skipped + programsSkipped};
 }
 
 function readBreadboardBoard(size: BreadboardSize, entry: Entry, space: number) {
@@ -451,7 +495,7 @@ function readBreadboardBoard(size: BreadboardSize, entry: Entry, space: number) 
 // it keeps round it (version 13). Undefined for an entry with no size.
 function readerFor(boardEntry: Entry, version: GridVersion): Reader | undefined {
   const space = version >= 3 ? offBoardSpaceOf(boardEntry) : 0;
-  if (version >= 3 && boardEntry.type === "breadboard" && isBreadboardSize(boardEntry.size)) {
+  if (version >= 3 && isBreadboardType(boardEntry.type as string) && isBreadboardSize(boardEntry.size)) {
     const shape = readBreadboardBoard(boardEntry.size, boardEntry, space);
     return new Reader(shape.cols, shape.rows, space);
   }
@@ -468,7 +512,23 @@ function readLayout(r: Reader, data: Entry, version: GridVersion, board: SavedBo
 
   const pads = r.pads(data.pads, entry => ({at: r.gridPos(entry.at), note: text(entry.note)}));
 
+  const pcb = isPcbBoard(board) && version >= 22;
   const wires = r.list<SavedWire>(data.wires, entry => {
+    // A trace is copper, and a PCB's alone: anywhere else it's a wire no board of this kind has.
+    if (entry.kind === "trace" && !pcb) return undefined;
+    if (pcb && entry.kind === "trace") {
+      const from = r.copper(entry.from);
+      const to = r.copper(entry.to);
+      const widthMm = readTraceWidth(entry.widthMm);
+      if (!from || !to || widthMm === undefined) return undefined;
+      const via = r.corners(entry.via, from, value => r.copper(value));
+      if (!via) return undefined;
+      const last = via[via.length - 1];
+      if (last && last[0] === to[0] && last[1] === to[1]) via.pop();
+      return {from, to, ...(via.length ? {via} : {}), kind: "trace", widthMm, ...(entry.side === "bottom" ? {side: "bottom" as const} : {})};
+    }
+    // A PCB has traces, not solder paths.
+    if (pcb && entry.kind === "solder") return undefined;
     // A solder path is bare solder on the board's copper: only ever on the board.
     const solder = version >= 5 && entry.kind === "solder";
     const at = solder ? hole : place;
@@ -521,7 +581,7 @@ function readLayout(r: Reader, data: Entry, version: GridVersion, board: SavedBo
     const rows = wholeCount(entry.rows) ?? 1;
     const cols = wholeCount(entry.cols) ?? 1;
     const def = plannedCatalogDefinitionFor({definitionId, custom});
-    const drill = entry.cornerMount === true && !custom && def?.spacerHeightMm && board.type !== "breadboard"
+    const drill = entry.cornerMount === true && !custom && def?.spacerHeightMm && !isBreadboardBoard(board)
       && (board.panels || board.appearance?.mounting) && Array.isArray(entry.at) && entry.at.length === 2
       && cornerHole(board, [entry.at[0], entry.at[1]]);
     const at = drill ? drill.corner : place(entry.at);
@@ -530,7 +590,7 @@ function readLayout(r: Reader, data: Entry, version: GridVersion, board: SavedBo
       instanceId: text(entry.instanceId), ref: text(entry.ref) ?? "", definitionId: custom ? CUSTOM_PART_ID : definitionId, at, rotation: rotation(entry.rotation),
       rows, cols,
       ...(drill ? {cornerMount: true as const} : {}),
-      ...optional("mounting", readMounting({definitionId, custom}, board.type === "breadboard" && def?.gridSizable ? undefined : entry.mounting)),
+      ...optional("mounting", readMounting({definitionId, custom}, isBreadboardBoard(board) && def?.gridSizable ? undefined : entry.mounting)),
       ...(entry.upright === true && def?.uprightBody ? {upright: true as const} : {}),
       // Only this says it's not the footprint from before a correction, which it otherwise keeps.
       ...(entry.footprint === CORRECTED_FOOTPRINT ? newFootprint({definitionId, custom}) : {}),
@@ -550,7 +610,7 @@ function readLayout(r: Reader, data: Entry, version: GridVersion, board: SavedBo
 function readBreadboard(value: unknown, project: ProjectFile): {layout?: SavedBreadboardLayout; skipped: number} {
   const data = asEntry(value);
   const boardEntry = data && asEntry(data.board);
-  if (!data || !boardEntry || boardEntry.type !== "breadboard" || !isBreadboardSize(boardEntry.size)) return {skipped: data ? 1 : 0};
+  if (!data || !boardEntry || !isBreadboardType(boardEntry.type as string) || !isBreadboardSize(boardEntry.size)) return {skipped: data ? 1 : 0};
   const r = readerFor(boardEntry, PROJECT_FILE_VERSION) as Reader;
   const board = readBreadboardBoard(boardEntry.size, boardEntry, r.space);
   const read = readLayout(r, data, PROJECT_FILE_VERSION, board);
@@ -562,16 +622,37 @@ function readBreadboard(value: unknown, project: ProjectFile): {layout?: SavedBr
     return onTop;
   });
   const layout: SavedBreadboardLayout = {board, ...read, wires};
-  matchBoardParts(layout, project);
+  matchBoardParts(layout, placedEntries(project));
   return {layout, skipped: r.skipped + read.wires.length - wires.length};
 }
 
+// The project's PCB (version 22), read as strictly as its board: a PCB (else none), its entries on its grid,
+// bad ones left out and counted. Its parts are the project's, as the breadboard's are, matched with those
+// of every build read before it. A PCB has traces and jumper links but no solder paths (readLayout() leaves
+// them out): its copper is its traces.
+function readPcb(value: unknown, project: ProjectFile): {layout?: SavedPcbLayout; skipped: number} {
+  const data = asEntry(value);
+  const boardEntry = data && asEntry(data.board);
+  if (!data || !boardEntry || !isPcbType(boardEntry.type as string)) return {skipped: data ? 1 : 0};
+  const r = readerFor(boardEntry, PROJECT_FILE_VERSION);
+  if (!r) return {skipped: 1};
+  const board = r.board(boardEntry, true) as SavedPcb;
+  const read = readLayout(r, data, PROJECT_FILE_VERSION, board);
+  const layout: SavedPcbLayout = {board, ...read};
+  matchBoardParts(layout, projectParts(project));
+  return {layout, skipped: r.skipped};
+}
+
+// A layout's parts as the project's `known` ones (those of the builds read before it): the same part
+// (identity, kind and part) the board's facts, another one an identity and a ref no part has. What follows
+// says it of the breadboard and the board; the PCB is matched the same way.
+//
 // The breadboard's parts as the board's: the same part (identity, kind and part) the board's facts,
 // another one an identity and a ref no board part has. A two-lead part keeps its own definition where
 // the board's is the same part in another package: a surface-mount one on the board is mounted
 // through the holes on the breadboard (samePartAnyPackage()).
-function matchBoardParts(layout: SavedBreadboardLayout, project: ProjectFile) {
-  const board = placedEntries(project);
+function matchBoardParts(layout: Pick<SavedBreadboardLayout, "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents">, known: Map<string, PlacedEntry>) {
+  const board = known;
   const ids = new Set(board.keys());
   const kept = new Map<string, string>();
   const sameAs = (id: string | undefined) => id ? board.get(id) : undefined;

@@ -6,6 +6,7 @@ import type {Mounting, ProjectFile, SavedAdvancedComponent, SavedIc} from "./pro
 import {partPins, PartPins} from "./pin-positions";
 import {isOnBoard} from "./off-board";
 import {pluggedParts} from "./plugged-parts";
+import {isBreadboardBoard} from "./board-kinds";
 
 type Package = Pick<SavedIc, "category" | "name"> | Pick<SavedAdvancedComponent, "definitionId" | "custom">;
 export const DIP_MOUNTINGS = ["socket", "direct"] as const;
@@ -27,7 +28,7 @@ export function readMounting(entry: Package, value: unknown): Mounting | undefin
 // for when the part is moved out of them. Breadboards and case parts need no mounting kit.
 export function boardMountings(project: ProjectFile, plugged = pluggedParts(project)): Map<string, Mounting> {
   const result = new Map<string, Mounting>();
-  if (project.board.type === "breadboard") return result;
+  if (isBreadboardBoard(project.board)) return result;
   for (const entry of [...project.placedIcs, ...project.placedAdvancedComponents]) {
     if (!isOnBoard(project.board, entry.at)) continue;
     const choices = mountingChoices(entry);

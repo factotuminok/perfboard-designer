@@ -29,6 +29,7 @@ import {artistFor, boardParts, onCopperSide} from "./artists";
 import {chipBody, isBoard} from "./artists/ic-package/chip-body";
 import {PAD_RADIUS, SELECTION_COLOR} from "./palette";
 import {BoardPart, PartLook} from "./artists/part-artist";
+import {isDrilledBoard} from "../project-file/board-kinds";
 
 // A whole board, drawn from its project file: the one place that knows what goes on top of what.
 
@@ -107,7 +108,7 @@ function substrates(painter: Painter, board: SavedBoard, ink: boolean, below: bo
 
 function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, ink: boolean) {
   // A breadboard has no solder side: it's never turned over.
-  if (view.solderSide && project.board.type !== "breadboard") {
+  if (view.solderSide && isDrilledBoard(project.board)) {
     drawSolderSide(painter, project, view, ink);
     return;
   }
@@ -144,7 +145,7 @@ function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, in
   substrates(painter, project.board, ink, false, view.zoom);
   if (view.offBoardSpace) drawOffBoardPoints(painter, project.board);
   // A breadboard prints its own, on its plastic.
-  if (view.holeLabels && project.board.type !== "breadboard") drawHoleLabels(painter, project.board, width, height, "top", !view.zoom);
+  if (view.holeLabels && isDrilledBoard(project.board)) drawHoleLabels(painter, project.board, width, height, "top", !view.zoom);
   // 2. Chips, lying flat under the holes.
   drawLayer("under-board");
   // 3. Holes, except those a chip's body covers.
@@ -325,7 +326,7 @@ function drawCircuitBoard(painter: Painter, project: ProjectFile, view: BoardVie
   if (view.offBoardSpace) drawOffBoardSpace(painter, project.board);
   paintCircuitBoard(painter, project, coloring, width, height, view.zoom);
   if (view.offBoardSpace) drawOffBoardPoints(painter, project.board);
-  if (view.holeLabels && project.board.type !== "breadboard") drawHoleLabels(painter, project.board, width, height, "circuit", !view.zoom);
+  if (view.holeLabels && isDrilledBoard(project.board)) drawHoleLabels(painter, project.board, width, height, "circuit", !view.zoom);
   // 2. Chips' boxes, flat under the wires.
   drawLayer("under-board");
   // 3. Solder paths, then jumpers, those on the solder side fainter unless selected or hovered, with

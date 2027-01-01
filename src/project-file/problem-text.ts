@@ -6,6 +6,7 @@ import {placeName} from "./off-board";
 import {stripsAt} from "./panels";
 import {ProjectFile} from "./project-file";
 import {isSolderPath} from "./wire-path";
+import {isBreadboardBoard} from "./board-kinds";
 
 // The board's problems in people's words (board-checks.ts finds them): holes by the names printed
 // round a board's edge ("C12"), wires by where they run. The editor's Nets panel and the project
@@ -83,7 +84,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
     const plug = not
       ? ` ${not.ref} isn't plugged into ${not.header}: its pin${not.pins.length === 1 ? "" : "s"} ${andList(not.pins.map(String))} ${not.pins.length === 1 ? "isn't" : "aren't"} in a socket.`
       : "";
-    if (project.board.type === "breadboard") {
+    if (isBreadboardBoard(project.board)) {
       return {
         title: `Two parts in hole ${hole(problem.at)}`,
         detail: `${sentence(andList(users))} A breadboard's hole holds one lead: move one to another hole of the same strip, which joins them.${plug}`,
@@ -133,7 +134,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
       refs: [problem.ref],
     };
   case "wire-end-loose":
-    if (project.board.type === "breadboard" && !problem.offBoard) {
+    if (isBreadboardBoard(project.board) && !problem.offBoard) {
       return {title: "A wire ends in an empty strip", detail: `${Wire(problem.wire)} ends at ${hole(problem.at)}, and nothing else is in that strip, so that end connects to nothing.`, refs: []};
     }
     return {title: `A wire ends in an empty hole`, detail: `${Wire(problem.wire)} ends at ${hole(problem.at)}, where there's no pin or other wire, so that end connects to nothing.`, refs: []};
@@ -155,7 +156,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
     return {title: `A wire ends in a cut hole`, detail: `${Wire(problem.wire)} ends at ${hole(problem.at)}, which has no copper, so that end connects to nothing.`, refs: []};
   case "strip-joins-pins": {
     const groups = problem.groups.map(pins => `pins ${andList(pins.map(pin => String(pin.pin)))}`);
-    if (project.board.type === "breadboard") {
+    if (isBreadboardBoard(project.board)) {
       return {
         title: `${problem.ref}'s ${andList(groups)} share a strip`,
         detail: "The breadboard's strip of five joins them. Turn the part so each pin has a column of its own: a chip goes across the middle channel, its pins in rows e and f.",
@@ -209,7 +210,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
     return {
       title: `${problem.ref} is shorted out`,
       detail: problem.byStrip
-        ? project.board.type === "breadboard"
+        ? isBreadboardBoard(project.board)
           ? "Both leads are in one strip of five, so it does nothing. Move a lead to another column (or across the channel)."
           : "Both leads are on one strip, so it does nothing. Cut the strip between them, or turn it across the strips."
         : "Both leads are on one net, so it does nothing. A wire likely ends in the wrong hole.",

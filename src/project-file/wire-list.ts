@@ -5,6 +5,7 @@ import {pluggedParts} from "./plugged-parts";
 import {csvText} from "./part-list";
 import {isSolderPath} from "./wire-path";
 import {END_ALLOWANCES, HUMP_MM, WireKind, WireLength, wireLengths, wireStripText} from "./wire-lengths";
+import {isBreadboardBoard} from "./board-kinds";
 
 // The board's wires as a cut list: every piece of wire to cut, with how long and how much to strip at
 // each end (wire-lengths.ts), named as the build guide names it, the pieces from one reel together (a
@@ -185,7 +186,7 @@ export function wireListNote(rows: WireListRow[], board: Pick<SavedBoard, "type"
   const {hole, joint, bare, pin, screw, plug, breadboard} = END_ALLOWANCES;
   const sentences = ["Each piece is its run from hole to hole, plus what its ends take."];
   if (kinds.has("link")) {
-    sentences.push(board.type === "breadboard"
+    sentences.push(isBreadboardBoard(board)
       ? `Each end goes ${breadboard.extra} mm down into the breadboard: strip that much.`
       : `A link goes down through each hole to be soldered below: strip ${hole.strip} mm at each end, so its insulation runs from hole to hole.`);
   }

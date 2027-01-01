@@ -2,7 +2,7 @@
 export type Task = "help" | "find" | "debug" | "design";
 export interface Context {
   edit?: boolean;
-  board: "perfboard" | "stripboard" | "breadboard" | "schematic";
+  board: "perfboard" | "stripboard" | "breadboard" | "pcb" | "schematic";
   selection: {ref: string; name: string; value?: string}[];
   nets: {name: string; pins: string[]}[];
   issues: string[];

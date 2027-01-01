@@ -1,5 +1,6 @@
 import {BoardGrid, boardSizeMm, DEFAULT_PERFBOARD_BORDER} from "./board-size";
-import type {SavedPerfboard, SavedStripboard, SolderedBoardType} from "./project-file";
+import {isPcbType} from "./board-kinds";
+import type {SavedPcb, SavedPerfboard, SavedStripboard, SolderedBoardType} from "./project-file";
 
 // Optional, descriptive project data. The electrical pattern is always the board type.
 // Missing settings, including those in older project files, use the board type's default.
@@ -33,6 +34,13 @@ const phenolic: BoardAppearance = {
   silk: "none", mounting: false, rounded: false,
 };
 
+// A PCB's look: green solder mask, tinned copper, white silkscreen, square-cornered, and no mounting holes
+// until the board asks for them (a perfboard starts with them). Only the colour, finish, silk, mounting
+// and corners mean anything on a PCB: its sides are its `layers` and its pads are round.
+export const PCB_APPEARANCE: BoardAppearance = {
+  ...standard, silk: "white", mounting: false, rounded: false,
+};
+
 // Presets are starting points. Only the user's actual choices go in the file, never
 // an index into a catalogue whose contents may change.
 export const BOARD_PRESETS: Record<SolderedBoardType, {name: string; appearance: BoardAppearance}[]> = {
@@ -51,28 +59,34 @@ export const BOARD_PRESETS: Record<SolderedBoardType, {name: string; appearance:
   ],
 };
 
-export const DEFAULT_APPEARANCES: Readonly<Record<SolderedBoardType, BoardAppearance>> = {
-  perfboard: green, stripboard: phenolic,
+// The look a board of a type has when its file says none: a perfboard's or a stripboard's, or the PCB's.
+export type AppearanceType = SolderedBoardType | "pcb";
+
+export const DEFAULT_APPEARANCES: Readonly<Record<AppearanceType, BoardAppearance>> = {
+  perfboard: green, stripboard: phenolic, pcb: PCB_APPEARANCE,
 };
 
 // Renderers may also receive a board assembled in memory, without going through the file reader.
-export function boardAppearance(board: SavedPerfboard | SavedStripboard): BoardAppearance {
+export function boardAppearance(board: SavedPerfboard | SavedStripboard | SavedPcb): BoardAppearance {
   return board.appearance ?? DEFAULT_APPEARANCES[board.type];
 }
 
 // Project files and remembered preferences are untrusted. In particular, never
 // forward arbitrary CSS (URLs, etc.) into the SVG or canvas painter.
-export function readAppearance(type: SolderedBoardType, value: unknown, grid?: Pick<BoardGrid, "cols" | "rows">): BoardAppearance {
+export function readAppearance(type: AppearanceType, value: unknown, grid?: Pick<BoardGrid, "cols" | "rows">): BoardAppearance {
   const base = DEFAULT_APPEARANCES[type];
   if (!value || typeof value !== "object" || Array.isArray(value)) return {...base};
   const a = value as Record<string, unknown>;
-  if (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color)) return {...base};
+  const validColor = typeof a.color === "string" && /^#[0-9a-f]{6}$/i.test(a.color);
+  // A perfboard's or stripboard's look without a colour is not a look anyone chose; a PCB's is only its
+  // mounting holes and the like, and keeps the mask's own colour.
+  if (!validColor && !isPcbType(type)) return {...base};
   // Preserve the old outline on load. A preset used to save options even
   // on grids where the controls were disabled and the options had no effect.
-  const legacy = grid && a.autoMargins !== true && boardSizeMm({...grid, type, appearance: {mounting: true}}).expanded;
+  const legacy = !isPcbType(type) && grid && a.autoMargins !== true && boardSizeMm({...grid, type, appearance: {mounting: true}}).expanded;
   return {
     autoMargins: true,
-    color: a.color.toLowerCase(),
+    color: validColor ? (a.color as string).toLowerCase() : base.color,
     finish: a.finish === "copper" || a.finish === "tin" || a.finish === "gold" ? a.finish : base.finish,
     sides: type === "perfboard" && (a.sides === "single" || a.sides === "double") ? a.sides : base.sides,
     pads: type === "perfboard" && (a.pads === "square" || a.pads === "locator") ? a.pads : base.pads,

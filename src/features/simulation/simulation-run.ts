@@ -1,6 +1,6 @@
 import type {ProjectFile} from "../../project-file/project-file";
 import {SCHEMATIC_GRID_PX} from "../../project-file/schematic/schematic-file";
-import type {SimulationCircuit, SimulationSettings, SimulationSource} from "../../simulation";
+import {type SimulationCircuit, type SimulationSettings, type SimulationSource, simulationSourceFor} from "../../simulation";
 import {probesOn, SimulationPicture, SimulationSound} from "../../simulation-player";
 import type {SimulationFocus, SimulationLook} from "../../simulation-view";
 import {Canvas} from "../../state/Canvas";
@@ -155,7 +155,9 @@ async function follow() {
     if (loop === undefined) return;
     const project = getSaveJson();
     for (const name of Array.from(pictures.keys())) {
-      const source: SimulationSource = name === "schematic" ? "schematic" : LayoutState.active;
+      const source: SimulationSource | undefined = name === "schematic" ? "schematic" : simulationSourceFor(LayoutState.active);
+      // A PCB isn't simulated: its side waits (SimulationState is turned off for it, as the editor says).
+      if (!source) continue;
       const key = keyOf(project, source);
       const side = sides.get(name);
       if (side?.key === key) continue;

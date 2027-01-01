@@ -5,6 +5,7 @@ import {isBottomWire, isSolderPath, solderPathHoles, wireLegs} from "./wire-path
 import {betweenBoards, isLead, WireFitting, wireFittings} from "./wire-fittings";
 import {layoutProjectWires} from "./wire-crossings";
 import {wireGauge} from "./wire-gauge";
+import {isBreadboardBoard} from "./board-kinds";
 
 // How long each wire is, so it can be cut to length before it goes on the board: worked out from a
 // project file alone (like the nets), so the build guide (the editor's build mode, the view page and
@@ -117,7 +118,7 @@ export function wireLengths(project: ProjectFile): (WireLength | undefined)[] {
       if (kind === "bare") return "bare";
       if (fitting) return fitting.kind === "screw" ? "screw" : "plug";
       if (!isOnBoard(board, at)) return "pin";
-      if (board.type === "breadboard") return "breadboard";
+      if (isBreadboardBoard(board)) return "breadboard";
       return kind === "copper-link" ? "joint" : "hole";
     };
     const ends: [WireEnd, WireEnd] = [endAt(wire.from, fittings[index]?.from), endAt(wire.to, fittings[index]?.to)];

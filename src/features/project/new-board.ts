@@ -33,6 +33,7 @@ function rememberedBoard(): NewBoard | undefined {
     if (!isSide(cols) || !isSide(rows)) return undefined;
     const saved = (raw as NewBoard).appearances;
     const appearances = saved && typeof saved === "object" ? {
+      ...DEFAULT_APPEARANCES,
       perfboard: readAppearance("perfboard", saved.perfboard, {cols, rows}),
       stripboard: readAppearance("stripboard", saved.stripboard, {cols, rows}),
     } : DEFAULT_APPEARANCES;

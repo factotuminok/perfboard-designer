@@ -9,6 +9,7 @@ import type {WireKind} from "../../project-file/wire-lengths";
 import {escapeHtml, printInFrame} from "./print-frame";
 import {facts, iconTile, PAPERS, plural, PRINT_STYLE, regionalPaper, tag, today} from "./print-style";
 import {reportUsage} from "../analytics";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // The Component List's tables for paper: each part, or grouped by part and value as a shopping list
 // with a box to tick for each, every part with its catalog icon (`iconFor`, which the editor's UI
@@ -137,7 +138,7 @@ export function printPartList({projectName, view, rows, groups, wires, board, ic
     </div>
     ${facts([
       ...figures,
-      board.type === "breadboard" ? [breadboardSummary(board).name, "breadboard"] : [`${board.cols} × ${board.rows}`, board.type],
+      isBreadboardBoard(board) ? [breadboardSummary(board).name, "breadboard"] : [`${board.cols} × ${board.rows}`, board.type],
     ])}
   </header>
   ${table}

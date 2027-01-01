@@ -11,6 +11,7 @@ import {paintBreadboardPrint} from "../board-looks/breadboard-look";
 import {CUT_GAP_PITCH, STRIP_WIDTH_PITCH} from "../../project-file/stripboard-geometry";
 import {NetColoring} from "../net-colors";
 import {Painter, Point, Stamp} from "../painter/painter";
+import {isBreadboardBoard, isDrilledBoard} from "../../project-file/board-kinds";
 
 // What the circuit view (draw-board.ts) paints round the parts and wires: a flat dark board with
 // faint holes, a stripboard's strips each tinted with the net it carries from cut to cut, and a dot
@@ -61,20 +62,20 @@ export function paintCircuitBoard(painter: Painter, project: ProjectFile, colori
   }
   const margin = boardMarginPx(project.board);
   const background = {fill: CIRCUIT_BOARD_COLOR, stroke: {paint: BOARD_EDGE, width: 1}};
-  if (project.board.type === "breadboard") {
+  if (isBreadboardBoard(project.board)) {
     const shape = breadboardShape(project.board.size);
     for (const {left, top} of breadboardBlocks(project.board)) {
       painter.rect(left * GRID_PITCH_PX, top * GRID_PITCH_PX, shape.cols * GRID_PITCH_PX, shape.rows * GRID_PITCH_PX, background);
     }
   } else painter.rect(-margin.x, -margin.y, width + 2 * margin.x, height + 2 * margin.y, background);
-  if (project.board.type !== "breadboard" && boardAppearance(project.board).mounting) {
+  if (isDrilledBoard(project.board) && boardAppearance(project.board).mounting) {
     for (const {center} of mountingHoles(project.board)) {
       const {x, y} = px(center);
       painter.circle(x, y, MOUNT_MM * GRID_PITCH_PX / HOLE_PITCH_MM / 2, {fill: "#0a110f", stroke: {paint: HOLE_DOT_COLOR, width: 2}});
     }
   }
   if (project.board.type === "stripboard") paintStrips(painter, project.board, coloring, width, height);
-  if (project.board.type === "breadboard") paintBreadboardStrips(painter, project.board, coloring, zoom);
+  if (isBreadboardBoard(project.board)) paintBreadboardStrips(painter, project.board, coloring, zoom);
   painter.stamp(HOLE_DOT, boardHoles(project.board).map(px));
 }
 

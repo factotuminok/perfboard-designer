@@ -10,6 +10,7 @@ import {AutorouteOptions, readAutorouteOptions, routeCosts} from "./options";
 import {prepareRoute, RouteModel, RouteNet, TOP} from "./route-model";
 import {TOP_END, PASS_TOP, Router} from "./router";
 import {chainCost, chainsOf, leadsFor, planCuts, posOf, wireOf, WireStyle} from "./assemble";
+import {isBreadboardBoard} from "../board-kinds";
 
 // The autorouter: wires a board's required connections (its requirements' nets, requirements.ts)
 // for it, as the jumpers, solder paths, strip cuts and leads it takes, laid out as neatly as it can
@@ -272,7 +273,7 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
     const cuts = [...cutHoles].map(h => posOf(model, h));
     // A suggested supply rail may have only one jumper when the route reached all
     // pins another way. Trim those dead ends without disturbing existing wiring.
-    if (project.board.type === "breadboard") {
+    if (isBreadboardBoard(project.board)) {
       const fixed = [...partPins(project).flatMap(part => part.pins.map(pin => pin.at)),
         ...project.wires.flatMap(wire => [wire.from, wire.to])];
       let trimmed;

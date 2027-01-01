@@ -14,6 +14,7 @@ import {getComponentDefinition} from "../../parts/component-definitions";
 import {plannedDefinitionFor} from "../../parts/custom-parts";
 import type {GridBox} from "../../parts/part-geometry";
 import {partKind, type PartKindInfo} from "./part-shapes";
+import {isBreadboardBoard} from "../board-kinds";
 
 // The board as the auto-placer sees it, worked out once per run from the project file: a grid of
 // holes and what's in each already (parts' pins and bodies, wires, cuts, where a breadboard has no
@@ -70,7 +71,7 @@ export interface PlaceModel {
   cols: number;
   rows: number;
   n: number;
-  type: "perfboard" | "stripboard" | "breadboard";
+  type: "perfboard" | "stripboard" | "breadboard" | "pcb";
   // Holes of space the board keeps round it for parts off it (0: none), where a part that finds no
   // room on the board may go.
   space: number;
@@ -143,7 +144,7 @@ export function preparePlacement(
   const {cols, rows} = board;
   const n = cols * rows;
   const at = (c: number, r: number) => isOnBoard(board, [c, r]) ? r * cols + c : -1;
-  const breadboard = board.type === "breadboard";
+  const breadboard = isBreadboardBoard(board);
   const stripboard = board.type === "stripboard";
   const horizontal = board.type === "stripboard" && board.strips === "horizontal";
 
@@ -158,7 +159,7 @@ export function preparePlacement(
     for (const h of grid.cuts) blockedPin[h] = 1;
   }
   if (board.type === "stripboard") for (const [c, r] of board.cuts) if (at(c, r) >= 0) blockedPin[at(c, r)] = 1;
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const hole = breadboardHole(board, [c, r]);
@@ -289,7 +290,7 @@ export function preparePlacement(
       close();
     }
   }
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (const strip of breadboardStrips(board)) {
       if (strip.length !== 5 || strip[0][0] !== strip[4][0]) continue;
       const holes = strip.map(([c, r]) => at(c, r)).filter(h => h >= 0);
@@ -316,7 +317,7 @@ export function preparePlacement(
   // The parts to place, with every way each can lie.
   const all = partsToPlace(requirements, placedIds(project));
   const wanted = ids ? all.filter(part => ids.includes(part.id)) : all;
-  const blocks = board.type === "breadboard" ? breadboardBlocks(board) : [];
+  const blocks = isBreadboardBoard(board) ? breadboardBlocks(board) : [];
   const blockLabels = board.panels?.map(p => p.id) ?? blocks.map(block => block.label || "A");
   const blockFor = (id: string) => blockLabels.length && boards?.[id] ? {block: blockLabels.indexOf(boards[id])} : {};
   const parts: MovablePart[] = [];
@@ -384,7 +385,7 @@ export function preparePlacement(
     row: rail.row, sign: rail.sign, left: Math.min(...rail.cols), right: Math.max(...rail.cols), half: b * 2 + (rail.side === "top" ? 0 : 1),
   })));
   const groupHalf = new Int32Array(groupHoles.length);
-  if (board.type === "breadboard") groupHoles.forEach((holes, g) => {
+  if (isBreadboardBoard(board)) groupHoles.forEach((holes, g) => {
     const first: GridPos = [holes[0] % cols, Math.floor(holes[0] / cols)];
     const on = breadboardAt(board, first);
     const b = blocks.findIndex(block => block.left === on?.left && block.top === on.top);
@@ -394,7 +395,7 @@ export function preparePlacement(
   return {
     ...(grid ? {panelAt: grid.boardAt} : {}),
     cols, rows, n, type: board.type, space: offBoardSpace(board), horizontal, cuttable: stripboard && options.cuts,
-    ...(board.type === "breadboard" && board.arrangement ? {blocks: modelBlocks(board)} : {}),
+    ...(isBreadboardBoard(board) && board.arrangement ? {blocks: modelBlocks(board)} : {}),
     blockedPin, blockedTop, blockedBottom, fixedBoxes, group, along, groupHoles, fixedOwner, protectedCopper, netIndex, groupUsed,
     owners, nets, parts, unknown, rails, groupHalf, decoupling: decouplingOf(parts, nets, placed, idOf, ownerOf, at),
   };

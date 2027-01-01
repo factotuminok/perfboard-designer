@@ -14,6 +14,7 @@ import {solderJoints} from "./solder-side";
 import {buildJoints, waitsForSolder} from "./build-marks";
 import {boardHoles, hasHole} from "../../project-file/board-holes";
 import {breadboardStripAt} from "../../project-file/breadboard";
+import {isBreadboardBoard, isDrilledBoard} from "../../project-file/board-kinds";
 
 // Every hole of the board: holes stamped, solder in each hole that gets some (a pin, a lead or a wire end, so the board shows where to solder), then the rings
 // that mark the selected, hovered or placement-start hole, then the notes written under holes. Holes
@@ -55,7 +56,7 @@ export function drawHoles(painter: Painter, project: ProjectFile, look: BoardLoo
     for (const p of project.board.panels) stampHoles(painter, p, isInk(project, view) ? inkLook(p) : boardLookFor(p), hidden, p.x, p.y);
   } else stampHoles(painter, project.board, look, hidden);
   // A breadboard's holes are held, not soldered; its strips light up under the pointer.
-  if (project.board.type === "breadboard") {
+  if (isBreadboardBoard(project.board)) {
     drawBreadboardHover(painter, project, view);
     drawHoleMarks(painter, project, view);
     return;
@@ -72,7 +73,7 @@ export function drawHoles(painter: Painter, project: ProjectFile, look: BoardLoo
 // and placement-start hole (or place off the board), and the notes written under holes.
 export function drawHoleMarks(painter: Painter, project: ProjectFile, view: BoardView) {
   drawHoleRings(painter, view, project.board);
-  const surface = project.board.type !== "breadboard" && view.style !== "circuit";
+  const surface = isDrilledBoard(project.board) && view.style !== "circuit";
   const ink = isInk(project, view);
   for (const pad of project.pads) {
     const hovered = isHovered(view, {kind: "hole", at: pad.at});
@@ -91,7 +92,7 @@ export function drawHoleMarks(painter: Painter, project: ProjectFile, view: Boar
 // round the joints.
 export function drawHoleRings(painter: Painter, view: BoardView, board: SavedBoard) {
   // Not where a breadboard has no hole (its channel, its margins): nothing goes there.
-  const onBoard = (at: GridPos) => isInWorkspace(board, at) && (board.type !== "breadboard" || !isOnBoard(board, at) || hasHole(board, at));
+  const onBoard = (at: GridPos) => isInWorkspace(board, at) && (!isBreadboardBoard(board) || !isOnBoard(board, at) || hasHole(board, at));
   const radius = view.solderSide ? SOLDER_JOINT_RADIUS + 1 : board.type === "perfboard" && view.style !== "circuit" ? SURFACE_PAD_RADIUS : PAD_RADIUS;
   const sole = soleSelected(view);
   const selected = sole?.kind === "hole" && onBoard(sole.at) ? sole.at : undefined;
@@ -119,7 +120,7 @@ const STRIP_GLOW_EDGE = "rgba(22, 163, 74, 0.85)";
 
 function drawBreadboardHover(painter: Painter, project: ProjectFile, view: BoardView) {
   const board = project.board;
-  if (board.type !== "breadboard") return;
+  if (!isBreadboardBoard(board)) return;
   const hole = view.hovered?.find(item => item.kind === "hole");
   const strip = hole?.kind === "hole" ? breadboardStripAt(board, hole.at) : undefined;
   if (!strip) return;

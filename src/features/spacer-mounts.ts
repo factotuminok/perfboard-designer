@@ -8,6 +8,7 @@ import {Canvas} from "../state/Canvas";
 import {DotState} from "../state/DotState";
 import {PartState} from "../state/PartState";
 import {ToolState} from "../state/ToolState";
+import {isBreadboardType} from "../project-file/board-kinds";
 
 // Mechanical anchors never enter DotState.dots or the wire/pad lookup.
 export function mountDot(mount: MountingHole): IDot {
@@ -16,7 +17,7 @@ export function mountDot(mount: MountingHole): IDot {
 
 export function spacerMountAt(x: number, y: number): IDot | undefined {
   const {type, appearances} = BoardState.setup;
-  if (type === "breadboard" || !appearances[type].mounting) return;
+  if (isBreadboardType(type) || !appearances[type].mounting) return;
   const board = {type, panels: BoardState.setup.panels, appearance: appearances[type], cols: holesAlong(Canvas.gridWidth), rows: holesAlong(Canvas.gridHeight)};
   for (const hole of mountingHoles(board)) {
     const dot = mountDot(hole);

@@ -1,5 +1,7 @@
 import {breadboardBoard, type BreadboardSetup, BreadboardSize, DEFAULT_BREADBOARD_SIZE} from "./breadboard";
-import type {ProjectFile, SavedBreadboardLayout} from "./project-file";
+import type {ProjectFile, SavedBreadboardLayout, SavedPcbLayout} from "./project-file";
+import {isBreadboardBoard, isPcbBoard} from "./board-kinds";
+import {isNewPcb, pcbBoard} from "./pcb/pcb-board";
 
 // The project's builds as a list (layouts.ts says what they are): each names the project field that
 // holds its layout (the board's is the file itself). This is the list and what only needs the list, apart
@@ -8,7 +10,7 @@ import type {ProjectFile, SavedBreadboardLayout} from "./project-file";
 // The builds that ship. The list behind it can be added to at run time by a test only
 // (registerLayoutKindForTests()), which is why the functions below take a kind from the list, not from
 // this union.
-export type LayoutKind = "board" | "breadboard";
+export type LayoutKind = "board" | "breadboard" | "pcb";
 
 // What a layout holds: its board, the notes on its holes, its wires and its parts.
 export type LayoutEntries = Pick<ProjectFile, "board" | "pads" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents">;
@@ -29,6 +31,9 @@ export interface LayoutDefinition {
   // Whether a layout with nothing on it is worth keeping in the file (a breadboard of a size other than a
   // new one's).
   keepsWhenEmpty?: (entries: LayoutEntries) => boolean;
+  // false: the editor has no way to switch to this build yet, so it offers it nowhere (as another build to
+  // take a circuit from, or to show progress of), though the file and the list have it. Absent: it does.
+  inEditor?: false;
 }
 
 // A breadboard with nothing on it, of a size, or several side by side.
@@ -36,11 +41,20 @@ export function emptyBreadboard(setup: BreadboardSetup | BreadboardSize = DEFAUL
   return {board: breadboardBoard(setup), pads: [], wires: [], placedIcs: [], placedStandardComponents: [], placedAdvancedComponents: []};
 }
 
+// A PCB with nothing on it, as a new one is (pcb/pcb-board.ts), or of the size, sides and rules given.
+export function emptyPcb(setup: Parameters<typeof pcbBoard>[0] = {}): SavedPcbLayout {
+  return {board: pcbBoard(setup), pads: [], wires: [], placedIcs: [], placedStandardComponents: [], placedAdvancedComponents: []};
+}
+
 const LAYOUTS: LayoutDefinition[] = [
   {kind: "board", name: board => board.type === "stripboard" ? "stripboard" : "perfboard", label: "Board"},
   {
     kind: "breadboard", name: () => "breadboard", label: "Breadboard", field: "breadboard", boardType: "breadboard", empty: () => emptyBreadboard(),
-    keepsWhenEmpty: ({board}) => board.type === "breadboard" && (!!board.arrangement || board.size !== DEFAULT_BREADBOARD_SIZE || !!board.offBoardSpace),
+    keepsWhenEmpty: ({board}) => isBreadboardBoard(board) && (!!board.arrangement || board.size !== DEFAULT_BREADBOARD_SIZE || !!board.offBoardSpace),
+  },
+  {
+    kind: "pcb", name: () => "PCB", label: "PCB", field: "pcb", boardType: "pcb", empty: () => emptyPcb(), inEditor: false,
+    keepsWhenEmpty: ({board}) => isPcbBoard(board) && !isNewPcb(board),
   },
 ];
 
@@ -59,8 +73,8 @@ function definitionOf(kind: string): LayoutDefinition {
   return found;
 }
 
-// For tests only, never called by the program: adds a build to the list, as `pcb` will be, so what works
-// through every build can be checked with three of them. Undone by unregisterLayoutKindForTests().
+// For tests only, never called by the program: adds a build to the list after the ones that ship (as
+// `pcb` was added after the breadboard), so what works through every build can be checked with one more. Undone by unregisterLayoutKindForTests().
 export function registerLayoutKindForTests(definition: LayoutDefinition): void {
   if (LAYOUTS.some(({kind}) => kind === definition.kind)) throw new Error(`There is a "${definition.kind}" build already.`);
   if (!definition.field || !definition.empty) throw new Error("A build other than the board needs a field and an empty layout.");
@@ -93,6 +107,11 @@ const layoutIn = (project: object, {field}: LayoutDefinition): LayoutEntries | u
 export function hasLayout(project: object, kind: LayoutKind): boolean {
   const layout = definitionOf(kind);
   return !layout.field || !!layoutIn(project, layout);
+}
+
+// Whether the editor can switch to a build (every one but a PCB, until the editor has its button).
+export function layoutInEditor(kind: LayoutKind): boolean {
+  return definitionOf(kind).inEditor !== false;
 }
 
 // The project file's field that holds a build's layout: undefined for the board, whose layout is the file itself.

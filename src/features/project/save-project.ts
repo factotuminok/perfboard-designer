@@ -21,6 +21,8 @@ import {RequirementsState} from "../../state/RequirementsState";
 import {SchematicState} from "../../state/SchematicState";
 import type {ILine} from "../../interfaces/line.interface";
 import {reportUsage} from "../analytics";
+import {isBreadboardBoard, isPcbBoard} from "../../project-file/board-kinds";
+import {pcbBoard} from "../../project-file/pcb/pcb-board";
 
 // Downloads are named after the project (the open one by default), minus characters file systems
 // don't allow.
@@ -48,7 +50,7 @@ export function saveProjectToFile() {
 // stripboard stay on the dots, but they mean nothing on a perfboard, so they aren't saved. A
 // breadboard's size says its grid.
 function savedBoard(layout: LayoutContents): SavedBoard {
-  if (layout.setup.type === "breadboard") return breadboardBoard(layout.breadboard, layout.offBoardSpace);
+  if (isBreadboardBoard(layout.setup)) return breadboardBoard(layout.breadboard, layout.offBoardSpace);
   const cols = holesAlong(layout.gridWidth);
   const rows = holesAlong(layout.gridHeight);
   const space = layout.offBoardSpace ? {offBoardSpace: layout.offBoardSpace} : {};
@@ -61,6 +63,7 @@ function savedBoard(layout: LayoutContents): SavedBoard {
     ...(layout.holeNames ? {holeNames: {...layout.holeNames}} : {}),
     appearance: {...appearance},
   };
+  if (isPcbBoard(layout.setup)) return pcbBoard({cols, rows, ...space, ...details, ...layout.setup.pcb});
   if (layout.setup.type !== "stripboard") return {type: "perfboard", cols, rows, ...space, ...details};
   const cuts = layout.dots.filter(dot => dot.cut).map(toGridPos);
   return {type: "stripboard", cols, rows, ...space, ...details, strips: layout.setup.strips, cuts};

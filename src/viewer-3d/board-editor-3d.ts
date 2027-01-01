@@ -12,6 +12,7 @@ import {CameraRig, CameraView} from "./camera-rig";
 import {BOARD_BOTTOM_Y, PITCH} from "./scene-kit";
 import {LiveCircuitLayer} from "./live-circuit";
 import {exportGlb} from "./export-model";
+import {isDrilledBoard} from "../project-file/board-kinds";
 
 // The 3D board the editor edits on (src/features/board-3d/): the board model kept up to date with
 // each change (board-model.ts), the editor's marks over it (board-marks.ts), a camera the editor
@@ -138,7 +139,7 @@ export class BoardEditor3d {
     const board = project.board;
     // Boards with margins carry their own printed labels, and so do breadboards. Bare grids use
     // the external guides.
-    const external = board.type !== "breadboard" && boardAppearance(board).silk !== "none" && !boardSizeMm(board).bordered;
+    const external = isDrilledBoard(board) && boardAppearance(board).silk !== "none" && !boardSizeMm(board).bordered;
     this.marks.setHoleLabels(external ? board : undefined);
     const sizeKey = this.model.frame.sizeKey;
     if (sizeKey !== this.sizeKey) {

@@ -4,6 +4,7 @@ import {isSolderPath} from "../project-file/wire-path";
 import type {BoardView} from "./board-view";
 import type {Paint, Painter, ShapeStyle, Stroke} from "./painter/painter";
 import {CUT_COLOR, DEFAULT_WIRE_WIDTH, LABEL_PLATE, LEAD_COLOR, LEAD_EDGE, LEAD_SHINE, OVER_EDGE_COLOR, PAD_RADIUS, PIN1_SQUARE_COLOR, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE} from "./palette";
+import {isBreadboardBoard, isDrilledBoard} from "../project-file/board-kinds";
 
 // A board drawn for a black and white printer (view.ink "mono"), by the same code as the realistic
 // one: on white paper, with what's soldered standing out and what's empty fading back. The board
@@ -26,11 +27,11 @@ export const INK_NOTE_SIZE = 16;
 
 // The circuit view's colours are what it shows, and a breadboard is white already.
 export const isInk = (project: ProjectFile, view: BoardView): boolean =>
-  view.ink === "mono" && view.style !== "circuit" && project.board.type !== "breadboard";
+  view.ink === "mono" && view.style !== "circuit" && isDrilledBoard(project.board);
 
 export function inkProject(project: ProjectFile): ProjectFile {
   const {board} = project;
-  if (board.type === "breadboard") return project;
+  if (isBreadboardBoard(board)) return project;
   const appearance = boardAppearance(board);
   return {
     ...project,

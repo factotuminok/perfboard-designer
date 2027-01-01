@@ -14,6 +14,7 @@ import {buildName, layoutFor, layoutInput, layoutToBuild, layoutView, otherLayou
 import {aBreadboard, breadboardPlacesText, partsByBreadboard} from "../project-summary";
 import {failure, reply} from "../reply";
 import {joinList, plural} from "../text";
+import {isBreadboardBoard} from "../editor";
 
 // autoplace: the editor's own auto-placer (src/project-file/autoplace/, behind To place's Auto-place)
 // putting the parts a project plans but hasn't placed yet (its schematic's symbols, an imported
@@ -40,7 +41,7 @@ const settingsInput = (effort: PlaceEffort) => z.object({
 function why(reason: UnplacedReason, board: ProjectFile["board"], addBreadboards: boolean, told?: string): string {
   switch (reason) {
     case "no-room": {
-      if (board.type === "breadboard") {
+      if (isBreadboardBoard(board)) {
         if (told) return `no room for it on breadboard ${told}: put fewer parts there with \`boards\`, or leave it out of them`;
         const more = !addBreadboards && breadboardCount(board) < MAX_BREADBOARDS;
         return `no room for it on the breadboard${board.arrangement ? "s" : ""}: ${more ? "allow another (settings.addBreadboards)" : "use a bigger size (set_breadboard)"}, or place it yourself with add_part`;
@@ -80,10 +81,10 @@ function partIds(waiting: RequiredComponent[], refs: readonly string[]): {ids: s
 // `boards`, by the identity of each part it names, or what's wrong with it.
 function boardsGiven(given: Record<string, string[]>, waiting: RequiredComponent[], project: ProjectFile, addBreadboards: boolean): Record<string, string> | {error: string} {
   const {board} = project;
-  if (!board.panels && board.type !== "breadboard") return {error: `\`boards\` says which of several breadboards a part goes on, and this is the ${board.type}: pass layout "breadboard".`};
+  if (!board.panels && !isBreadboardBoard(board)) return {error: `\`boards\` says which of several breadboards a part goes on, and this is the ${board.type}: pass layout "breadboard".`};
   // The largest setup includes all existing letters and every board the placer can add.
-  const setups = board.type === "breadboard" && addBreadboards ? breadboardsToTry(project) : [];
-  const available = board.type === "breadboard" ? boardsIn((setups[setups.length - 1] ?? board).arrangement).map(({letter}) => letter)
+  const setups = isBreadboardBoard(board) && addBreadboards ? breadboardsToTry(project) : [];
+  const available = isBreadboardBoard(board) ? boardsIn((setups[setups.length - 1] ?? board).arrangement).map(({letter}) => letter)
     : board.panels?.map(p => p.id) ?? [];
   const on: Record<string, string> = {};
   for (const [key, refs] of Object.entries(given)) {
@@ -249,7 +250,7 @@ function partOp(part: AutoplaceResult["parts"][number]): EditOp {
 // The breadboards the placer added or moved apart for the circuit, and what goes across them.
 function breadboardsReport(planned: ProjectFile): string {
   const {board} = planned;
-  if (board.type !== "breadboard") return "";
+  if (!isBreadboardBoard(board)) return "";
   const across = partsAcross(planned);
   return [
     `Now ${aBreadboard(board)}.`, breadboardPlacesText(board),

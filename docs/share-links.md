@@ -198,6 +198,31 @@ https://perfboarddesigner.com/app/#name=LED%20blinker&live=k7qd3mrw9x2hfpzt
 
 ## The project file
 
+Version 22 adds the etched PCB. A project may hold an optional `pcb`: the circuit etched a third way,
+written like the breadboard's (a `board` of its own, `pads`, `wires`, `placedIcs`,
+`placedStandardComponents` and `placedAdvancedComponents`, the same parts with the same `instanceId`).
+Older readers skip it, so a project holding one keeps the version its other contents need. Its `board` is
+`{"type": "pcb", "cols": 24, "rows": 18, "layers": 2, "plated": false, "rules": {...}, "vias": [...]}` on
+a perfboard's grid (holes 2.54 mm apart, `[col, row]` from the top-left hole):
+- `layers`: `1` (copper on the solder side only) or `2` (both sides). Absent: `2`.
+- `rules`, all in millimetres: `trace` (16 mil, 0.4064), `narrowTrace` (10 mil, 0.254, the trace that runs
+  between two pads), `clearance` (10 mil, 0.254), `padDiameter` (65 mil, 1.651) and `drill` (0.8). A
+  `trace`, `narrowTrace` or `clearance` under 8 mil (0.2032 mm) reads as 8 mil, and a rule that is out of
+  range or not a number reads as its default.
+- `plated`: `true` for holes plated through (as a board house makes them), `false` or absent for a home etch's
+  bare holes.
+- `vias`: places where a top and a bottom trace are joined through the board, `[col, row]` on the half grid
+  (a half step is 1.27 mm).
+- `appearance`, `offBoardSpace` and `holeNames` as a perfboard's. `appearance.mounting` drills its mounting
+  holes, which are never plated.
+
+A PCB's wires are traces, `"kind": "trace"`, copper that joins whatever copper it touches on its own side
+(a pad, a via, another trace): `from`, `to` and `via` may use half steps, `widthMm` is the width in millimetres
+(never drawing pixels, at least 0.2032), and `"side": "bottom"` puts it on the bottom face. Absent, a trace is on
+the top, and a bottom trace always says so. Jumper wires (links) may be there too, but no solder paths,
+which still use whole holes. A file whose own board is a PCB (a PCB as a file of its own, what the editor's
+builds are handed to programs as) is version 22, which older readers refuse.
+
 Version 16 adds an optional `breadboard`: the circuit built a second way, on a solderless breadboard,
 beside the board. It has a `board` of its own, `{"type": "breadboard", "size": "half"}` (`"half"`, 400
 holes, `"full"`, 830, or `"mini"`, 170 with no rails), and its own `pads`, `wires`, `placedIcs`,
@@ -265,7 +290,7 @@ doesn't need a newer version on its own. A top-level `schematic` of another shap
 older editors, is ignored.
 
 A share link carries the same project file as **File → Save Project to File**. Every version
-opens. Write the oldest version that holds your board. Use version 21 for jumper bends on the half grid (only jumper `via` coordinates may use half steps). Otherwise use version 20 for any project with microcontroller sketches (`programs`). Older readers refuse these files so edits cannot silently erase source code. Otherwise use version 19 with several soldered boards, else 18 with a part
+opens. Write the oldest version that holds your board. Use version 22 for a file whose own board is a PCB (a project holding a `pcb` keeps the version its other contents need). Otherwise use version 21 for jumper bends on the half grid (only jumper `via` coordinates may use half steps). Otherwise use version 20 for any project with microcontroller sketches (`programs`). Older readers refuse these files so edits cannot silently erase source code. Otherwise use version 19 with several soldered boards, else 18 with a part
 whose corrected footprint has other holes than before (`footprint` below), else 17 with several breadboards, else
 version 13 with a part or wire off the board, else version 9 with a wire on the solder side, else version 8 with requirements, else version 6 with a custom module, else 5
 with a solder path, else 4 if a wire bends, else 3 (the same without any of them), which older
@@ -299,7 +324,8 @@ editors open too. It's documented field by field in
   A wire joins only its two end holes. With `"via": [[c, r], ...]` (version 4) it bends at those
   holes in order. A bend joins nothing. Version 21 also accepts half steps for jumper bends.
   For example, `"via": [[2, 3.5], [7, 3.5]]` routes a jumper halfway between rows 3 and 4.
-  Both ends and all solder path coordinates still use whole grid positions. With `"kind": "solder"` (version 5) it's a
+  A jumper's ends and all solder path coordinates still use whole grid positions (a PCB's traces, version 22,
+  may use half steps at their ends too: see above). With `"kind": "solder"` (version 5) it's a
   solder path instead: a trail of solder on the copper side, with no `color` or `width`, that
   joins every hole it runs over (ends, bends and the holes between) and any solder path it
   touches. With `"side": "bottom"` (version 9) a jumper lies on the solder side of the board: it

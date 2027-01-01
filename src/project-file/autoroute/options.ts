@@ -1,5 +1,6 @@
 import type {BoardType} from "../project-file";
 import {DEFAULT_WIRE_WIDTH, NEW_WIRE_WIDTH} from "../wire-gauge";
+import {isBreadboardType} from "../board-kinds";
 
 // What the autorouter may lay and what it prefers: the Autoroute dialog's settings, or a program's.
 // Pure data, read by readAutorouteOptions(), which fills in whatever is missing or not understood,
@@ -159,7 +160,7 @@ export function routeCosts(options: AutorouteOptions, boardType: BoardType = "pe
     diagonal: Math.SQRT2 * 1.1,
     joint: 3,
     bridgeJoint: 0.25,
-    underPart: options.underParts ? 4 : boardType === "breadboard" ? 9 : Infinity,
+    underPart: options.underParts ? 4 : isBreadboardType(boardType) ? 9 : Infinity,
     underOwn: 2,
     hiddenEnd: 40,
     copperStep: 0.2,

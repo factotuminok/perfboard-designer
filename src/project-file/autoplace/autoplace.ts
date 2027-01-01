@@ -18,6 +18,7 @@ import {entryAt} from "./part-shapes";
 import {withParts} from "./placement";
 import {Placer} from "./placer";
 import {anneal, construct, placeLeftovers, polish, recentre, repairRoute} from "./search";
+import {isBreadboardBoard, isDrilledBoard} from "../board-kinds";
 
 export {withParts, withPlacement} from "./placement";
 
@@ -160,7 +161,7 @@ export function autoplace(project: ProjectFile, options: Partial<AutoplaceOption
   const thorough = settings.effort === "thorough";
   // Parts no breadboard takes are left out from the start, not to add more for them in vain.
   const asked = partsToPlace(project.requirements, placedIds(project)).filter(({id}) => !request.ids || request.ids.includes(id));
-  const wontPlugIn = project.board.type === "breadboard" ? asked.filter(part => part.part?.kind === "advanced-component" && !plugsIn(project, part, settings)) : [];
+  const wontPlugIn = isBreadboardBoard(project.board) ? asked.filter(part => part.part?.kind === "advanced-component" && !plugsIn(project, part, settings)) : [];
   const ids = wontPlugIn.length ? asked.filter(part => !wontPlugIn.includes(part)).map(({id}) => id) : request.ids;
   // The breadboards parts are to go on must all be there.
   const letters = [...new Set(Object.values(request.boards ?? {}))];
@@ -207,7 +208,7 @@ export function autoplace(project: ProjectFile, options: Partial<AutoplaceOption
   return {
     parts,
     cuts,
-    ...(parts.length && board.type === "breadboard" && project.board.type === "breadboard" && !sameBreadboards(board, project.board) ? {board} : {}),
+    ...(parts.length && isBreadboardBoard(board) && isBreadboardBoard(project.board) && !sameBreadboards(board, project.board) ? {board} : {}),
     unplaced,
     stats: {
       placed: parts.length,
@@ -222,7 +223,7 @@ export function autoplace(project: ProjectFile, options: Partial<AutoplaceOption
   };
 }
 
-const countOf = ({board}: ProjectFile) => board.type === "breadboard" ? breadboardCount(board) : 1;
+const countOf = ({board}: ProjectFile) => isBreadboardBoard(board) ? breadboardCount(board) : 1;
 
 // What a layout leaves to want another breadboard for: parts with no place on the board, connections
 // the autorouter doesn't make, and wires it can only plug in under a part. For those alone, another
@@ -401,7 +402,7 @@ function checkLayout({project, model, known, route}: Bench, placer: Placer, spac
     placed.entry.ref = part.ref;
     placed.entry.instanceId = part.id;
     // Trial routes need the same pin access as the final board. Omit the default socket.
-    if (placed.kind === "ic" && model.type !== "breadboard" && !placer.isOffBoard(p)) {
+    if (placed.kind === "ic" && isDrilledBoard(model) && !placer.isOffBoard(p)) {
       const mounting = readMounting(placed.entry, icMounting);
       if (mounting === "direct") placed.entry.mounting = mounting;
     }

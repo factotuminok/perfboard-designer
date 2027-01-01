@@ -75,8 +75,8 @@ test("Every example behaves as it did with two builds: file version, each build'
   for (const name of examples) assert.deepEqual(goldenFor(read(name)), golden[name], name);
 });
 
-test("Without a registered build the list is the board and the breadboard", () => {
-  assert.deepEqual([...LAYOUT_KINDS], ["board", "breadboard"]);
+test("Without a registered build the list is the board, the breadboard and the PCB", () => {
+  assert.deepEqual([...LAYOUT_KINDS], ["board", "breadboard", "pcb"]);
 });
 
 // ---- A third build, registered for the test only. ----
@@ -111,7 +111,7 @@ const partsOf = entries => [...entries.placedIcs, ...entries.placedStandardCompo
 const twin = (entries, id) => partsOf(entries).find(part => part.instanceId === id);
 
 test("A registered build has its entries, is put back by withLayout() and has parts in projectParts()", () => withThirdBuild(() => {
-  assert.deepEqual([...LAYOUT_KINDS], ["board", "breadboard", KIND]);
+  assert.deepEqual([...LAYOUT_KINDS], ["board", "breadboard", "pcb", KIND]);
   const project = threeBuilds();
   assert.ok(hasLayout(project, KIND));
   assert.ok(!hasLayout(read("perfboard-555-blinker.json"), KIND));
@@ -146,7 +146,10 @@ test("A part on all three builds is one part: what one build's twin takes reache
   for (const id of ["r1", "u1", "j1"]) {
     for (const entries of [project, project.breadboard, project[FIELD]]) assert.ok(twin(entries, id), `${id} is on every build`);
   }
-  for (const from of LAYOUT_KINDS) {
+  // The builds this project has: the PCB is in the list, but not in this project.
+  const builds = LAYOUT_KINDS.filter(kind => hasLayout(project, kind));
+  assert.deepEqual(builds, ["board", "breadboard", KIND]);
+  for (const from of builds) {
     const edited = structuredClone(project);
     const source = layoutEntries(edited, from);
     twin(source, "r1").ref = "R1b";
@@ -155,7 +158,7 @@ test("A part on all three builds is one part: what one build's twin takes reache
     twin(source, "u1").ref = "U1b";
     twin(source, "j1").pinDescription = {1: "VIN", 2: "GND"};
     const synced = withTwinsInStep(edited, from);
-    for (const kind of LAYOUT_KINDS) {
+    for (const kind of builds) {
       const entries = layoutEntries(synced, kind);
       assert.equal(twin(entries, "r1").ref, "R1b", `${from} to ${kind}`);
       assert.equal(twin(entries, "r1").value, "22k", `${from} to ${kind}`);
@@ -220,32 +223,37 @@ test("Taking the registered build out leaves the list as it was, and the shipped
   } finally {
     unregisterLayoutKindForTests(KIND);
   }
-  assert.deepEqual([...LAYOUT_KINDS], ["board", "breadboard"]);
+  assert.deepEqual([...LAYOUT_KINDS], ["board", "breadboard", "pcb"]);
   assert.throws(() => unregisterLayoutKindForTests(KIND), /not a build a test added/);
   assert.throws(() => unregisterLayoutKindForTests("breadboard"), /not a build a test added/);
+  assert.throws(() => unregisterLayoutKindForTests("pcb"), /not a build a test added/);
   assert.throws(() => layoutEntries(read("perfboard-555-blinker.json"), KIND), /no "testbuild" build/);
 });
 
 // ---- Build from another circuit: which build to take it from. ----
 
 test("The builds a circuit can be taken from: every other build, the most populated first, ties in the list's order", () => {
-  const counts = {board: 11, breadboard: 0, [KIND]: 0};
+  const counts = {board: 11, breadboard: 0, pcb: 0, [KIND]: 0};
   const parts = kind => counts[kind];
-  // Two builds: the one other build, whatever it holds.
-  assert.deepEqual(circuitSources("board", parts), [{kind: "breadboard", parts: 0}]);
-  assert.deepEqual(circuitSources("breadboard", parts), [{kind: "board", parts: 11}]);
+  // Three builds: the other two, the more populated first, a tie going to the one earlier in the list.
+  assert.deepEqual(circuitSources("board", parts), [{kind: "breadboard", parts: 0}, {kind: "pcb", parts: 0}]);
+  assert.deepEqual(circuitSources("breadboard", parts), [{kind: "board", parts: 11}, {kind: "pcb", parts: 0}]);
+  counts.pcb = 4;
+  assert.deepEqual(circuitSources("breadboard", parts), [{kind: "board", parts: 11}, {kind: "pcb", parts: 4}]);
+  assert.deepEqual(circuitSources("board", parts), [{kind: "pcb", parts: 4}, {kind: "breadboard", parts: 0}]);
+  counts.pcb = 0;
   withThirdBuild(() => {
-    // Three: the other two, the more populated first.
-    assert.deepEqual(circuitSources("breadboard", parts), [{kind: "board", parts: 11}, {kind: KIND, parts: 0}]);
+    // Four: the other three.
+    assert.deepEqual(circuitSources("breadboard", parts), [{kind: "board", parts: 11}, {kind: "pcb", parts: 0}, {kind: KIND, parts: 0}]);
     counts[KIND] = 5;
-    assert.deepEqual(circuitSources("breadboard", parts), [{kind: "board", parts: 11}, {kind: KIND, parts: 5}]);
+    assert.deepEqual(circuitSources("breadboard", parts), [{kind: "board", parts: 11}, {kind: KIND, parts: 5}, {kind: "pcb", parts: 0}]);
     counts.breadboard = 7;
-    assert.deepEqual(circuitSources("board", parts), [{kind: "breadboard", parts: 7}, {kind: KIND, parts: 5}]);
-    assert.deepEqual(circuitSources(KIND, parts), [{kind: "board", parts: 11}, {kind: "breadboard", parts: 7}]);
+    assert.deepEqual(circuitSources("board", parts), [{kind: "breadboard", parts: 7}, {kind: KIND, parts: 5}, {kind: "pcb", parts: 0}]);
+    assert.deepEqual(circuitSources(KIND, parts), [{kind: "board", parts: 11}, {kind: "breadboard", parts: 7}, {kind: "pcb", parts: 0}]);
     counts.breadboard = 5;
-    assert.deepEqual(circuitSources("board", parts).map(source => source.kind), ["breadboard", KIND], "a tie goes to the one earlier in the list");
+    assert.deepEqual(circuitSources("board", parts).map(source => source.kind), ["breadboard", KIND, "pcb"], "a tie goes to the one earlier in the list");
     counts.breadboard = counts[KIND] = counts.board = 0;
-    assert.deepEqual(circuitSources("board", parts).map(source => source.kind), ["breadboard", KIND]);
+    assert.deepEqual(circuitSources("board", parts).map(source => source.kind), ["breadboard", "pcb", KIND]);
   });
 });
 
@@ -255,7 +263,8 @@ test("A build is called what its entry in the list says, for the board by its ow
   assert.equal(layoutNameFor("board", {type: "perfboard"}), "perfboard");
   assert.equal(layoutNameFor("board", {type: "stripboard"}), "stripboard");
   assert.equal(layoutNameFor("breadboard", {type: "perfboard"}), "breadboard");
-  assert.deepEqual(LAYOUT_KINDS.map(layoutLabel), ["Board", "Breadboard"]);
+  assert.equal(layoutNameFor("pcb", {type: "perfboard"}), "PCB");
+  assert.deepEqual(LAYOUT_KINDS.map(layoutLabel), ["Board", "Breadboard", "PCB"]);
   withThirdBuild(() => {
     assert.equal(layoutNameFor(KIND, {type: "perfboard"}), "test build");
     assert.equal(layoutLabel(KIND), "Test build");

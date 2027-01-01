@@ -13,6 +13,7 @@ import {checkedProject} from "../checked-project";
 import {layoutFor, layoutInput, layoutToBuild, withLayoutView} from "../layout-source";
 import {failure, reply} from "../reply";
 import {joinList, plural} from "../text";
+import {isBreadboardBoard} from "../editor";
 
 // autoroute: the editor's own autorouter (src/project-file/autoroute/, behind its Autoroute button)
 // wiring a project kept here, from scratch if asked (from-scratch.ts, as the editor's All does).
@@ -219,7 +220,7 @@ function notWiredNet(net: NetRouteReport, routing: ProjectFile, options: Autorou
 // Why the router left a net unwired, and what may help.
 function whyNot(net: NetRouteReport, routing: ProjectFile, options: AutorouteOptions): string {
   const stripboard = routing.board.type === "stripboard";
-  const breadboard = routing.board.type === "breadboard";
+  const breadboard = isBreadboardBoard(routing.board);
   switch (net.reason) {
     case "shorted": return "the board already joins it to another net, or to a pin in no net: find that extra connection (validate_project) and take it out first";
     case "strip": return options.cuts
