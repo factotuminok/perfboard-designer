@@ -72,7 +72,7 @@ function newId(): string {
   return `p-${Array.from(bytes, b => (b % 36).toString(36)).join("")}`;
 }
 
-export async function holdProject(project: ProjectFile, extras: {name?: string; expectNets?: string[][]} = {}): Promise<HeldProject> {
+export async function holdProject(project: ProjectFile, extras: {name?: string; expectNets?: string[][]; serverId?: string} = {}): Promise<HeldProject> {
   const entry: HeldProject = {id: newId(), project: copy(project), revision: 0, ...extras};
   await store.put(entry);
   return entry;

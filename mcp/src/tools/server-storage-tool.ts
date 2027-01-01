@@ -5,6 +5,8 @@ import {projectIdInput, projectInput, projectSource} from "../project-source";
 import {validateLayout} from "../validate";
 import {failure, reply} from "../reply";
 import {errorMessage} from "../text";
+import {ask, projectPath, refusal, storageBase, Unreachable} from "./server-storage-api";
+import {registerServerProjectTools} from "./server-projects-tools";
 
 // save_to_server: the board an agent is working on goes into the project storage server's list
 // (server/, its HTTP API v1: docs/server-storage.md), where the user's editor finds it on its next
@@ -14,54 +16,21 @@ import {errorMessage} from "../text";
 
 const MAX_NAME_LENGTH = 200;
 const DEFAULT_NAME = "Untitled (from MCP)";
-const REQUEST_TIMEOUT_MS = 20_000;
 
 // What the agent is told of when the board turns up in the editor.
 const WHERE =
   "It appears in the editor's project list (File > Projects) within about a minute, or when the editor tab is next focused. " +
   "Saving again keeps the earlier versions: they're in File > Restore Earlier Version.";
 
-class Unreachable extends Error {}
-
-interface Answer {
-  status: number;
-  // The JSON body, when there is one.
-  body: {message?: string; revision?: number; name?: string} & Record<string, unknown>;
-}
-
-// A request to the storage server. `text` is the JSON body, as it's to be sent.
-async function ask(base: string, method: "GET" | "PUT", id: string, text?: string): Promise<Answer> {
-  let response: Response;
-  try {
-    response = await fetch(`${base}/projects/${encodeURIComponent(id)}`, {
-      method, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      ...(text === undefined ? {} : {headers: {"Content-Type": "application/json"}, body: text}),
-    });
-  } catch {
-    throw new Unreachable(`The project storage server isn't reachable at ${base}.`);
-  }
-  let body: Answer["body"] = {};
-  try {
-    const parsed: unknown = await response.json();
-    if (parsed && typeof parsed === "object") body = parsed as Answer["body"];
-  } catch {
-    // Not JSON: the status says enough.
-  }
-  return {status: response.status, body};
-}
-
 type Head = {kind: "live"; revision: number; name: string} | {kind: "missing"} | {kind: "deleted"};
 
 async function headOf(base: string, id: string): Promise<Head> {
-  const {status, body} = await ask(base, "GET", id);
+  const {status, body} = await ask(base, "GET", projectPath(id));
   if (status === 404) return {kind: "missing"};
   if (status === 410) return {kind: "deleted"};
   if (status !== 200 || typeof body.revision !== "number") throw new Error(refusal(status, body));
   return {kind: "live", revision: body.revision, name: typeof body.name === "string" ? body.name : ""};
 }
-
-const refusal = (status: number, body: Answer["body"]) =>
-  `The project storage server answered with error ${status}${typeof body.message === "string" ? `: ${body.message}` : "."}`;
 
 // A saved board's new head, or what went wrong, in words for the agent.
 type Put = {kind: "saved"; revision: number} | {kind: "conflict"; revision?: number} | {kind: "error"; message: string};
@@ -69,7 +38,7 @@ type Put = {kind: "saved"; revision: number} | {kind: "conflict"; revision?: num
 async function put(base: string, id: string, name: string, project: unknown, baseRevision: number): Promise<Put> {
   // The project as held, untouched: the server stores what it's sent.
   const text = JSON.stringify({name, project, baseRevision});
-  const {status, body} = await ask(base, "PUT", id, text);
+  const {status, body} = await ask(base, "PUT", projectPath(id), text);
   if (status === 200 && typeof body.revision === "number") return {kind: "saved", revision: body.revision};
   if (status === 409) return {kind: "conflict", revision: typeof body.revision === "number" ? body.revision : undefined};
   if (status === 413) {
@@ -84,7 +53,8 @@ async function put(base: string, id: string, name: string, project: unknown, bas
 const newServerId = () => `mcp-${Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join("")}`;
 
 export function registerServerStorageTool(server: McpServer, baseUrl: string) {
-  const base = baseUrl.trim().replace(/\/+$/, "");
+  const base = storageBase(baseUrl);
+  registerServerProjectTools(server, base);
   server.registerTool("save_to_server", {
     title: "Save to the editor's project list",
     description: [
