@@ -7,6 +7,7 @@ import type {SavedProgram} from "./programs";
 import type {CircuitRequirements} from "./requirements";
 import type {SavedSchematic} from "./schematic/schematic-file";
 import {hasOffBoardItems} from "./off-board";
+import {layoutsOf} from "./layout-list";
 import type {BreadboardSetup} from "./breadboard";
 
 // The project file format, version 21. Positions are grid [column, row] pairs counted from the
@@ -64,6 +65,9 @@ export type FileVersion = 3 | 4 | 5 | 6 | 8 | 9 | 13 | 16 | 17 | 18 | 19 | 20 | 
 export function fileVersionFor(
   project: Pick<ProjectFile, "board" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents" | "requirements" | "breadboard" | "programs">,
 ): FileVersion {
+  // The loops below stay over the board and the breadboard only, though the builds are a list
+  // (layouts.ts). A later build, a `pcb`, is left out on purpose: older readers skip its entry, so a
+  // project holding one keeps its version. tests/layouts-list.test.mjs pins it.
   if ([project, project.breadboard].some(layout => layout?.wires.some(w => w.via?.some(at => !at.every(Number.isInteger))))) return 21;
   if (project.programs?.length) return 20;
   if (project.board.panels) return 19;
@@ -394,14 +398,16 @@ export interface ProjectFile {
 
 // Project files carry the browser's custom IC catalog. Only repeat a catalog link if the same
 // name and URL are already in the project itself. Unrelated chips can share a name.
-export function projectIcEntries(catalog: SavedCustomIc[], project: Pick<ProjectFile, "placedIcs" | "breadboard" | "schematic" | "requirements">): SavedCustomIc[] {
+export function projectIcEntries(
+  catalog: SavedCustomIc[],
+  project: Pick<ProjectFile, "board" | "pads" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents" | "schematic" | "requirements">,
+): SavedCustomIc[] {
   if (!catalog.some(ic => ic.datasheet)) return catalog;
   const links = new Set<string>();
   const remember = ({name, datasheet}: Pick<SavedCustomIc, "name" | "datasheet">) => {
     if (datasheet) links.add(JSON.stringify([name, datasheet]));
   };
-  project.placedIcs.forEach(remember);
-  project.breadboard?.placedIcs.forEach(remember);
+  for (const layout of layoutsOf(project)) layout.placedIcs.forEach(remember);
   for (const {part} of project.schematic?.symbols ?? []) if (part.kind === "ic") remember(part);
   for (const {part} of project.requirements?.components ?? []) if (part?.kind === "ic") remember(part);
   return catalog.map(ic => {

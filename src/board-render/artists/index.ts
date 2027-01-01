@@ -1,4 +1,5 @@
 import {physicalPlacement} from "../../project-file/mounting-holes";
+import {layoutsOf} from "../../project-file/layouts";
 import {isOnBoard} from "../../project-file/off-board";
 import {ProjectFile} from "../../project-file/project-file";
 import {getComponentDefinition, getIconFile} from "../../parts/component-definitions";
@@ -59,8 +60,8 @@ export function iconsUsedBy(project: ProjectFile): string[] {
   if ([...project.placedIcs, ...project.placedAdvancedComponents].some(part => part.mounting === "removable")) {
     icons.add(getIconFile({id: "female-header"}));
   }
-  // The breadboard's parts too: a picture of it needs theirs.
-  const layouts = [project, ...(project.breadboard ? [project.breadboard] : [])];
+  // The other builds' parts too: a picture of one needs theirs.
+  const layouts = layoutsOf(project);
   for (const chip of layouts.flatMap(layout => layout.placedIcs)) {
     const picture = boardPicture(chip);
     if (picture) icons.add(picture.icon);

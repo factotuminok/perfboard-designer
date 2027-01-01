@@ -19,8 +19,9 @@ import {
 } from "../../features/schematic/schematic-actions";
 import {downloadSchematicPng, downloadSchematicSvg} from "../../features/schematic/schematic-export";
 import {bringForward} from "../../features/schematic/workspace";
-import {activeLayoutName, switchLayout} from "../../features/layouts";
-import {otherLayout, otherLayoutName, otherLayoutProgress} from "../../features/breadboard";
+import {activeLayoutName, layoutName, switchLayout} from "../../features/layouts";
+import {otherLayoutProgress, otherLayouts} from "../../features/breadboard";
+import type {LayoutKind} from "../../project-file/layouts";
 import type {Part} from "../../interfaces/placed-part.interface";
 import {Icon} from "../components/Icon";
 import {shallowEqual, useEditor} from "../hooks/use-editor";
@@ -225,18 +226,24 @@ function BoardProgress() {
       {progress.complete && <p className="schematic-all-good"><Icon name="check"/>The {name} is built as drawn</p>}
       <ToPlaceList project={current.project}/>
     </section>
-    <OtherBuildProgress/>
+    <OtherBuilds/>
     </>
   );
 }
 
-// The build not open, in brief: how far it's got, and a way to it.
-function OtherBuildProgress() {
-  const progress = useEditor(otherLayoutProgress);
-  const name = useEditor(otherLayoutName);
+// The builds not open, each in brief.
+function OtherBuilds() {
+  const kinds = useEditor(otherLayouts, shallowEqual);
+  return <>{kinds.map(kind => <OtherBuildProgress key={kind} kind={kind}/>)}</>;
+}
+
+// A build not open, in brief: how far it's got, and a way to it.
+function OtherBuildProgress({kind}: {kind: LayoutKind}) {
+  const progress = useEditor(() => otherLayoutProgress(kind));
+  const name = useEditor(() => layoutName(kind));
   if (!progress || !progress.placed) return null;
   const goThere = () => {
-    switchLayout(otherLayout());
+    switchLayout(kind);
     bringForward("board");
   };
   return (

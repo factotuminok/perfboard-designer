@@ -2,7 +2,7 @@ import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod";
 import {
   autoplace, type AutoplaceResult, boardsIn, breadboardCount, breadboardsToTry, type UnplacedReason, DEFAULT_AUTOPLACE_OPTIONS, DEFAULT_AUTOROUTE_OPTIONS, DIP_MOUNTINGS,
-  forWholeLayout, type LayoutKind, MAX_BREADBOARDS, partsAcross, partsToPlace, placedIds, PLACE_EFFORTS, PLACE_SPACINGS, type PlaceEffort, type ProjectFile,
+  forWholeLayout, LAYOUT_KINDS, type LayoutKind, MAX_BREADBOARDS, partsAcross, partsToPlace, placedIds, PLACE_EFFORTS, PLACE_SPACINGS, type PlaceEffort, type ProjectFile,
   readAutoplaceOptions, type RequiredComponent, withPlacement,
 } from "../editor";
 import {applyEdits, isEditError, pinsOf} from "../edit-project";
@@ -58,13 +58,14 @@ function why(reason: UnplacedReason, board: ProjectFile["board"], addBreadboards
   }
 }
 
-// Why there's nothing to place on a build, and which one still waits for parts, if the other does.
+// Why there's nothing to place on a build, and which other one still waits for parts, if one does.
 function nothingToPlace(project: ProjectFile, layout: LayoutKind): string {
-  const other: LayoutKind = layout === "board" ? "breadboard" : "board";
-  const {view} = layoutToBuild(project, other);
-  const waiting = partsToPlace(view.requirements, placedIds(view)).length;
-  return `Nothing to place: every part the project plans is on the ${buildName(project, layout)} already. ${waiting
-    ? `The ${buildName(project, other)} still waits for ${plural(waiting, "part")}: pass layout "${other}" for it.`
+  const other = LAYOUT_KINDS.filter(kind => kind !== layout).map(kind => {
+    const {view} = layoutToBuild(project, kind);
+    return {kind, waiting: partsToPlace(view.requirements, placedIds(view)).length};
+  }).find(({waiting}) => waiting);
+  return `Nothing to place: every part the project plans is on the ${buildName(project, layout)} already. ${other
+    ? `The ${buildName(project, other.kind)} still waits for ${plural(other.waiting, "part")}: pass layout "${other.kind}" for it.`
     : "Draw the circuit first (create_circuit, or edit_project's set_schematic), or place a part of your own with add_part; fromScratch lays the ones there out again."}`;
 }
 

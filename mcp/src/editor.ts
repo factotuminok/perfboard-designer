@@ -107,8 +107,8 @@ export {onOwnStrips} from "../../src/project-file/breadboard-landing";
 export {resizedBreadboard} from "../../src/project-file/breadboard-size";
 export {breadboardsToTry, couldGoAcross, freeOnOneBoard, headerPitch, inches, partsAcross, suitedGap, widthAcross} from "../../src/project-file/breadboard-modules";
 export {
-  breadboardProject, emptyBreadboard, hasLayoutItems, initialLayout, LAYOUT_KINDS, type LayoutKind, layoutEntries, layoutProject, projectParts,
-  withLayout, withTwinsInStep,
+  breadboardProject, circuitSources, emptyBreadboard, hasLayout, hasLayoutItems, initialLayout, LAYOUT_KINDS, type LayoutKind, layoutEntries, layoutNameFor,
+  layoutProject, layoutsOf, projectParts, withLayout, withTwinsInStep,
 } from "../../src/project-file/layouts";
 export {hasHole} from "../../src/project-file/board-holes";
 export {placedEntries, type PlacedEntry} from "../../src/project-file/part-plans";

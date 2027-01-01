@@ -1,4 +1,4 @@
-import {initialLayout, projectParts} from "../../project-file/layouts";
+import {initialLayout, layoutsOf, projectParts} from "../../project-file/layouts";
 import {placedPartPlan} from "../../project-file/part-plans";
 import {programsByPart} from "../../project-file/programs";
 import {redrawCanvas} from "../draw-canvas";
@@ -6,7 +6,7 @@ import {Ic} from "../ic";
 import {resetForNewBoard} from "../reset-interaction";
 import {readProjectFile} from "../../project-file/read-project-file";
 import {CustomParts} from "../custom-parts";
-import {layoutFromEntries, openLayouts, rememberedLayout} from "../layouts";
+import {layoutsFromProject, openLayouts, rememberedLayout} from "../layouts";
 import {DescriptionState} from "../../state/DescriptionState";
 import {BuildState} from "../../state/BuildState";
 import {ProgramState} from "../../state/ProgramState";
@@ -35,13 +35,12 @@ export function loadProject(raw: unknown): {skipped: number} {
   schematicOpened(project.schematic);
   // Prefer the populated layout when the project only has one build.
   const layout = initialLayout(project, rememberedLayout());
-  openLayouts(layoutFromEntries(project), project.breadboard && layoutFromEntries(project.breadboard), layout);
+  openLayouts(layoutsFromProject(project), layout);
 
   // A file's custom ICs join the catalog (and are kept, like ones made here) rather than replacing it,
   // and so do the custom parts placed on it, so more of them can be placed.
   if (Ic.addCustomIcs(project.customIcs) > 0) Ic.saveCustomIcsToLocalStorage();
-  CustomParts.merge([...project.placedAdvancedComponents, ...project.breadboard?.placedAdvancedComponents ?? []]
-    .flatMap(part => part.custom ? [part.custom] : []));
+  CustomParts.merge(layoutsOf(project).flatMap(layout => layout.placedAdvancedComponents).flatMap(part => part.custom ? [part.custom] : []));
 
   redrawCanvas();
   return {skipped};

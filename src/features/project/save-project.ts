@@ -6,12 +6,12 @@ import {Canvas} from "../../state/Canvas";
 import {Ic} from "../ic";
 import type {PlacedStandardComponent} from "../standard-components/placed-standard-component";
 import type {PlacedAdvancedComponent} from "../advanced-components/placed-advanced-component";
-import {fileVersionFor, ProjectFile, projectIcEntries, SavedBoard, SavedBreadboardLayout, SavedPad, SavedWire} from "../../project-file/project-file";
+import {fileVersionFor, ProjectFile, projectIcEntries, SavedBoard, SavedPad, SavedWire} from "../../project-file/project-file";
 import {holesAlong, toGridPos, wireGridPos} from "../../project-file/grid";
 import {BoardState} from "../../state/BoardState";
 import {LayoutContents, LayoutState} from "../../state/LayoutState";
-import {hasLayoutItems, LayoutEntries} from "../../project-file/layouts";
-import {breadboardBoard, DEFAULT_BREADBOARD_SIZE} from "../../project-file/breadboard";
+import {keepsLayout, LAYOUT_KINDS, layoutField, LayoutEntries, LayoutKind} from "../../project-file/layouts";
+import {breadboardBoard} from "../../project-file/breadboard";
 import {partRefs, savedPrograms} from "../../project-file/programs";
 import {ProjectState} from "../../state/ProjectState";
 import {DescriptionState} from "../../state/DescriptionState";
@@ -125,14 +125,14 @@ function circuit() {
 }
 
 // Use only the layouts and circuit going into this file when checking the catalog's links.
-function asProject(entries: LayoutEntries, withBuild: boolean, breadboard?: SavedBreadboardLayout): ProjectFile {
+function asProject(entries: LayoutEntries, withBuild: boolean, others: Record<string, LayoutEntries> = {}): ProjectFile {
   const build = withBuild ? BuildState.plan : undefined;
   const project = {
     ...circuit(),
     ...(build ? {build} : {}),
     ...entries,
-    ...(breadboard ? {breadboard} : {}),
-  };
+    ...others,
+  } as Omit<ProjectFile, "version">;
   return {
     version: fileVersionFor(project),
     ...project,
@@ -140,24 +140,18 @@ function asProject(entries: LayoutEntries, withBuild: boolean, breadboard?: Save
   };
 }
 
-// Whether a breadboard is worth keeping in the file: something on it, or a size or space other
-// than a new one's.
-function keepsBreadboard(entries: LayoutEntries): boolean {
-  const board = entries.board;
-  return hasLayoutItems(entries) || (board.type === "breadboard" && (!!board.arrangement || board.size !== DEFAULT_BREADBOARD_SIZE || !!board.offBoardSpace));
-}
-
-// The open project as its file: the board (the layout open, or the one waiting while the
-// breadboard is), and its breadboard, when it has one worth keeping. What's saved, shared and
-// downloaded.
+// The open project as its file: the board (the layout open, or the one waiting while another is),
+// and each other build's layout, when it has one worth keeping. What's saved, shared and downloaded.
 export function getSaveJson(): ProjectFile {
-  const active = savedLayout(activeLayout());
-  const held = LayoutState.held && savedLayout(LayoutState.held);
-  const board = LayoutState.active === "board" || !held ? active : held;
-  const breadboard = LayoutState.active === "breadboard" ? active : held;
-  const second = breadboard && breadboard !== board && breadboard.board.type === "breadboard" && keepsBreadboard(breadboard)
-    ? {...breadboard, board: breadboard.board} : undefined;
-  const project = asProject(board, true, second);
+  const layouts = new Map<LayoutKind, LayoutEntries>([[LayoutState.active, savedLayout(activeLayout())]]);
+  for (const [kind, held] of LayoutState.held) layouts.set(kind, savedLayout(held));
+  const others: Record<string, LayoutEntries> = {};
+  for (const kind of LAYOUT_KINDS) {
+    const entries = layouts.get(kind);
+    const field = layoutField(kind);
+    if (field && entries && keepsLayout(kind, entries)) others[field] = {...entries, board: entries.board};
+  }
+  const project = asProject(layouts.get("board") ?? layouts.get(LayoutState.active) as LayoutEntries, true, others);
   // Only a full project carries source code. Drawing, routing and net checks use boardSnapshot()
   // and should not have to process a large sketch on each redraw or keystroke.
   if (ProgramState.programs.size) {

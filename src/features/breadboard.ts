@@ -1,5 +1,5 @@
 import type {ProjectFile} from "../project-file/project-file";
-import type {LayoutKind} from "../project-file/layouts";
+import {type CircuitSource, circuitSources, LAYOUT_KINDS, type LayoutKind} from "../project-file/layouts";
 import {BoardState} from "../state/BoardState";
 import {LayoutState} from "../state/LayoutState";
 import {ViewState} from "../state/ViewState";
@@ -17,7 +17,7 @@ import {computeNets} from "../project-file/nets";
 import {checkBoard} from "../project-file/board-checks";
 import {fileVersionFor} from "../project-file/project-file";
 import {activeLayout, boardSnapshot, savedLayout} from "./project/save-project";
-import {isBoardEmpty, layoutFromEntries, layoutName, replaceLayout} from "./layouts";
+import {isBoardEmpty, layoutFromEntries, layoutPartCount, replaceLayout} from "./layouts";
 import {redrawCanvas} from "./draw-canvas";
 import {fitToScreen} from "./zoom";
 import {askConfirm} from "./ask-dialog";
@@ -26,10 +26,10 @@ import {replaceRequirements} from "./required-nets";
 import {toggleRatsnest} from "./ratsnest-view";
 import {placeRequiredParts, requiredPartsToPlace} from "./parts-to-place";
 
-// The breadboard in the editor (src/features/layouts.ts has it as one of the project's two layouts):
-// its size, how many of them there are and where each stands, and what goes between it and the project's
-// board: the circuit built on one brought onto the other, as the project's required connections, so the
-// other lists its parts to place and the ratsnest shows what's left to wire.
+// The breadboard in the editor (src/features/layouts.ts has it as one of the project's layouts):
+// its size, how many of them there are and where each stands, and what goes between a layout and the
+// project's others: the circuit built on one brought onto another, as the project's required
+// connections, so the other lists its parts to place and the ratsnest shows what's left to wire.
 
 // The breadboards' size changed, keeping what still fits where it was, after asking when anything
 // doesn't. Resolves whether they changed, as the rest here do.
@@ -129,10 +129,13 @@ function questionFor(action: BreadboardAction, size: BreadboardSize, removed?: s
   return {title: "Change the gap?", why: "that reached across it", confirm: "Change gap"};
 }
 
-// The layout not being edited as a project file of its own (layouts.ts's layoutProject()), with
-// the project's circuit; undefined for a breadboard never opened.
-export function otherLayoutProject(): ProjectFile | undefined {
-  const held = LayoutState.held;
+// The layouts not being edited: every other build in the list (one never opened is empty).
+export const otherLayouts = (): LayoutKind[] => LAYOUT_KINDS.filter(kind => kind !== LayoutState.active);
+
+// Layout `kind`, one not being edited, as a project file of its own (layouts.ts's layoutProject()),
+// with the project's circuit; undefined for a build never opened.
+export function otherLayoutProject(kind: LayoutKind): ProjectFile | undefined {
+  const held = LayoutState.held.get(kind);
   if (!held) return undefined;
   // The project's circuit as it is (a board's build order is the board's own: left out).
   const project: ProjectFile = {...boardSnapshot(), ...savedLayout(held)};
@@ -140,42 +143,41 @@ export function otherLayoutProject(): ProjectFile | undefined {
   return {...project, version: fileVersionFor(project)};
 }
 
-// The other layout's name, for the cards: "breadboard", "perfboard" or "stripboard".
-export const otherLayoutName = (): string => layoutName(otherLayout());
-
-// How far the other layout has got with the circuit (its parts placed, its nets wired), as the
+// How far another layout has got with the circuit (its parts placed, its nets wired), as the
 // schematic's panel shows each build's: worked out again only when it or the circuit changes.
-let progressCache: {held?: object; requirements?: object; progress?: ReturnType<typeof boardProgress>} = {};
+const progressCache = new Map<LayoutKind, {held: object; requirements: object; progress: ReturnType<typeof boardProgress>}>();
 
-export function otherLayoutProgress(): ReturnType<typeof boardProgress> | undefined {
-  const held = LayoutState.held;
+export function otherLayoutProgress(kind: LayoutKind): ReturnType<typeof boardProgress> | undefined {
+  const held = LayoutState.held.get(kind);
   const requirements = RequirementsState.current;
   if (!held || !requirements) return undefined;
-  if (progressCache.held === held && progressCache.requirements === requirements && progressCache.progress) return progressCache.progress;
-  const project = otherLayoutProject() as ProjectFile;
+  const cached = progressCache.get(kind);
+  if (cached?.held === held && cached.requirements === requirements) return cached.progress;
+  const project = otherLayoutProject(kind) as ProjectFile;
   const netlist = computeNets(project);
   const progress = boardProgress(project, netlist.nets, checkBoard(project, netlist));
-  progressCache = {held, requirements, progress};
+  progressCache.set(kind, {held, requirements, progress});
   return progress;
 }
 
-// How many parts are on the other layout.
-export const otherLayoutParts = () => LayoutState.held?.parts.length ?? 0;
+// The builds this one can be given a circuit from, the most populated first (layouts.ts's
+// circuitSources()): the first is the one to offer unless another is picked.
+export const circuitSourcesHere = (): CircuitSource[] => circuitSources(LayoutState.active, layoutPartCount);
 
-// Whether this layout can be given the other one's circuit: the other has parts, and the project has
-// no circuit of its own yet (a schematic, or required connections with any nets or parts to place).
+// Whether this layout can be given another one's circuit: one has parts, and the project has no
+// circuit of its own yet (a schematic, or required connections with any nets or parts to place).
 export function canBuildOtherCircuit(): boolean {
-  if (!otherLayoutParts() || SchematicState.current) return false;
+  if (SchematicState.current || !circuitSourcesHere().some(source => source.parts)) return false;
   const requirements = RequirementsState.current;
   return !requirements || (!requirements.nets.length && !requirements.components.some(component => component.part));
 }
 
-// The circuit built on the other layout brought onto this one: its parts and the connections its
-// wiring makes become the project's required connections (one undoable step), so this layout lists
-// the parts to place, the ratsnest shows what to wire, and both layouts are checked against it from
-// then on. Then the first part is armed to place.
-export function buildOtherCircuit(): boolean {
-  const other = otherLayoutProject();
+// The circuit built on another layout (`source`, else the most populated one) brought onto this one:
+// its parts and the connections its wiring makes become the project's required connections (one
+// undoable step), so this layout lists the parts to place, the ratsnest shows what to wire, and all
+// layouts are checked against it from then on. Then the first part is armed to place.
+export function buildOtherCircuit(source: LayoutKind | undefined = circuitSourcesHere().find(candidate => candidate.parts)?.kind): boolean {
+  const other = source && source !== LayoutState.active ? otherLayoutProject(source) : undefined;
   if (!other) return false;
   const circuit = circuitFromBoard(other);
   if (!circuit.components.length) return false;
@@ -185,6 +187,3 @@ export function buildOtherCircuit(): boolean {
   if (requiredPartsToPlace().length) placeRequiredParts();
   return true;
 }
-
-// Which layout the other one is: the one not being edited.
-export const otherLayout = (): LayoutKind => LayoutState.active === "board" ? "breadboard" : "board";

@@ -6,9 +6,10 @@ import {drawFromBoard, redrawFromRequirements, startSchematic} from "../../featu
 import {open555Example} from "../../features/project/open-example";
 import {reportUsage} from "../../features/analytics";
 import {Icon, IconName} from "../components/Icon";
-import {useEditor} from "../hooks/use-editor";
-import {activeLayoutName} from "../../features/layouts";
-import {otherLayoutName, otherLayoutParts, otherLayoutProject} from "../../features/breadboard";
+import {shallowEqual, useEditor} from "../hooks/use-editor";
+import {activeLayoutName, layoutName, layoutPartCount} from "../../features/layouts";
+import {otherLayoutProject, otherLayouts} from "../../features/breadboard";
+import type {LayoutKind} from "../../project-file/layouts";
 import {usePhoneLayout} from "../hooks/use-media-query";
 import {importExtensions, importNetlistFromFile, importSources} from "../integrations/import-netlist";
 
@@ -26,9 +27,9 @@ export function SchematicEmptyState() {
   const has = useEditor(() => !!SchematicState.current);
   const parts = useEditor(() => PartState.parts.length);
   const build = useEditor(activeLayoutName);
-  // The other build's parts, when there are some: it can be drawn from too.
-  const otherParts = useEditor(otherLayoutParts);
-  const otherName = useEditor(otherLayoutName);
+  // The other builds that have parts: they can be drawn from too (each as "kind\nname\nparts").
+  const others = useEditor(() => otherLayouts().filter(kind => layoutPartCount(kind) > 0)
+    .map(kind => `${kind}\n${layoutName(kind)}\n${layoutPartCount(kind)}`), shallowEqual);
   const required = useEditor(() => {
     const requirements = RequirementsState.current;
     return !!requirements && (requirements.nets.length > 0 || requirements.components.some(component => component.part));
@@ -49,18 +50,21 @@ export function SchematicEmptyState() {
               The {build}&apos;s {parts} part{parts === 1 ? "" : "s"} as symbols, connected as it&apos;s wired, to tidy up.
             </Choice>
           )}
-          {otherParts > 0 && (
-            <Choice primary={!parts} icon={otherName === "breadboard" ? "breadboard" : "board"} title={`Draw it from the ${otherName}`}
-              onClick={() => void drawFromBoard(otherLayoutProject(), otherName)}>
-              The {otherName}&apos;s {otherParts} part{otherParts === 1 ? "" : "s"} as symbols, connected as it&apos;s wired, to tidy up.
-            </Choice>
-          )}
+          {others.map((other, i) => {
+            const [kind, otherName, count] = other.split("\n"), otherParts = Number(count);
+            return (
+              <Choice key={kind} primary={!parts && !i} icon={otherName === "breadboard" ? "breadboard" : "board"} title={`Draw it from the ${otherName}`}
+                onClick={() => void drawFromBoard(otherLayoutProject(kind as LayoutKind), otherName)}>
+                The {otherName}&apos;s {otherParts} part{otherParts === 1 ? "" : "s"} as symbols, connected as it&apos;s wired, to tidy up.
+              </Choice>
+            );
+          })}
           {required && (
             <Choice primary={!parts} icon="ratsnest" title="Draw it from the required connections" onClick={() => void redrawFromRequirements(false)}>
               The parts and nets the Nets panel requires (an imported netlist&apos;s), as symbols.
             </Choice>
           )}
-          <Choice primary={!parts && !otherParts && !required} icon="plus" title="Start drawing" onClick={() => void startSchematic()}>
+          <Choice primary={!parts && !others.length && !required} icon="plus" title="Start drawing" onClick={() => void startSchematic()}>
             {phone
               ? "Tap Add to pick a part and tap to place it, then pick Wire and tap pin to pin."
               : "Press A to pick a part, click to place it, then drag from a pin to wire it."}

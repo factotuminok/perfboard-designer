@@ -8,9 +8,9 @@ import type {BoardSetup} from "./BoardState";
 
 // A layout as the editor holds it: its board (setup, a breadboard's size, the space round it, its
 // own hole names, its size in drawing px), its holes, wires and parts, as live objects. The one
-// being edited is spread over BoardState, Canvas, DotState, LineState and PartState; the other one
-// waits here (src/features/layouts.ts), its objects the same ones, so the undo history that points
-// at them still holds when it's brought back.
+// being edited is spread over BoardState, Canvas, DotState, LineState and PartState; the others
+// wait here (src/features/layouts.ts), their objects the same ones, so the undo history that points
+// at them still holds when one is brought back.
 export interface LayoutContents {
   setup: BoardSetup;
   breadboard: BreadboardSetup;
@@ -37,9 +37,10 @@ export interface HeldLayout extends LayoutContents {
 }
 
 export class LayoutState {
-  // The layout being edited: the project's board (a perfboard or stripboard) or its breadboard.
+  // The layout being edited: the project's board (a perfboard or stripboard), its breadboard or
+  // another of its builds (src/project-file/layouts.ts).
   static active: LayoutKind = "board";
-  // The other one, as it was left: undefined for a breadboard never opened in this project (an empty
-  // one when it is).
-  static held?: HeldLayout;
+  // Every other build, as it was left, by kind: none for a build never opened in this project (an
+  // empty one is made when it is).
+  static held = new Map<LayoutKind, HeldLayout>();
 }

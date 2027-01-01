@@ -51,7 +51,7 @@ The examples, as the editor reads them (nets join two or more pins, as the Nets 
 
 | `examples/` | Board | Parts | Wires | Nets | Unconnected pins |
 |---|---|---|---|---|---|
-| `perfboard-555-blinker.json` | perfboard 20×15 | 11 | 13 | 8 | 0 |
+| `perfboard-555-blinker.json` | perfboard 20×15 | 11 | 14 | 8 | 0 |
 | `perfboard-555-blinker.json` | half-size breadboard | 11 | 15 | 8 | 0 |
 | `stripboard-555-blinker.json` | stripboard 20×15 | 11 | 6 | 8 | 0 |
 
@@ -168,7 +168,7 @@ the board changed to a 20×15 horizontal stripboard with no cuts.
 Open the 555 example and click **Breadboard** in the header (`#showBreadboardBtn`). Check that
 the half-size breadboard has 11 parts and 15 jumpers with U1 spanning columns 14–17. Expect
 all 8 nets wired and no problems. Switch to **Perfboard** and check for the same 11 instance
-IDs and 8 wired nets with 13 wires. Reload and verify both layouts are still complete.
+IDs and 8 wired nets with 14 wires. Reload and verify both layouts are still complete.
 
 For the placement checks, remove the top-level `breadboard` field from a temporary copy before
 loading it. The empty breadboard should offer to place all 11 parts. Place U1 with pin 8 at

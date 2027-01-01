@@ -1,5 +1,6 @@
 import type {Part} from "../interfaces/placed-part.interface";
 import {hasWifi, type Microcontroller} from "../parts/microcontrollers";
+import {LAYOUT_KINDS} from "../project-file/layouts";
 import {keptProgram, microcontrollerIn, type Program, servesPages} from "../project-file/programs";
 import type {RequiredPart} from "../project-file/requirements";
 import {LayoutState} from "../state/LayoutState";
@@ -68,7 +69,9 @@ export function microcontrollers(): readonly ProgrammedPart[] {
     const board = plan && !found.has(part) ? microcontrollerIn(plan) : undefined;
     if (board) found.set(part, {part, ref, board});
   };
-  for (const part of [...PartState.parts, ...(LayoutState.held?.parts ?? [])]) add(part.instanceId, part.ref, planOf(part));
+  // The open layout's parts, then the others' in the list's order, whatever order they were opened in.
+  const layouts = [PartState.parts, ...LAYOUT_KINDS.map(kind => LayoutState.held.get(kind)?.parts ?? [])];
+  for (const part of layouts.flat()) add(part.instanceId, part.ref, planOf(part));
   for (const {id, ref, part} of SchematicState.current?.symbols ?? []) add(id, ref, part);
   const parts = [...found.values()].sort((a, b) => a.ref.localeCompare(b.ref, "en", {numeric: true}));
   cached = {version, parts};
