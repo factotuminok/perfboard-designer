@@ -200,7 +200,7 @@
           <ul>
             <li><strong>Header:</strong> the <strong>File</strong> menu (new, open, import, save, share, download, make a video), the <strong>View</strong> menu (fullscreen, the 3D board and the full-window 3D viewer, show or hide the side panels), the name of the open project (click it to see all your projects), and the <strong>Share</strong> and <strong>3D view</strong> buttons.</li>
             <li>The <strong>tool rail</strong> on the left has Select, Erase, Note, Wire, Solder (Trace on a PCB, with Via beside it on a two-sided one) and, on stripboard, Cut. Choose <strong>Part</strong> or press <kbd>A</kbd> to add a part. <strong>Setup</strong> opens the wire and board settings. To keep the panel open, choose <strong>View → Pin Tools Sidebar</strong>.</li>
-            <li><strong>Board:</strong> the hole grid you design on. The toolbar shows icons alone when space is tight. Hover over one for its name. While placing a part, the toolbar shows a <strong>✕</strong> to cancel, and a rotate button for parts that turn. Then come <strong>Undo</strong> and <strong>Redo</strong>, zoom and <strong>Fit</strong>, the views (<strong>Layout</strong>, the normal view you design in, <strong>Circuit view</strong>, <strong>Solder side</strong> and <strong>3D</strong>: one at a time, so <strong>Layout</strong> always takes you back), <strong>Labels</strong>, <strong>See through</strong> and <strong>Focus</strong>. When something is selected, a bar along the bottom of the board shows what you can do to it. Point at a pin or connected hole to see its net and how many pins it joins in the bar under the board. An unconnected pin is marked as such. Hole notes and part values still appear there.</li>
+            <li><strong>Board:</strong> the hole grid you design on. The toolbar shows icons alone when space is tight. Hover over one for its name. While placing a part, the toolbar shows a <strong>✕</strong> to cancel, and a rotate button for parts that turn. Then come <strong>Undo</strong> and <strong>Redo</strong>, zoom and <strong>Fit</strong>, the views (<strong>Layout</strong>, the normal view you design in, <strong>Circuit view</strong>, <strong>Solder side</strong> and <strong>3D</strong>: one at a time, so <strong>Layout</strong> always takes you back), <strong>Labels</strong>, <strong>See through</strong>, <strong>Hide parts</strong> (on a PCB only) and <strong>Focus</strong>. When something is selected, a bar along the bottom of the board shows what you can do to it. Point at a pin or connected hole to see its net and how many pins it joins in the bar under the board. An unconnected pin is marked as such. Hole notes and part values still appear there.</li>
             <li><strong>Right sidebar:</strong> the live <strong>Nets</strong> panel and the list of keyboard shortcuts.</li>
           </ul>
           <div class="tip">
@@ -1124,6 +1124,12 @@
             <li><strong>Short nets are easy to miss</strong>: two traces on the same side that cross, with no required
               connection between their pins, join into one net. The board doesn't warn about that short, so check the
               ratsnest and the Nets panel for an unexpected join.</li>
+            <li><strong>See just the etching</strong>: <strong>Hide parts</strong> above the board (or <kbd>H</kbd>; on a phone it's in
+              <strong>More</strong>) hides every part and leaves the board with its pads (each with its drill hole), traces
+              and vias, so you can check the copper. <strong>File › Download Image</strong> and <strong>Download SVG</strong> then
+              save the bare board as you see it, in the layout, the circuit view or the solder side, and the 3D board shows it
+              bare too. Wires, traces and vias can still be picked, but not a part. Choosing a part to place, or placing or pasting one, shows the
+              parts again so nothing is placed out of sight. It isn't saved with the project.</li>
             <li>The <a href="#3d-view">3D board</a>, <a href="#build-mode">build mode</a>, the
               <a href="#solder-side">solder side view</a> and Make Video work on a PCB too. <a href="#simulate">Simulate</a>
               doesn't: it runs the perfboard or the stripboard, or the schematic.</li>
@@ -1627,6 +1633,23 @@
             print is made that much bigger or smaller on each axis, so it comes out true. What you measured is kept in this browser
             only, never in the project. Check a first print against a real board before you etch.
           </p>
+          <h3 id="print-placement">Print Component Placement</h3>
+          <p>
+            <strong>File › Print Component Placement…</strong>, shown with Print Etch Pattern once the project has a PCB with
+            something on it, prints a true-size page of the component side's legend: the outline of each part, its
+            reference (R1, U2…), the dot at pin 1 of a chip and the polarity marks of diodes, LEDs and electrolytic capacitors.
+            It is exactly what the top silkscreen of the fabrication files holds, with the board's outline to cut along, three
+            registration marks, a <strong>TOP</strong> label and the two 100 mm bars. Hold it against the board, or stick it on a
+            label, while you fit the parts. Tick <strong>Toner transfer (mirrored)</strong> to print it mirrored, to iron onto the
+            component side of the board. <strong>Copies</strong> puts several on the sheet.
+          </p>
+          <p>
+            A part whose outline doesn't fully fit on the board, or has no room for its label or marks, is drawn with what does
+            fit; the dialog lists each one under the options, and printing still goes ahead. Copper isn't on this page: that is
+            the etch pattern. Printing works as for the etch pattern: choose <strong>Actual size</strong> or
+            <strong>100%</strong>, measure the two bars, and enter what they measured. The measurements are shared with the etch
+            pattern, so you enter them once for the printer.
+          </p>
           <h3 id="export-fab">Fabrication files (Gerber and Excellon)</h3>
           <p>
             <strong>File › Export Fabrication Files (Gerber)…</strong>, shown once the project has a PCB with
@@ -1782,6 +1805,7 @@
                 <tr><td><kbd>3</kbd></td><td>Show the board in 3D, or flat again</td></tr>
                 <tr><td><kbd>V</kbd></td><td>Turn the circuit view on or off</td></tr>
                 <tr><td><kbd>X</kbd></td><td>See through chips and modules, or show them solid again</td></tr>
+                <tr><td><kbd>H</kbd></td><td>On a PCB, hide the parts to see only its etching, or show them again</td></tr>
                 <tr><td><kbd>G</kbd></td><td>Turn build mode on or off: the board a step at a time as you build it</td></tr>
                 <tr><td><kbd>O</kbd></td><td>Simulate: run the circuit, or stop it</td></tr>
                 <tr><td><kbd>Shift</kbd>+<kbd>O</kbd></td><td>Pause the running circuit, or go on</td></tr>
