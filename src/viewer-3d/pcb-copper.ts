@@ -1,6 +1,6 @@
 import {BackSide, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Mesh, Vector3} from "three";
 import {PCB_BOTTOM_COPPER, PCB_TOP_COPPER} from "../board-render";
-import type {GridPos} from "../project-file/grid";
+import {type GridPos, gridToPx} from "../project-file/grid";
 import type {CopperShape, Point} from "../project-file/pcb/copper";
 import {mmOf} from "../project-file/pcb/copper";
 import type {CopperItem, CopperSide} from "../project-file/pcb/pcb-copper";
@@ -36,6 +36,9 @@ export function pcbDrillContours(project: ProjectFile): PcbDrill[] {
 }
 
 export const pcbFace = (side: CopperSide) => side === "top" ? SURFACE_LIFT : BOARD_BOTTOM_Y - SURFACE_LIFT;
+
+/** A point of the copper's millimetres (from the top-left hole) as scene x and z: the first hole is half a pitch in from the grid's corner, where the leads and solder joints are. */
+export const copperToScene = (frame: BoardFrame, [x, z]: Point): Point => [frame.x(gridToPx(0)) + x, frame.z(gridToPx(0)) + z];
 
 function outline(shape: Exclude<CopperShape, {kind: "stroke"}>): Point[] {
   if (shape.kind === "round") return arc([shape.x, shape.y], shape.radius, 0, Math.PI * 2, BORE_SIDES, false);
@@ -98,7 +101,10 @@ export function pcbCopperGeometry(frame: BoardFrame, shape: CopperShape, side: C
     }
     for (const piece of pieces) {
       const first = positions.length / 3;
-      for (const [x, z] of piece) positions.push(x - frame.gridWidth / 2, y, z - frame.gridDepth / 2);
+      for (const point of piece) {
+        const [x, z] = copperToScene(frame, point);
+        positions.push(x, y, z);
+      }
       for (let i = 1; i + 1 < piece.length; i++) {
         if (Math.abs(cross(piece[0], piece[i], piece[i + 1])) < 1e-9) continue;
         if (side === "top") indices.push(first, first + i + 1, first + i);
@@ -142,13 +148,13 @@ export function buildPcbPlating(kit: SceneKit, drills: readonly PcbDrill[]): Gro
   const group = new Group();
   group.name = "PCB hole plating";
   const material = kit.standard("pcb-plating", {color: PCB_TOP_COPPER, metalness: 0.68, roughness: 0.4, side: BackSide});
-  const {gridWidth, gridDepth} = kit.frame;
   const bores = new Map<number, Vector3[]>();
   for (const {x, z, radius, kind} of drills) {
     if (kind === "mounting") continue;
     let positions = bores.get(radius);
     if (!positions) bores.set(radius, positions = []);
-    positions.push(new Vector3(x - gridWidth / 2, BOARD_BOTTOM_Y / 2, z - gridDepth / 2));
+    const [sceneX, sceneZ] = copperToScene(kit.frame, [x, z]);
+    positions.push(new Vector3(sceneX, BOARD_BOTTOM_Y / 2, sceneZ));
   }
   for (const [radius, positions] of bores) {
     const lining = radius - 0.002;
@@ -164,9 +170,9 @@ export function buildPcbViaWire(kit: SceneKit, at: GridPos, diameter: number): M
   const material = kit.metal("solder");
   const radius = Math.min(diameter * 0.4, 0.3);
   const mesh = new Mesh(new CylinderGeometry(radius, radius, BOARD_THICKNESS + 0.8, 12), material);
-  const [x, z] = mmOf(at);
+  const [x, z] = copperToScene(kit.frame, mmOf(at));
   mesh.name = "PCB via wire";
-  mesh.position.set(x - kit.frame.gridWidth / 2, BOARD_BOTTOM_Y / 2, z - kit.frame.gridDepth / 2);
+  mesh.position.set(x, BOARD_BOTTOM_Y / 2, z);
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }

@@ -6,7 +6,7 @@ import {boardLetters, CORNER_MM, edgePadLayout, FINISHES, MOUNT_MM, mountingHole
 import {boardAppearance} from "../project-file/board-appearance";
 import type {SavedPcb, SavedPerfboard, SavedStripboard} from "../project-file/project-file";
 import {isPcbBoard} from "../project-file/board-kinds";
-import type {PcbDrill} from "./pcb-copper";
+import {copperToScene, type PcbDrill} from "./pcb-copper";
 import {boardSizeMm} from "../project-file/board-size";
 import {toGridPos} from "../project-file/grid";
 import type {ViewerDot} from "./project-data";
@@ -25,7 +25,7 @@ function substrate(frame: BoardFrame, board: Stock, drilled: boolean, pcbDrills?
   const shape = roundedRect(frame.width, frame.depth, radius);
   if (pcbDrills) {
     for (const {contour} of pcbDrills) {
-      shape.holes.push(new Path(contour.map(([x, z]) => new Vector2(x - frame.gridWidth / 2, z - frame.gridDepth / 2))));
+      shape.holes.push(new Path(contour.map(point => new Vector2(...copperToScene(frame, point)))));
     }
   } else if (appearance.mounting) {
     for (const {x, y} of mountingHoles(board)) shape.holes.push(bore(x, y, MOUNT_MM / 2));
