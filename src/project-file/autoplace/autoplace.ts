@@ -430,7 +430,7 @@ function checkLayout({project, model, known, route}: Bench, placer: Placer, spac
     const result = autoroute(placed, {...route, effort: "fast"}, {now: () => 0});
     const {connections, made, hidden, length, bends, crossings, wires} = result.stats;
     layout.hidden = hidden;
-    const wired = withAdditions(placed, result.wires, result.cuts);
+    const wired = withAdditions(placed, result.wires, result.cuts, result.vias);
     const faults = faultyParts(known, wired, model, entries);
     for (const net of result.nets) {
       layout.missing += net.missing;

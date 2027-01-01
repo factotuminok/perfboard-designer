@@ -1,8 +1,9 @@
 import {RouteCosts} from "./options";
 import {
-  BEND, BOTTOM, COPPER, diagonalCorners, DIP_BODY, edgeIndex, Island, Layer, lineClass, otherDiagonal, RouteModel, RouteNet,
+  BEND, BOTTOM, COPPER, diagonalCorners, DIP_BODY, edgeIndex, FRONT, Layer, lineClass, otherDiagonal, RouteModel, RouteNet,
   SOLDER, stepsPassingBy, STRAIGHT, TOP,
 } from "./route-model";
+import {PcbRoute, traceClass} from "./pcb-model";
 
 // The router: lays each net's wires on the board RouteModel describes, one connection at a time,
 // each the cheapest the costs allow (RouteCosts: length, bends, crossings, wires started…). A search
@@ -21,8 +22,16 @@ export const COPPERED = 4;
 export const PASS_TOP = 8;
 export const PASS_BOTTOM = 16;
 export const TOP_END = 32;
+// An etched PCB's copper: a trace on the component side at the hole, a via (copper on both sides), and the ring
+// round a pad a new via or link end makes, which other nets' traces keep out of (their nearest points are a
+// half hole away, as near as a trace may be to a pad of the board's size only if it's the narrow one).
+export const FRONTED = 64;
+export const VIAED = 128;
+export const HALO = 256;
 export const ELEC = END | SOLDERED | COPPERED;
 const PASSES = PASS_TOP | PASS_BOTTOM;
+// What makes a pad's copper where a PCB's new pad stands.
+const PADS = SOLDERED | FRONTED | VIAED | END;
 
 export interface HoleUse {
   net: number;
@@ -37,6 +46,8 @@ export interface NetRoute {
   edges: Set<number>[];
   // Holes where its jumpers end: the ends of its paths and where they change layer.
   ends: Set<number>;
+  // A PCB: holes where it changes side with a via of its own.
+  vias: Set<number>;
   failed: number;
   // The cost of its paths when last laid.
   cost: number;
@@ -45,7 +56,7 @@ export interface NetRoute {
 }
 
 export interface RouteSnapshot {
-  routes: {edges: number[][]; ends: number[]; failed: number; cost: number}[];
+  routes: {edges: number[][]; ends: number[]; vias: number[]; failed: number; cost: number}[];
 }
 
 // A connection found: its states from a hole the net holds to one of an island it didn't.
@@ -55,12 +66,15 @@ interface Found {
   split: boolean;
 }
 
-const STATES_PER_HOLE = 36;
+// A state is (hole, layer, the way it came in): 8 layers' room of 9 ways each (eight directions and none).
+const STATES_PER_HOLE = 72;
 const holeOf = (state: number) => (state / STATES_PER_HOLE) | 0;
-const layerOf = (state: number) => ((state / 9) | 0) & 3;
+const layerOf = (state: number) => ((state / 9) | 0) & 7;
 const dirOf = (state: number) => state % 9;
-const stateOf = (hole: number, layer: number, dir: number) => (hole * 4 + layer) * 9 + dir;
+const stateOf = (hole: number, layer: number, dir: number) => (hole * 8 + layer) * 9 + dir;
 const isJumper = (layer: number) => layer === TOP || layer === BOTTOM;
+const isTraceLayer = (layer: number) => layer === SOLDER || layer === FRONT;
+const contactKey = (h: number, layer: number) => h * 8 + layer;
 const turnOf = (a: number, b: number) => {
   const k = Math.abs(a - b) & 7;
   return Math.min(k, 8 - k);
@@ -71,6 +85,16 @@ const NONE = 8;
 // 3: one goes over the other's end, as only a breadboard's loose jumpers may (`loose`), straight on.
 function clash(kind: number, top: number, bottom: number, use: HoleUse, sameNet: boolean, loose: boolean): number {
   if (!sameNet && (kind & ELEC) && (use.kind & ELEC)) return 2;
+  // An etched PCB's copper: traces on the two sides only meet at a pad or a via, which is copper on both.
+  if (!sameNet && ((kind | use.kind) & (FRONTED | VIAED | HALO))) {
+    const a = kind, b = use.kind;
+    if ((a & FRONTED) && (b & (FRONTED | VIAED | END))) return 2;
+    if ((b & FRONTED) && (a & (FRONTED | VIAED | END))) return 2;
+    if ((a & VIAED) && (b & (ELEC | VIAED))) return 2;
+    if ((b & VIAED) && (a & (ELEC | VIAED))) return 2;
+    if ((a & HALO) && (b & PADS)) return 2;
+    if ((b & HALO) && (a & PADS)) return 2;
+  }
   if (((kind & END) && (use.kind & PASSES)) || ((use.kind & END) && (kind & PASSES))) {
     return loose && !sameNet && !((top | use.top) & BEND) ? 3 : 2;
   }
@@ -144,6 +168,8 @@ export interface RouterSettings {
   conflictBase?: number;
   presentStart?: number;
   presentGrowth?: number;
+  // A PCB of two sides: a net may change side at a via of its own (else only at a pad of its own).
+  vias?: boolean;
 }
 
 export class Router {
@@ -159,6 +185,10 @@ export class Router {
   // Strict: no net may take what another holds. Else a fight costs `present` times its history.
   hard = true;
   present = 1;
+  // A PCB: the nets that may turn at the half-grid points within a pitch of a pin (the others only at holes).
+  readonly fineNets = new Set<number>();
+  // A PCB: the layers at each point of the tree being grown, including its fixed copper.
+  private readonly treeLayers = new Map<number, number>();
 
   private readonly stripboard: boolean;
   // A breadboard: a jumper may go over what's in a hole, at the cost of an arch, unless no wire may
@@ -191,10 +221,10 @@ export class Router {
     this.settings = settings;
     const n = model.n;
     this.uses = Array.from({length: n}, () => []);
-    this.edgeNets = [0, 1, 2].map(() => new Array(n * 4));
+    this.edgeNets = [0, 1, 2, 3, 4].map(() => new Array(n * 4));
     this.holeHistory = new Float64Array(n);
     this.edgeHistory = new Float64Array(n * 4);
-    this.routes = model.nets.map(() => ({edges: [new Set(), new Set(), new Set(), new Set()], ends: new Set(), failed: 0, cost: 0, holes: [], steps: []}));
+    this.routes = model.nets.map(() => ({edges: [new Set(), new Set(), new Set(), new Set(), new Set()], ends: new Set(), vias: new Set(), failed: 0, cost: 0, holes: [], steps: []}));
     this.stripboard = !!model.strips;
     this.loose = !!model.oneEach && costs.arch < Infinity;
     this.mates = Array.from({length: this.stripboard ? n : 0}, (_, h) => {
@@ -214,11 +244,13 @@ export class Router {
       for (const run of model.panelRuns) for (const h of run) this.mates[h] = run;
     }
     this.netParts = model.nets.map(net => new Set(net.parts));
-    this.hasLayer = [TOP, BOTTOM, SOLDER, COPPER].map(layer => model.layers.includes(layer as Layer));
+    this.hasLayer = [TOP, BOTTOM, SOLDER, COPPER, FRONT].map(layer => model.layers.includes(layer as Layer));
     const straight = [0, 2, 4, 6], all = [0, 1, 2, 3, 4, 5, 6, 7];
     const along = model.strips === "horizontal" ? [0, 4] : [2, 6];
-    this.dirs = [TOP, BOTTOM, SOLDER, COPPER].map(layer => layer === COPPER ? along : settings.diagonals ? all : straight);
-    this.factor = [1, costs.bottomStep, costs.solderStep, costs.copperStep];
+    this.dirs = [TOP, BOTTOM, SOLDER, COPPER, FRONT].map(layer => layer === COPPER ? along : settings.diagonals ? all : straight);
+    // A step is a hole's worth of wire, or a half of one on a PCB's lattice.
+    const unit = model.scale > 1 ? 1 / model.scale : 1;
+    this.factor = [1, costs.bottomStep, costs.solderStep, costs.copperStep, costs.frontStep].map(factor => factor * unit);
     const states = n * STATES_PER_HOLE;
     this.g = new Float64Array(states);
     this.from = new Int32Array(states);
@@ -295,7 +327,13 @@ export class Router {
     if (m.oneEach && (m.pin[h] || m.ends[h] || this.uses[h].some(use => use.kind & END))) return Infinity;
     if (face === BOTTOM && m.bottomBlocked[h]) return Infinity;
     if (face === TOP && (m.topBlocked[h] || this.uses[h].some(use => use.kind & TOP_END))) return Infinity;
+    if (m.pcb && m.pin[h] && !m.throughPin[h]) return Infinity;
     let cost = m.ends[h] * 0.5 + (over ? this.costs.arch : 0);
+    if (m.pcb && this.newPad(h)) {
+      const around = this.padCost(h, net);
+      if (around === Infinity) return around;
+      cost += around;
+    }
     if (face === TOP) cost += this.underCost(m.covered[h], net);
     if (m.hidden[h]) cost += this.costs.hiddenEnd;
     if (this.stripboard && m.pin[h]) cost += 1.5;
@@ -342,6 +380,11 @@ export class Router {
     return cost === Infinity ? cost : cost + this.elecAround(h, net);
   }
 
+  // A trace or solder path on `layer` covering the hole.
+  private traceOrSolder(h: number, layer: number, net: number): number {
+    return this.model.pcb ? this.traceCost(h, layer, net) : this.solderCost(h, net);
+  }
+
   // A stripboard's copper carrying the net through the hole.
   copperCost(h: number, net: number): number {
     if (!this.elecFixed(h, net)) return Infinity;
@@ -349,11 +392,95 @@ export class Router {
     return cost === Infinity ? cost : cost + this.elecAround(h, net);
   }
 
+  // ---- An etched PCB. ----
+
+  // A pad or via would be new copper at the hole: nothing's there now.
+  private newPad(h: number): boolean {
+    const m = this.model;
+    return !m.half[h] && !m.pin[h] && !m.ends[h] && m.owner[h] === -1;
+  }
+
+  // What a new pad or via of the board's size costs the net at the hole: Infinity where fixed copper of
+  // another net is nearer than the clearance, else a fight for each other net's trace on a point beside it
+  // (a trace a half hole from the pad's middle is too near but for the narrow one).
+  private padCost(h: number, net: number): number {
+    const m = this.model;
+    const fence = (m.pcb as PcbRoute).padFence[h];
+    if (fence !== -1 && fence !== net) return Infinity;
+    let cost = 0;
+    for (let d = 0; d < 8; d += 2) {
+      const next = m.nbr[h * 8 + d];
+      if (next < 0) continue;
+      for (const use of this.uses[next]) if (use.net !== net && (use.kind & (SOLDERED | FRONTED))) cost += this.conflict(this.holeHistory[next]);
+    }
+    return cost;
+  }
+
+  // A trace on the lattice point `h`: on the solder side (`layer` SOLDER) or the component side (FRONT).
+  // It may touch what isn't another net's; on top not a pin nobody can solder to from above.
+  traceCost(h: number, layer: number, net: number, ignoreOwn = false): number {
+    const m = this.model;
+    if (!this.elecFixed(h, net)) return Infinity;
+    let cost = 0;
+    if (layer === FRONT) {
+      if ((m.pcb as PcbRoute).noTop[h]) return Infinity;
+      cost = this.underCost(m.covered[h], net);
+      if (cost === Infinity) return cost;
+    }
+    cost += this.holeUses(h, layer === FRONT ? FRONTED : SOLDERED, 0, 0, net, ignoreOwn);
+    return cost;
+  }
+
+  private fixedThrough(h: number, net: number): boolean {
+    return !!this.model.pcb?.throughPad[h] && this.model.owner[h] === net;
+  }
+
+  // Changing layer at the hole, on a PCB: from a trace to the other side's through a pad or via; from or to a
+  // jumper link, whose ends are pads like a pin's.
+  private pcbJunction(h: number, from: number, to: number, net: number): number {
+    const m = this.model;
+    const pcb = m.pcb as PcbRoute;
+    if (isTraceLayer(from) && isTraceLayer(to)) {
+      const cost = this.traceCost(h, to, net);
+      if (cost === Infinity) return cost;
+      // Through a pad (or a via) of its own: free but for the trace starting again.
+      if (this.fixedThrough(h, net)) return cost + this.costs.traceStart;
+      if (this.settings.vias === false || !pcb.viaHole[h]) return Infinity;
+      const around = this.padCost(h, net);
+      if (around === Infinity) return around;
+      const via = this.holeUses(h, VIAED, 0, 0, net, false);
+      return via === Infinity ? via : cost + around + via + this.costs.via;
+    }
+    if (m.half[h]) return Infinity;
+    let cost = this.jointCost(h, net) + this.startCost(to) + this.endCost(h, TOP, net);
+    if (isTraceLayer(to)) cost += this.traceCost(h, to, net);
+    return cost;
+  }
+
   // The step from `h` in direction `dir` on `layer`, between its holes.
   stepCost(h: number, dir: number, layer: number, net: number): number {
     const m = this.model;
     const e = edgeIndex(m, h, dir);
     const other = dir & 1 ? otherDiagonal(m, e) : -1;
+    if (m.pcb && (layer === SOLDER || layer === FRONT)) {
+      // Along a trace of the class that clears the fixed copper by the rules: the signal trace where it
+      // does, else the narrow one, at a little more.
+      const cls = traceClass(m.pcb, layer === FRONT ? 0 : 1, e, net);
+      if (cls < 0) return Infinity;
+      let cost = cls ? this.costs.narrowStep : 0;
+      if (layer === FRONT) cost += this.underCost(m.under[e], net);
+      for (const step of other >= 0 ? [e, other] : [e]) {
+        for (const owner of this.edgeNets[layer][step] ?? []) if (owner !== net) cost += this.conflict(this.edgeHistory[step]);
+      }
+      // A diagonal squeezing by the pad of a via or link end.
+      if (other >= 0) {
+        for (const corner of diagonalCorners(m, e)) {
+          if (corner < 0) continue;
+          for (const use of this.uses[corner]) if (use.net !== net && (use.kind & (VIAED | END))) cost += this.conflict(this.holeHistory[corner]);
+        }
+      }
+      return cost;
+    }
     if (layer === TOP || layer === BOTTOM) {
       if (m.run[layer][e]) return Infinity;
       // (Never Infinity * 0: with crossings forbidden that would be NaN.)
@@ -418,7 +545,8 @@ export class Router {
   }
 
   private startCost(layer: number): number {
-    return layer === TOP || layer === BOTTOM ? this.costs.jumperStart : layer === SOLDER ? this.costs.solderStart : 0;
+    return layer === TOP || layer === BOTTOM ? this.costs.jumperStart : layer === SOLDER ? this.costs.solderStart
+      : layer === FRONT ? this.costs.traceStart : 0;
   }
 
   // A short bridge is part of terminating the jumper, cheaper than a general splice.
@@ -481,16 +609,23 @@ export class Router {
 
   // The cheapest way from any of `tree` (holes the net holds) or `passes` (holes its jumpers pass
   // over, where one can be split for a branch) to any of `targets`.
-  search(net: number, tree: number[], passes: number[], targets: number[]): Found | undefined {
+  private search(net: number, tree: number[], passes: number[], targets: number[], targetLayers?: Map<number, number>): Found | undefined {
     const m = this.model;
     const mark = ++this.mark;
     for (const t of targets) this.targetMarks[t] = mark;
-    for (const h of tree) this.marks[h] = mark;
+    if (!m.pcb) for (const h of tree) this.marks[h] = mark;
+    const isTarget = (h: number, layer: number) =>
+      this.targetMarks[h] === mark && (!targetLayers || !!((targetLayers.get(h) ?? 0) & (1 << layer)));
     for (const h of passes) {
       this.marks[h] = mark;
       this.splitMarks[h] = mark;
     }
     this.distanceTo(targets);
+    // A PCB: trace bends are restricted, but a trace may start or end wherever it meets its copper.
+    // A jumper link bends, starts and ends only at holes.
+    const pcb = m.pcb;
+    const turns = pcb ? (this.fineNets.has(net) ? pcb.turnFine : pcb.turnCoarse) : undefined;
+    const mayTurn = (layer: number, h: number) => !pcb || (layer === TOP ? pcb.turnCoarse : turns as Uint8Array)[h] === 1;
     const stamp = ++this.stamp;
     const heap = new Heap();
     const g = this.g, from = this.from, seen = this.seen;
@@ -512,15 +647,18 @@ export class Router {
       // copper side instead, or at a bridge already reaching this net.
       if (split && !this.hasLayer[BOTTOM]) continue;
       for (const h of holes) {
-        if (this.targetMarks[h] === mark) continue;
         if (split && this.uses[h].some(use => use.net === net && (use.kind & PASS_TOP))) continue;
         const extra = split ? this.costs.joint : 0;
+        const joined = pcb ? this.treeLayers.get(h) ?? 0 : 0;
         for (const layer of layers) {
+          if (isTarget(h, layer) || (pcb && !(joined & (1 << layer)))) continue;
           if (layer === COPPER) {
             if (!m.cut[h] && m.copper[h]) push(stateOf(h, COPPER, NONE), split ? extra + this.endCost(h, TOP, net, true) : 0, -1);
+          } else if (pcb && isTraceLayer(layer)) {
+            push(stateOf(h, layer, NONE), extra + this.costs.traceStart + this.traceCost(h, layer, net, split), -1);
           } else if (layer === SOLDER) {
             push(stateOf(h, layer, NONE), extra + this.costs.solderStart + this.solderCost(h, net, split), -1);
-          } else {
+          } else if (mayTurn(layer, h)) {
             push(stateOf(h, layer, NONE), extra + this.costs.jumperStart + this.endCost(h, layer, net, split), -1);
           }
         }
@@ -533,20 +671,27 @@ export class Router {
       if (closed[state] === stamp) continue;
       closed[state] = stamp;
       const h = holeOf(state), layer = layerOf(state), dir = dirOf(state);
-      if (this.targetMarks[h] === mark && from[state] >= 0) return this.found(state, g[state], mark);
+      if (isTarget(h, layer) && from[state] >= 0) return this.found(state, g[state], mark);
       const base = g[state];
 
-      if (dir !== NONE) {
+      // A via can also be drilled straight into a trace already in the tree.
+      const atTraceSeed = pcb && from[state] < 0 && isTraceLayer(layer);
+      if (dir !== NONE || atTraceSeed) {
         for (const to of layers) {
-          if (to === layer || (this.stripboard && (to === COPPER) === (layer === COPPER))) continue;
-          push(stateOf(h, to, NONE), base + this.junctionCost(h, layer, to, net), state);
+          if (to === layer || (atTraceSeed && !isTraceLayer(to)) || (this.stripboard && (to === COPPER) === (layer === COPPER))) continue;
+          push(stateOf(h, to, NONE), base + (pcb ? this.pcbJunction(h, layer, to, net) : this.junctionCost(h, layer, to, net)), state);
         }
       }
       for (const d of this.dirs[layer]) {
         const turn = dir === NONE ? 0 : turnOf(dir, d);
         if (turn > 2) continue;
+        // Between holes a route only goes straight on, but where half-grid routing has room.
+        if (pcb && dir !== NONE && d !== dir && !mayTurn(layer, h)) continue;
         const next = m.nbr[h * 8 + d];
-        if (next < 0 || (this.marks[next] === mark && this.targetMarks[next] !== mark)) continue;
+        if (next < 0) continue;
+        const target = isTarget(next, layer);
+        const inTree = pcb ? !!((this.treeLayers.get(next) ?? 0) & (1 << layer)) : this.marks[next] === mark;
+        if (inTree && !target) continue;
         // Along the copper only where there is some, from hole to hole of one strip.
         if (layer === COPPER && (!m.copper[next] || (m.stripNbr[h * 2] !== next && m.stripNbr[h * 2 + 1] !== next))) continue;
         let cost = (d & 1 ? this.costs.diagonal : 1) * this.factor[layer] + this.bendCost(layer, turn);
@@ -554,13 +699,13 @@ export class Router {
         if (cost === Infinity) continue;
         cost += this.stepCost(h, d, layer, net);
         if (cost === Infinity) continue;
-        if (this.targetMarks[next] === mark) {
-          cost += layer === SOLDER ? this.solderCost(next, net) : layer === COPPER ? 0 : this.endCost(next, layer, net);
+        if (target) {
+          cost += layer === SOLDER || layer === FRONT ? this.traceOrSolder(next, layer, net) : layer === COPPER ? 0 : this.endCost(next, layer, net);
         } else if (isJumper(layer)) {
           // It must be able to go on over the hole, or end there to change layer.
           if (this.blocksJumper(next, layer) && !this.archesOver(next)) continue;
-        } else if (layer === SOLDER) {
-          cost += this.solderCost(next, net);
+        } else if (layer === SOLDER || layer === FRONT) {
+          cost += this.traceOrSolder(next, layer, net);
         } else {
           cost += this.copperCost(next, net);
         }
@@ -573,8 +718,8 @@ export class Router {
   // The same on a breadboard, whose holes take one wire's end each: a way may come into a strip past
   // the hole it leaves it by, over its own next wire's end, or cross itself. Then again, keeping off
   // that hole.
-  private searchClear(net: number, tree: number[], passes: number[], targets: number[]): Found | undefined {
-    if (!this.model.oneEach) return this.search(net, tree, passes, targets);
+  private searchClear(net: number, tree: number[], passes: number[], targets: number[], targetLayers?: Map<number, number>): Found | undefined {
+    if (!this.model.oneEach) return this.search(net, tree, passes, targets, targetLayers);
     const kept: number[] = [];
     let found = this.search(net, tree, passes, targets);
     for (let twice = found ? this.usedTwice(found) : -1; found && twice >= 0; twice = found ? this.usedTwice(found) : -1) {
@@ -613,12 +758,15 @@ export class Router {
 
   // ---- A net's route: laying it, and what it takes up. ----
 
-  private commit(route: NetRoute, found: Found) {
+  private commit(net: number, route: NetRoute, found: Found) {
     const {states} = found;
     for (let i = 1; i < states.length; i++) {
       const a = holeOf(states[i - 1]), b = holeOf(states[i]);
-      if (a === b) route.ends.add(a);
-      else route.edges[layerOf(states[i])].add(edgeIndex(this.model, a, dirOf(states[i])));
+      if (a === b) {
+        route.ends.add(a);
+        // From one side's trace to the other's at a hole nobody's copper is yet: a via.
+        if (this.model.pcb && isTraceLayer(layerOf(states[i - 1])) && isTraceLayer(layerOf(states[i])) && !this.fixedThrough(a, net)) route.vias.add(a);
+      } else route.edges[layerOf(states[i])].add(edgeIndex(this.model, a, dirOf(states[i])));
     }
     const first = states[0], last = states[states.length - 1];
     if (isJumper(layerOf(first)) || found.split) route.ends.add(holeOf(first));
@@ -647,9 +795,9 @@ export class Router {
     const route = this.routes[net];
     const ways = [new Map<number, number[]>(), new Map<number, number[]>()];
     const holes = new Set<number>(route.ends);
-    const soldered = new Set<number>(), coppered = new Set<number>();
+    const soldered = new Set<number>(), coppered = new Set<number>(), fronted = new Set<number>();
     const size = m.n * 4;
-    for (const layer of [TOP, BOTTOM, SOLDER, COPPER]) {
+    for (const layer of [TOP, BOTTOM, SOLDER, COPPER, FRONT]) {
       for (const e of route.edges[layer]) {
         const a = e >> 2, d = e & 3, b = m.nbr[a * 8 + d];
         holes.add(a);
@@ -658,7 +806,7 @@ export class Router {
           const map = ways[layer];
           map.set(a, [...(map.get(a) ?? []), d]);
           map.set(b, [...(map.get(b) ?? []), d + 4]);
-        } else (layer === SOLDER ? soldered : coppered).add(a).add(b);
+        } else (layer === SOLDER ? soldered : layer === FRONT ? fronted : coppered).add(a).add(b);
         if (layer !== COPPER) {
           (this.edgeNets[layer][e] ??= []).push(net);
           route.steps.push(layer * size + e);
@@ -682,10 +830,29 @@ export class Router {
         } else kind |= END | (face === TOP ? TOP_END : 0);
       }
       if (soldered.has(h)) kind |= SOLDERED;
+      if (fronted.has(h)) kind |= FRONTED;
+      if (route.vias.has(h)) kind |= VIAED | SOLDERED | FRONTED;
       if (coppered.has(h) || (this.stripboard && (kind & END))) kind |= COPPERED;
       if (!kind) continue;
       this.uses[h].push({net, kind, top, bottom});
       route.holes.push(h);
+    }
+    // A new pad (a via, a link's end in a hole with none) keeps other nets' traces off the points beside it.
+    if (m.pcb) {
+      for (const h of [...route.holes]) {
+        const use = this.uses[h].find(u => u.net === net);
+        if (!use || !((use.kind & VIAED) || ((use.kind & END) && m.owner[h] === -1 && !m.pin[h]))) continue;
+        for (let d = 0; d < 8; d += 2) {
+          const next = m.nbr[h * 8 + d];
+          if (next < 0) continue;
+          const there = this.uses[next].find(u => u.net === net);
+          if (there) there.kind |= HALO;
+          else {
+            this.uses[next].push({net, kind: HALO, top: 0, bottom: 0});
+            route.holes.push(next);
+          }
+        }
+      }
     }
   }
 
@@ -693,6 +860,7 @@ export class Router {
     const route = this.routes[net];
     route.edges.forEach(set => set.clear());
     route.ends.clear();
+    route.vias.clear();
     route.failed = 0;
     route.cost = 0;
     this.clearUses(net);
@@ -705,38 +873,60 @@ export class Router {
     const onBoard = net.islands.filter(island => island.holes.length);
     route.failed = net.islands.filter(island => !island.holes.length && !island.offBoard.length).length;
     if (onBoard.length < 2) return;
+    const pcb = this.model.pcb;
     const islandAt = new Map<number, number>();
-    onBoard.forEach((island, i) => island.holes.forEach(h => islandAt.set(h, i)));
+    onBoard.forEach((island, i) => {
+      if (!pcb) for (const h of island.holes) islandAt.set(h, i);
+      else for (const [h, mask] of island.layers ?? []) {
+        for (const layer of this.model.layers) if (mask & (1 << layer)) islandAt.set(contactKey(h, layer), i);
+      }
+    });
+    const addIsland = (i: number) => {
+      tree.push(...onBoard[i].holes);
+      if (pcb) for (const [h, mask] of onBoard[i].layers ?? []) {
+        this.treeLayers.set(h, (this.treeLayers.get(h) ?? 0) | mask);
+      }
+    };
     const joined = new Uint8Array(onBoard.length);
     let tree: number[] = [], passes: number[] = [];
     const startTree = (i: number) => {
       joined[i] = 1;
-      tree = [...onBoard[i].holes];
+      tree = [];
       passes = [];
+      this.treeLayers.clear();
+      addIsland(i);
     };
     startTree(0);
     let left = onBoard.length - 1, trees = 1;
     while (left > 0) {
-      const targets = onBoard.flatMap((island: Island, i) => joined[i] ? [] : island.holes);
-      const found = this.searchClear(net.owner, tree, passes, targets);
+      const targetLayers = pcb ? new Map<number, number>() : undefined;
+      if (targetLayers) onBoard.forEach((island, i) => {
+        if (joined[i]) return;
+        for (const [h, mask] of island.layers ?? []) targetLayers.set(h, (targetLayers.get(h) ?? 0) | mask);
+      });
+      const targets = targetLayers ? [...targetLayers.keys()] : onBoard.flatMap((island, i) => joined[i] ? [] : island.holes);
+      const found = this.searchClear(net.owner, tree, passes, targets, targetLayers);
       if (!found) {
         startTree(joined.findIndex(done => !done));
         left--;
         trees++;
         continue;
       }
-      this.commit(route, found);
-      const target = holeOf(found.states[found.states.length - 1]);
-      const reached = islandAt.get(target) as number;
+      this.commit(net.owner, route, found);
+      const last = found.states[found.states.length - 1], target = holeOf(last);
+      const reached = islandAt.get(pcb ? contactKey(target, layerOf(last)) : target) as number;
       joined[reached] = 1;
       left--;
-      tree.push(...onBoard[reached].holes);
+      addIsland(reached);
       const {states} = found;
       states.forEach((state, i) => {
         const h = holeOf(state), layer = layerOf(state);
         const turning = (i > 0 && holeOf(states[i - 1]) === h) || (i < states.length - 1 && holeOf(states[i + 1]) === h);
-        if (!isJumper(layer) || i === 0 || i === states.length - 1 || turning) tree.push(h);
-        else passes.push(h);
+        if (!isJumper(layer) || i === 0 || i === states.length - 1 || turning) {
+          tree.push(h);
+          // A link's end and a via have pads on both sides. A trace alone stays on its own side.
+          if (pcb) this.treeLayers.set(h, (this.treeLayers.get(h) ?? 0) | (isJumper(layer) || route.vias.has(h) ? 0xff : 1 << layer));
+        } else passes.push(h);
       });
       this.derive(net.owner);
     }
@@ -802,8 +992,8 @@ export class Router {
             }
           }
         }
-        if (face === SOLDER && diagonal >= 0) {
-          for (const other of this.edgeNets[SOLDER][diagonal] ?? []) {
+        if ((face === SOLDER || face === FRONT) && diagonal >= 0) {
+          for (const other of this.edgeNets[face][diagonal] ?? []) {
             if (other <= net) continue;
             count(net, other);
             if (record) this.edgeHistory[diagonal] += 1;
@@ -819,7 +1009,7 @@ export class Router {
   snapshot(): RouteSnapshot {
     return {
       routes: this.routes.map(route => ({
-        edges: route.edges.map(set => [...set]), ends: [...route.ends], failed: route.failed, cost: route.cost,
+        edges: route.edges.map(set => [...set]), ends: [...route.ends], vias: [...route.vias], failed: route.failed, cost: route.cost,
       })),
     };
   }
@@ -830,6 +1020,7 @@ export class Router {
       const route = this.routes[net];
       route.edges = saved.edges.map(list => new Set(list));
       route.ends = new Set(saved.ends);
+      route.vias = new Set(saved.vias);
       route.failed = saved.failed;
       route.cost = saved.cost;
     });
@@ -839,7 +1030,7 @@ export class Router {
   // One net's route, to put back with restoreNet().
   saveNet(net: number): RouteSnapshot["routes"][number] {
     const route = this.routes[net];
-    return {edges: route.edges.map(set => [...set]), ends: [...route.ends], failed: route.failed, cost: route.cost};
+    return {edges: route.edges.map(set => [...set]), ends: [...route.ends], vias: [...route.vias], failed: route.failed, cost: route.cost};
   }
 
   restoreNet(net: number, saved: RouteSnapshot["routes"][number]) {
@@ -847,6 +1038,7 @@ export class Router {
     const route = this.routes[net];
     route.edges = saved.edges.map(list => new Set(list));
     route.ends = new Set(saved.ends);
+    route.vias = new Set(saved.vias);
     route.failed = saved.failed;
     route.cost = saved.cost;
     this.derive(net);
@@ -889,7 +1081,7 @@ export class Router {
     this.routes.forEach(route => {
       for (const step of route.steps) {
         const face = Math.floor(step / size), e = step % size;
-        if (face === SOLDER) continue;
+        if (face === SOLDER || face === FRONT) continue;
         count += m.cross[face][e];
         if (!(e & 1)) continue;
         const other = otherDiagonal(m, e);

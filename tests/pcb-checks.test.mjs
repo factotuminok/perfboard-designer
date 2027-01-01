@@ -254,7 +254,9 @@ const mixed = () => pcb(
 
 test("Kept out: a trace has no entry in the wire list or lengths", () => {
   const project = mixed();
-  assert.deepEqual(wireList(project).map(row => row.index), [0]);
+  // Its one via is an unplated board's wire piece, beside the link's.
+  assert.deepEqual(wireList(project).filter(row => !row.via).map(row => row.index), [0]);
+  assert.deepEqual(wireList(project).filter(row => row.via).map(row => row.via), [[5, 2]]);
   const lengths = wireLengths(project);
   assert.equal(lengths.length, 5);
   assert.ok(lengths[0]);
@@ -273,7 +275,8 @@ test("Kept out: a link makes no hop over or under a trace, lies along none and m
 test("Kept out: no build step is a trace", () => {
   const wires = buildSteps(mixed()).flatMap(step => step.items.filter(item => item.kind === "wire").map(item => item.index));
   assert.deepEqual(wires, [0]);
-  assert.deepEqual(buildSteps(pcb([trace([[1, 1], [6, 1]])])).flatMap(step => step.items), []);
+  // A board of traces alone has only the etching (an unplated board's) to build.
+  assert.deepEqual(buildSteps(pcb([trace([[1, 1], [6, 1]])])).flatMap(step => step.items.map(item => item.kind)), ["etch"]);
 });
 
 test("Kept out: the 3D board lays no tube for a trace", () => {

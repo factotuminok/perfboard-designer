@@ -8,6 +8,7 @@ import type {Net, Netlist} from "../nets";
 import type {ProjectFile} from "../project-file";
 import type {PartPins} from "../pin-positions";
 import {advancedDefinitionFor} from "../../parts/custom-parts";
+import {topBlockedBy} from "./top-reach";
 import {isPcbBoard} from "../board-kinds";
 import {boxShape, copperDistance, nearbyPairs, TOUCH_MM} from "./copper";
 import {copperSides, CopperItem, CopperPlace, pcbCopper} from "./pcb-copper";
@@ -76,12 +77,9 @@ export function checkPcb(project: ProjectFile, parts: PartPins[], holes: Holes, 
       if (seen.has(id)) continue;
       const part = partOf.get(ref);
       if (!part) continue;
-      const entry = advanced(ref);
-      const definition = entry && advancedDefinitionFor(entry);
-      // A chip, and any fixed-pin part that doesn't say it stands on its leads, sits on its pads. A two-lead
-      // part's leads are reachable, and a part the catalog doesn't know is someone else's error.
-      const chip = part.kind === "ic";
-      const byPart = chip || (part.kind === "advanced-component" && !!definition && definition.topSolder !== true);
+      // A chip, and any fixed-pin part that doesn't say it stands on its leads, sits on its pads.
+      const blocked = topBlockedBy(project, part);
+      const chip = blocked === "chip", byPart = !!blocked;
       const cover = (holes.get(holeKey(at)) ?? []).find(user => user.user.body && user.part.ref !== ref && user.part.side !== "bottom");
       if (!byPart && !cover) continue;
       seen.add(id);

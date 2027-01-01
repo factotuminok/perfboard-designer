@@ -3,7 +3,7 @@ import type {PartSide} from "../../parts/advanced-component-definitions";
 import {isModulePart} from "../../parts/ic-package";
 import type {PartShape} from "./part-shapes";
 import type {PlaceModel} from "./place-model";
-import {isBreadboardBoard, isDrilledBoard} from "../board-kinds";
+import {isBreadboardBoard, isDrilledBoard, isPcbType} from "../board-kinds";
 
 // The search: places the parts to place on the board (place-model.ts), each in one of its shapes at
 // one hole, never where the board or another part is in the way, and moves them about to bring the
@@ -263,7 +263,8 @@ export class Placer {
   // with no cuts allowed, never share a run).
   private stripsAllow(p: number, shape: PartShape, c: number, r: number): boolean {
     const m = this.model;
-    if (m.type === "perfboard" && !m.panelAt) return true;
+    // A perfboard's and a PCB's holes are each a pad of their own.
+    if ((m.type === "perfboard" || isPcbType(m.type)) && !m.panelAt) return true;
     const part = m.parts[p];
     const holes: number[] = [];
     const owners: number[] = [];

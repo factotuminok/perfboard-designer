@@ -22,6 +22,8 @@ import {buildDotIndex, dotPositionKey} from "./dot-lookup";
 import {redrawCanvas} from "./draw-canvas";
 import {notifyEditorChanged} from "./editor-events";
 import {lineFromWire} from "./project/board-entries";
+import {routeBatch} from "./route-change";
+import {wireDotAt} from "./wire-grid";
 import {boardSnapshot} from "./project/save-project";
 import {undo} from "./project/undo-redo";
 import AutorouteWorker from "./autoroute-worker?worker";
@@ -214,29 +216,26 @@ export async function routeRequiredNets(netIds?: string[], fromScratch = false) 
   redrawCanvas();
 }
 
-// Adds the router's wires and cuts to the board, as one undoable step. From scratch, the board's
-// wires (and with `clearCuts` its cuts the router didn't make again) come off in that same step.
-function addToBoard(result: AutorouteResult, scratch?: {clearCuts: boolean}): {change?: IChange; removed?: {wires: number; cuts: number}} {
+// Adds the router's wires, a PCB's vias and a stripboard's cuts to the board, as one undoable step. From
+// scratch, the board's wires (and with `clearCuts` its cuts the router didn't make again) come off in that
+// same step, and a PCB's vias are the router's.
+function addToBoard(result: AutorouteResult, scratch?: {clearCuts: boolean}): {change?: IChange; removed?: AutorouteOutcome["removed"]} {
   const dots = buildDotIndex();
   const dotAt = ([col, row]: GridPos): IDot | undefined => dots.get(dotPositionKey(gridToPx(col), gridToPx(row)));
   const added: ILine[] = [];
   for (const wire of result.wires) {
-    if (![wire.from, wire.to, ...(wire.via ?? [])].every(at => dotAt(at))) continue;
+    // A trace may end or bend between holes: wireDotAt() finds the dots round such a place.
+    if (![wire.from, wire.to, ...(wire.via ?? [])].every(at => wireDotAt(at, dotAt))) continue;
     added.push(lineFromWire(wire, at => dotAt(at) as IDot));
   }
-  const changes: IChange[] = [];
+  const more: IChange[] = [];
   let removedCuts = 0;
   const gone = scratch ? [...LineState.lines] : [];
   if (gone.length) {
-    // One replace, so Undo puts the old wires back in their drawing order (which goes over which).
     LineState.lines.splice(0, LineState.lines.length, ...added);
-    changes.push({type: "replace", kind: "line", removed: gone, added});
     for (const line of gone) if (SelectionState.hasLine(line)) SelectionState.forget({line});
   } else {
-    for (const line of added) {
-      LineState.lines.push(line);
-      changes.push({type: "add", kind: "line", line});
-    }
+    LineState.lines.push(...added);
   }
   if (BoardState.isStripboard) {
     const wanted = new Set(result.cuts.map(at => dotAt(at)));
@@ -248,18 +247,23 @@ function addToBoard(result: AutorouteResult, scratch?: {clearCuts: boolean}): {c
         removedCuts++;
         if (wanted.has(dot)) continue;
         dot.cut = false;
-        changes.push({type: "set", kind: "cut", dot, cut: false});
+        more.push({type: "set", kind: "cut", dot, cut: false});
       }
     }
     for (const dot of wanted) {
       if (!dot || dot.cut || dot.offBoard) continue;
       dot.cut = true;
-      changes.push({type: "set", kind: "cut", dot, cut: true});
+      more.push({type: "set", kind: "cut", dot, cut: true});
     }
   }
-  const removed = scratch ? {wires: gone.length, cuts: removedCuts} : undefined;
-  if (!changes.length) return {removed};
-  const change: IChange = {type: "batch", kind: "batch", changes};
+  const removedVias = scratch ? BoardState.setup.pcb?.vias.length : undefined;
+  const removed = scratch ? {wires: gone.length, cuts: removedCuts, ...(removedVias ? {vias: removedVias} : {})} : undefined;
+  const change = routeBatch({added, gone, vias: result.vias, fromScratch: !!scratch, setup: BoardState.setup, more});
+  if (!change) return {removed};
+  // The vias are put in the board's setup, as changePcbSetup() does for one the user makes.
+  for (const item of change.kind === "batch" ? change.changes : []) {
+    if (item.kind === "board") BoardState.setup = item.to;
+  }
   HistoryState.record(change);
   return {change, removed};
 }

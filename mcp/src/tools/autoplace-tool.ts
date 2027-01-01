@@ -14,7 +14,7 @@ import {buildName, layoutFor, layoutInput, layoutToBuild, layoutView, otherLayou
 import {aBreadboard, breadboardPlacesText, partsByBreadboard} from "../project-summary";
 import {failure, reply} from "../reply";
 import {joinList, plural} from "../text";
-import {isBreadboardBoard} from "../editor";
+import {isBreadboardBoard, isPcbBoard} from "../editor";
 
 // autoplace: the editor's own auto-placer (src/project-file/autoplace/, behind To place's Auto-place)
 // putting the parts a project plans but hasn't placed yet (its schematic's symbols, an imported
@@ -179,7 +179,7 @@ export function registerAutoplaceTool(server: McpServer, effort: PlaceEffort = d
       ...(refused.length ? {refused} : {}),
       next: placedRefs.length
         ? "Wire it with autoroute, then look at it with render_board (format \"png\")."
-        : `Make room (${layout === "breadboard" ? "set_breadboard for more or bigger breadboards" : now.board.panels ? "set_panel to enlarge or add boards" : "set_board for a bigger board"}), then call autoplace again.`,
+        : `Make room (${layout === "breadboard" ? "set_breadboard for more or bigger breadboards" : isPcbBoard(now.board) ? "set_pcb for a bigger PCB" : now.board.panels ? "set_panel to enlarge or add boards" : "set_board for a bigger board"}), then call autoplace again.`,
       ...checkedProject(held, layout, placedRefs.length > 0),
     });
   });

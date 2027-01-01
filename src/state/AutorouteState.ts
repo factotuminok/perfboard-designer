@@ -18,7 +18,7 @@ export interface AutorouteOutcome {
   nets?: string[];
   fromScratch?: boolean;
   // What starting from scratch took off the board.
-  removed?: {wires: number; cuts: number};
+  removed?: {wires: number; cuts: number; vias?: number};
   stats: AutorouteStats;
   reports: NetRouteReport[];
   // Breadboard: the parts some of its wires go in under (by ref), and those of them, dev boards,

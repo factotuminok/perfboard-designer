@@ -130,6 +130,7 @@ function AutorouteResult({last}: {last: AutorouteOutcome}) {
   const undoable = useEditor(canUndoAutoroute);
   const stripboard = useEditor(() => BoardState.isStripboard);
   const breadboard = useEditor(() => BoardState.isBreadboard);
+  const pcb = useEditor(() => BoardState.isPcb);
   if (last.stale) {
     return (
       <div className="reqs-route-result">
@@ -148,14 +149,17 @@ function AutorouteResult({last}: {last: AutorouteOutcome}) {
   const failed = tried.filter(report => report.status !== "routed" && report.status !== "already");
   const added = [
     stats.solderPaths && plural(stats.solderPaths, "solder path"),
-    stats.jumpers && plural(stats.jumpers, stripboard ? "link" : "jumper"),
+    stats.jumpers && plural(stats.jumpers, stripboard || pcb ? "link" : "jumper"),
     stats.leads && plural(stats.leads, "lead"),
     stats.cuts && plural(stats.cuts, "cut"),
+    stats.traces && plural(stats.traces, "trace"),
+    stats.vias && plural(stats.vias, "via"),
   ].filter((item): item is string => !!item);
   const shown = tried.length === 1 ? `the net is ${done ? "wired" : "not wired"}` : `${done} of ${tried.length} nets wired`;
   const removed = [
     last.removed?.wires && plural(last.removed.wires, stripboard ? "link" : "wire"),
     last.removed?.cuts && plural(last.removed.cuts, "cut"),
+    last.removed?.vias && plural(last.removed.vias, "via"),
   ].filter((item): item is string => !!item);
   return (
     <div className={failed.length ? "reqs-route-result has-failed" : "reqs-route-result"}>
@@ -172,9 +176,11 @@ function AutorouteResult({last}: {last: AutorouteOutcome}) {
       )}
       {failed.map(report => <FailedNet key={report.id} report={report}/>)}
       {failed.some(report => report.reason === "no-room") && (
-        <p className="reqs-muted">{breadboard
-          ? "Try diagonal wires or jumpers under parts, or spread the parts over another breadboard."
-          : "Try other settings (both wire kinds, diagonal wires, jumpers under parts or on the solder side), or give the parts more room."}</p>
+        <p className="reqs-muted">{pcb
+          ? "Try routing between pads, allowing jumper links, or giving the parts more room. A second copper side can also help."
+          : breadboard
+            ? "Try diagonal wires or jumpers under parts, or spread the parts over another breadboard."
+            : "Try other settings (both wire kinds, diagonal wires, jumpers under parts or on the solder side), or give the parts more room."}</p>
       )}
       <div className="reqs-actions">
         {undoable && <button onClick={undoAutoroute}><Icon name="undo"/>Undo</button>}

@@ -1,6 +1,6 @@
 import type {BoardType} from "../project-file";
 import {DEFAULT_WIRE_WIDTH, NEW_WIRE_WIDTH} from "../wire-gauge";
-import {isBreadboardType} from "../board-kinds";
+import {isBreadboardType, isPcbType} from "../board-kinds";
 
 // What the autorouter may lay and what it prefers: the Autoroute dialog's settings, or a program's.
 // Pure data, read by readAutorouteOptions(), which fills in whatever is missing or not understood,
@@ -62,6 +62,13 @@ export interface AutorouteOptions {
   color: string;
   width: number;
   effort: RouteEffort;
+  // PCB: jumper links on the component side may cross traces where no trace will (a single-sided board's
+  // only way across). Off: traces and vias only.
+  links: boolean;
+  // PCB: traces may run on the half grid, between the pads of a chip's pins, as the narrow trace.
+  halfGrid: boolean;
+  // PCB of two sides: a net may change side at a via (a wire soldered through, on an unplated board).
+  vias: boolean;
 }
 
 export const DEFAULT_AUTOROUTE_OPTIONS: AutorouteOptions = {
@@ -77,6 +84,9 @@ export const DEFAULT_AUTOROUTE_OPTIONS: AutorouteOptions = {
   color: "#3b82f6",
   width: DEFAULT_WIRE_WIDTH,
   effort: "thorough",
+  links: false,
+  halfGrid: true,
+  vias: true,
 };
 
 const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
@@ -104,6 +114,9 @@ export function readAutorouteOptions(value: unknown, boardType: BoardType = "per
     color: typeof raw.color === "string" && ROUTE_COLOR.test(raw.color) ? raw.color : d.color,
     width,
     effort: oneOf(raw.effort, ROUTE_EFFORTS, d.effort),
+    links: flag(raw.links, d.links),
+    halfGrid: flag(raw.halfGrid, d.halfGrid),
+    vias: flag(raw.vias, d.vias),
   };
 }
 
@@ -141,6 +154,13 @@ export interface RouteCosts {
   cut: number;
   // How much more a link (a stripboard's jumper) pays for a bend: they're best straight.
   linkBend: number;
+  // PCB: a via (a wire to solder through the board, about a new wire), starting a trace (a pad to
+  // the next: free, but for a bend), each step of the narrower trace on top of the others' cost, and a step
+  // of the component side's copper against the solder side's (the solder side is the one every pin reaches).
+  via: number;
+  traceStart: number;
+  narrowStep: number;
+  frontStep: number;
 }
 
 export function routeCosts(options: AutorouteOptions, boardType: BoardType = "perfboard"): RouteCosts {
@@ -155,7 +175,7 @@ export function routeCosts(options: AutorouteOptions, boardType: BoardType = "pe
     arch: options.crossings === "never" ? Infinity : look.arch,
     jumperStart: look.start,
     solderStart: 0.5,
-    solderStep: options.wires === "both" ? 1.85 : 1,
+    solderStep: options.wires === "both" && !isPcbType(boardType) ? 1.85 : 1,
     bottomStep: 1.1,
     diagonal: Math.SQRT2 * 1.1,
     joint: 3,
@@ -166,5 +186,9 @@ export function routeCosts(options: AutorouteOptions, boardType: BoardType = "pe
     copperStep: 0.2,
     cut: 2,
     linkBend: 2.5,
+    via: 10,
+    traceStart: 0.25,
+    narrowStep: 0.15,
+    frontStep: 1.1,
   };
 }

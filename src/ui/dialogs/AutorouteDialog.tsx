@@ -55,6 +55,7 @@ export function AutorouteDialog({onClose}: {onClose: () => void}) {
   const assembly = useEditor(() => !!BoardState.setup.panels);
   const stripboard = useEditor(() => BoardState.isStripboard);
   const breadboard = useEditor(() => BoardState.isBreadboard);
+  const pcbLayers = useEditor(() => BoardState.setup.pcb?.layers);
   const hasNets = useEditor(() => !!RequirementsState.current?.nets.length);
   const again = useEditor(canUndoAutoroute);
   const running = useEditor(() => !!AutorouteState.running);
@@ -73,12 +74,20 @@ export function AutorouteDialog({onClose}: {onClose: () => void}) {
     <Modal title="Autoroute settings" className="autoroute-card" onClose={onClose} onSubmit={save}>
       <div className="modal-body">
         <p className="share-note">
-          How the autorouter wires the required connections. Wires are as wide as the Wire section says.
+          {pcbLayers
+            ? "How the autorouter lays copper for the required connections. Trace widths and clearance come from the PCB setup."
+            : "How the autorouter wires the required connections. Wires are as wide as the Wire section says."}
         </p>
         {assembly && <p className="autoroute-note">
           Jumpers connect boards. Existing strip cuts stay in place. Use Cut to separate strips before routing.
         </p>}
-        {breadboard ? (
+        {pcbLayers ? (
+          <p className="autoroute-note">
+            {pcbLayers === 1
+              ? "Copper stays on the bottom. A top jumper link can cross it without making a connection."
+              : "Copper can run on both sides. Vias join the sides where there is no through-hole pad."}
+          </p>
+        ) : breadboard ? (
           <p className="autoroute-note">
             On breadboards it plugs jumper wires in from strip to strip, and from board to board: each
             end into an empty hole, the wire arching over what&apos;s plugged in between.
@@ -105,28 +114,41 @@ export function AutorouteDialog({onClose}: {onClose: () => void}) {
           <p className="autoroute-help">{LOOK_TEXT[settings.look]}</p>
         </div>
         <div className="pdf-sections">
-          {!stripboard && !breadboard && (
+          {pcbLayers && (
+            <>
+              <Toggle checked={settings.halfGrid} onChange={halfGrid => set({halfGrid})} title="Route between pads"
+                text="Use the half grid and the narrow trace width where clearance allows it."/>
+              {pcbLayers === 2 && (
+                <Toggle checked={settings.vias} onChange={vias => set({vias})} title="Add vias"
+                  text="Change copper sides through a drilled hole. On unplated boards, solder a wire through each via."/>
+              )}
+              <Toggle checked={settings.links} onChange={links => set({links})} title="Allow jumper links"
+                text="Use insulated links on the component side when a copper route cannot cross another net."/>
+            </>
+          )}
+          {!pcbLayers && !stripboard && !breadboard && (
             <Toggle checked={settings.bottomJumpers} onChange={bottomJumpers => set({bottomJumpers})} title="Jumpers on the solder side"
               text="Run jumpers underneath and solder their ends directly to pins or pads."/>
           )}
-          {!breadboard && (stripboard || settings.wires !== "solder") && (
+          {!breadboard && (pcbLayers ? settings.links : stripboard || settings.wires !== "solder") && (
             <Toggle checked={settings.separateHoles} onChange={separateHoles => set({separateHoles})} title="Use separate holes for jumpers"
               text="Give each top jumper its own hole. Turn off to allow sharing with thin, exposed leads. Headers and sockets always need a separate hole."/>
           )}
-          <Toggle checked={settings.diagonals} onChange={diagonals => set({diagonals})} title="Diagonal wires"
-            text="Wires may also run at 45° from hole to hole."/>
-          {(stripboard || settings.wires !== "solder") && (
-            <Toggle checked={settings.underParts} onChange={underParts => set({underParts})} title="Jumpers under parts"
-              text={breadboard ? "Jumpers may pass under other parts wherever that's shorter. Off: only where there's no other way."
+          <Toggle checked={settings.diagonals} onChange={diagonals => set({diagonals})} title={pcbLayers ? "Diagonal traces and links" : "Diagonal wires"}
+            text={pcbLayers ? "Routes may also run at 45°." : "Wires may also run at 45° from hole to hole."}/>
+          {(pcbLayers || stripboard || settings.wires !== "solder") && (
+            <Toggle checked={settings.underParts} onChange={underParts => set({underParts})} title={pcbLayers ? "Top routes under parts" : "Jumpers under parts"}
+              text={pcbLayers ? "Allow top copper and jumper links under other parts where there is room."
+                : breadboard ? "Jumpers may pass under other parts wherever that's shorter. Off: only where there's no other way."
                 : "Top jumpers may pass under other parts, such as resistors. DIP chips and their sockets always stay clear."}/>
           )}
-          {(stripboard || settings.wires !== "solder" || settings.bottomJumpers) && (
+          {(pcbLayers ? settings.links : stripboard || settings.wires !== "solder" || settings.bottomJumpers) && (
             <Toggle checked={settings.crossings === "never"} onChange={never => set({crossings: never ? "never" : "avoid"})} title="No crossings"
               text={breadboard ? "Jumpers never cross, or arch over another's end or a lead, even if a net then can't be wired."
                 : "Jumpers never cross one another, even if a net then can't be wired."}/>
           )}
         </div>
-        <div className="autoroute-row">
+        {(!pcbLayers || settings.links) && <div className="autoroute-row">
           <span className="autoroute-label">Colours</span>
           <SegmentedControl id="autorouteColors" options={COLORS} value={settings.colors} onChange={colors => set({colors})}/>
           <p className="autoroute-help">
@@ -134,7 +156,7 @@ export function AutorouteDialog({onClose}: {onClose: () => void}) {
               ? "Supplies red, ground black, every other net a colour of its own."
               : "Every jumper in the Wire section's colour."}
           </p>
-        </div>
+        </div>}
         <div className="autoroute-row">
           <span className="autoroute-label">Effort</span>
           <SegmentedControl id="autorouteEffort" options={EFFORTS} value={settings.effort} onChange={effort => set({effort})}/>
