@@ -1,27 +1,33 @@
 import {
   BackSide, CircleGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, Path, PlaneGeometry, RingGeometry, ShapeGeometry, Vector3,
+  MeshStandardMaterial, Path, PlaneGeometry, RingGeometry, ShapeGeometry, Vector2, Vector3,
 } from "three";
 import {boardLetters, CORNER_MM, edgePadLayout, FINISHES, MOUNT_MM, mountingHoles, PAD_MM, silkColor, squarePad} from "../board-render";
 import {boardAppearance} from "../project-file/board-appearance";
-import type {SavedPerfboard, SavedStripboard} from "../project-file/project-file";
+import type {SavedPcb, SavedPerfboard, SavedStripboard} from "../project-file/project-file";
+import {isPcbBoard} from "../project-file/board-kinds";
+import type {PcbDrill} from "./pcb-copper";
 import {boardSizeMm} from "../project-file/board-size";
 import {toGridPos} from "../project-file/grid";
 import type {ViewerDot} from "./project-data";
 import {BOARD_BOTTOM_Y, BOARD_THICKNESS, BoardFrame, LABEL_FONT, paintedTexture, PITCH} from "./scene-kit";
 import {HOLE_RADIUS, instanced, roundedRect, SURFACE_LIFT} from "./board-geometry";
 
-type Stock = SavedPerfboard | SavedStripboard;
+type Stock = SavedPerfboard | SavedStripboard | SavedPcb;
 
 function bore(x = 0, y = 0, radius = HOLE_RADIUS) {
   return new Path().absarc(x, y, radius, 0, Math.PI * 2, true);
 }
 
-function substrate(frame: BoardFrame, board: Stock, drilled: boolean) {
+function substrate(frame: BoardFrame, board: Stock, drilled: boolean, pcbDrills?: readonly PcbDrill[]) {
   const appearance = boardAppearance(board);
   const radius = appearance.rounded ? CORNER_MM : 0;
   const shape = roundedRect(frame.width, frame.depth, radius);
-  if (appearance.mounting) {
+  if (pcbDrills) {
+    for (const {contour} of pcbDrills) {
+      shape.holes.push(new Path(contour.map(([x, z]) => new Vector2(x - frame.gridWidth / 2, z - frame.gridDepth / 2))));
+    }
+  } else if (appearance.mounting) {
     for (const {x, y} of mountingHoles(board)) shape.holes.push(bore(x, y, MOUNT_MM / 2));
   }
   if (drilled) shape.holes.push(roundedRect(frame.gridWidth, frame.gridDepth, 0));
@@ -61,7 +67,7 @@ function drilledGrid(frame: BoardFrame, dots: ViewerDot[], mask: MeshStandardMat
   return grid;
 }
 
-function padsAndHoles(frame: BoardFrame, board: Stock, dots: ViewerDot[], drilled: boolean) {
+function padsAndHoles(frame: BoardFrame, board: SavedPerfboard | SavedStripboard, dots: ViewerDot[], drilled: boolean) {
   const group = new Group();
   const a = boardAppearance(board);
   const metal = new MeshStandardMaterial({
@@ -117,17 +123,17 @@ function silkscreen(frame: BoardFrame, board: Stock, color: string, below: boole
   return mesh;
 }
 
-export function buildStock(frame: BoardFrame, board: Stock, dots: ViewerDot[]) {
+export function buildStock(frame: BoardFrame, board: Stock, dots: ViewerDot[], pcbDrills?: readonly PcbDrill[]) {
   const group = new Group();
   const a = boardAppearance(board);
   const border = boardSizeMm(board).bordered;
   // Crops without margins have no surrounding frame. Keep the lightweight disc holes
   // on those and on stripboards.
   const drilled = border && board.type === "perfboard";
-  const {slab, mask} = substrate(frame, board, drilled);
+  const {slab, mask} = substrate(frame, board, drilled, pcbDrills);
   group.add(slab);
   if (drilled) group.add(drilledGrid(frame, dots, mask, a.sides === "double"));
-  group.add(padsAndHoles(frame, board, dots, drilled));
+  if (!isPcbBoard(board)) group.add(padsAndHoles(frame, board, dots, drilled));
   if (border && a.silk !== "none") {
     const color = silkColor(a);
     group.add(silkscreen(frame, board, color, false), silkscreen(frame, board, color, true));

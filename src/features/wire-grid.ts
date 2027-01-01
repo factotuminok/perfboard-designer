@@ -19,3 +19,11 @@ export function snapBend(x: number, y: number, lookup: (at: GridPos) => IDot | u
   // The route tool compares points by identity, including on a second click.
   return dot?.noHole ? existing.find(p => p.x === dot.x && p.y === dot.y) ?? dot : dot;
 }
+
+// Whether the next point of a route under the pointer snaps to the half grid (0.05″, 1.27 mm), a hole or the
+// place between holes. On a PCB (`trace`) every point of a trace or via does, ends and bends, whatever
+// the wire tool's half-grid switch says; a jumper's bends only when that switch is on (and not on a
+// breadboard, where no place is between holes), while a wire is being routed or a bend dragged.
+export function snapsToHalfGrid({trace, halfGridBends, breadboard, routing}: {trace: boolean; halfGridBends: boolean; breadboard: boolean; routing: boolean}): boolean {
+  return trace || (halfGridBends && !breadboard && routing);
+}

@@ -2,11 +2,11 @@ import {GridPos, gridToPx, GRID_PITCH_PX, HOLE_PITCH_MM} from "../../project-fil
 import {SavedWire} from "../../project-file/project-file";
 import {WireHop} from "../../project-file/wire-crossings";
 import {WireEndFittings, WireFitting} from "../../project-file/wire-fittings";
-import {holesAlong, isBottomWire, isSolderPath, solderPathHoles, wireLegs, wirePoints} from "../../project-file/wire-path";
+import {holesAlong, isBottomWire, isSolderPath, isTrace, solderPathHoles, wireLegs, wirePoints} from "../../project-file/wire-path";
 import {BoardView, isHovered, isSameItem, isSelected, soleSelected} from "../board-view";
 import {Painter, Point} from "../painter/painter";
 import {
-  DEFAULT_WIRE_COLOR, DEFAULT_WIRE_WIDTH, HOLE_RADIUS, OVER_EDGE_COLOR, PAD_RADIUS, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_JOINT_RADIUS,
+  DEFAULT_WIRE_COLOR, DEFAULT_WIRE_WIDTH, HOLE_RADIUS, OVER_EDGE_COLOR, PAD_RADIUS, PX_PER_MM, SELECTION_COLOR, SOLDER_COLOR, SOLDER_EDGE, SOLDER_JOINT_RADIUS,
   SOLDER_PATH_WIDTH,
 } from "../palette";
 
@@ -44,14 +44,14 @@ const BEND_STEPS = 6;
 const JOINT_GAP = 4;
 
 const widthOf = (wire: SavedWire) => wire.width || DEFAULT_WIRE_WIDTH;
-// How wide it's drawn: a solder path has no width of its own.
-export const drawnWidthOf = (wire: SavedWire) => isSolderPath(wire) ? SOLDER_PATH_WIDTH : widthOf(wire);
+// How wide it's drawn: a solder path has no width of its own, and a trace's is in mm.
+export const drawnWidthOf = (wire: SavedWire) => isSolderPath(wire) ? SOLDER_PATH_WIDTH : isTrace(wire) ? (wire.widthMm ?? 0) * PX_PER_MM : widthOf(wire);
 
 // A wire's centreline in drawing px, from `from` to `to`: a jumper's corners rounded off, a solder
-// path's left as they are.
+// path's and a trace's left as they are.
 export function wireLine(wire: SavedWire): Point[] {
   const points = wirePoints(wire).map(([col, row]) => ({x: gridToPx(col), y: gridToPx(row)}));
-  return isSolderPath(wire) ? points : roundedWireLine(points);
+  return isSolderPath(wire) || isTrace(wire) ? points : roundedWireLine(points);
 }
 
 // A line through `points` (drawing px) with each corner replaced by a curve from a little before
@@ -106,7 +106,7 @@ export function drawWires(painter: Painter, wires: SavedWire[], hops: WireHop[],
   for (const hop of hops) hopsByWire.set(hop.wire, [...(hopsByWire.get(hop.wire) ?? []), hop]);
 
   wires.forEach((wire, index) => {
-    if (isSolderPath(wire)) return;
+    if (isSolderPath(wire) || isTrace(wire)) return;
     if (face !== "all" && isBottomWire(wire) !== (face === "bottom")) return;
     if (only && !only(index)) return;
     const line = wireLine(wire);
@@ -144,7 +144,7 @@ export function drawWiresFromBelow(
 ) {
   const isJoint = new Set(joints.map(holeKey));
   wires.forEach((wire, index) => {
-    if (isSolderPath(wire) || isBottomWire(wire) !== (face === "bottom") || (only && !only(index))) return;
+    if (isSolderPath(wire) || isTrace(wire) || isBottomWire(wire) !== (face === "bottom") || (only && !only(index))) return;
     const line = wireLine(wire);
     const width = widthOf(wire);
     drawOverEdges(painter, line, wire, wires, hops.filter(hop => hop.wire === index && hop.over === "wire"));
@@ -314,7 +314,7 @@ export function drawWiresThroughParts(
   });
   painter.group({opacity: through.jumper}, () => {
     wires.forEach((wire, index) => {
-      if (isSolderPath(wire) || isBottomWire(wire) || isPicked(index) || !shown(index)) return;
+      if (isSolderPath(wire) || isTrace(wire) || isBottomWire(wire) || isPicked(index) || !shown(index)) return;
       painter.line(wireLine(wire), {paint: wire.color || DEFAULT_WIRE_COLOR, width: widthOf(wire), cap: "round", join: "round"});
     });
   });
@@ -417,7 +417,7 @@ export function drawLeads(
   }
 
   wires.forEach((wire, index) => {
-    if (!isLead(index) || isSolderPath(wire)) return;
+    if (!isLead(index) || isSolderPath(wire) || isTrace(wire)) return;
     const ends = fittings[index] ?? {};
     const line = leadLine(wire, ends);
     const width = widthOf(wire);

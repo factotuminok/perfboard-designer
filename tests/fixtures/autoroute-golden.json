@@ -1,0 +1,1673 @@
+{
+ "perfboard-fast": {
+  "wires": [
+   {
+    "from": [
+     10,
+     5
+    ],
+    "to": [
+     5,
+     6
+    ],
+    "via": [
+     [
+      10,
+      6
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     5,
+     6
+    ],
+    "to": [
+     1,
+     6
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     5,
+     6
+    ],
+    "to": [
+     4,
+     12
+    ],
+    "via": [
+     [
+      5,
+      12
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     12,
+     12
+    ],
+    "to": [
+     16,
+     12
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     5,
+     12
+    ],
+    "to": [
+     12,
+     12
+    ],
+    "color": "#1e293b",
+    "width": 4
+   },
+   {
+    "from": [
+     16,
+     11
+    ],
+    "to": [
+     14,
+     11
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     8
+    ],
+    "to": [
+     10,
+     7
+    ],
+    "via": [
+     [
+      11,
+      8
+     ],
+     [
+      11,
+      7
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     11
+    ],
+    "to": [
+     14,
+     8
+    ],
+    "color": "#10b981",
+    "width": 4
+   },
+   {
+    "from": [
+     8,
+     10
+    ],
+    "to": [
+     9,
+     10
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     9,
+     8
+    ],
+    "to": [
+     10,
+     8
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     9,
+     10
+    ],
+    "to": [
+     9,
+     8
+    ],
+    "color": "#eab308",
+    "width": 4
+   },
+   {
+    "from": [
+     13,
+     5
+    ],
+    "to": [
+     13,
+     6
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     13,
+     5
+    ],
+    "to": [
+     14,
+     5
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     13,
+     5
+    ],
+    "to": [
+     13,
+     4
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     2
+    ],
+    "to": [
+     15,
+     2
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     8,
+     4
+    ],
+    "to": [
+     8,
+     5
+    ],
+    "via": [
+     [
+      7,
+      4
+     ],
+     [
+      7,
+      5
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     8,
+     9
+    ],
+    "to": [
+     10,
+     9
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     5
+    ],
+    "to": [
+     14,
+     2
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     13,
+     4
+    ],
+    "to": [
+     8,
+     4
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     8,
+     5
+    ],
+    "to": [
+     8,
+     9
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     15,
+     6
+    ],
+    "to": [
+     13,
+     7
+    ],
+    "via": [
+     [
+      15,
+      7
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     13,
+     9
+    ],
+    "to": [
+     13,
+     10
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     3,
+     4
+    ],
+    "to": [
+     1,
+     4
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     4,
+     10
+    ],
+    "to": [
+     4,
+     11
+    ],
+    "kind": "solder"
+   }
+  ],
+  "cuts": [],
+  "nets": [
+   {
+    "id": "net-1",
+    "name": "GND",
+    "wires": 5,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-2",
+    "name": "TRIG/THRESH",
+    "wires": 3,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-3",
+    "name": "OUT",
+    "wires": 3,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-4",
+    "name": "VCC",
+    "wires": 9,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-5",
+    "name": "DISCH",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-6",
+    "name": "CTRL",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-7",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-8",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   }
+  ],
+  "stats": {
+   "wires": 24,
+   "jumpers": 6,
+   "solderPaths": 18,
+   "leads": 0,
+   "cuts": 0,
+   "bends": 7,
+   "crossings": 0,
+   "hidden": 0,
+   "length": 70,
+   "connections": 20,
+   "made": 20,
+   "ms": 0,
+   "tries": 1
+  }
+ },
+ "perfboard-thorough": {
+  "wires": [
+   {
+    "from": [
+     10,
+     5
+    ],
+    "to": [
+     5,
+     6
+    ],
+    "via": [
+     [
+      10,
+      6
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     5,
+     6
+    ],
+    "to": [
+     1,
+     6
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     5,
+     6
+    ],
+    "to": [
+     4,
+     12
+    ],
+    "via": [
+     [
+      5,
+      12
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     12,
+     12
+    ],
+    "to": [
+     16,
+     12
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     5,
+     12
+    ],
+    "to": [
+     12,
+     12
+    ],
+    "color": "#1e293b",
+    "width": 4
+   },
+   {
+    "from": [
+     16,
+     11
+    ],
+    "to": [
+     14,
+     11
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     8
+    ],
+    "to": [
+     10,
+     7
+    ],
+    "via": [
+     [
+      11,
+      8
+     ],
+     [
+      11,
+      7
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     11
+    ],
+    "to": [
+     14,
+     8
+    ],
+    "color": "#10b981",
+    "width": 4
+   },
+   {
+    "from": [
+     8,
+     10
+    ],
+    "to": [
+     10,
+     8
+    ],
+    "via": [
+     [
+      8,
+      8
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     13,
+     5
+    ],
+    "to": [
+     13,
+     6
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     13,
+     5
+    ],
+    "to": [
+     14,
+     5
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     13,
+     5
+    ],
+    "to": [
+     13,
+     4
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     2
+    ],
+    "to": [
+     15,
+     2
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     8,
+     4
+    ],
+    "to": [
+     8,
+     5
+    ],
+    "via": [
+     [
+      7,
+      4
+     ],
+     [
+      7,
+      5
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     9,
+     9
+    ],
+    "to": [
+     10,
+     9
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     14,
+     5
+    ],
+    "to": [
+     14,
+     2
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     13,
+     4
+    ],
+    "to": [
+     8,
+     4
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     8,
+     5
+    ],
+    "to": [
+     9,
+     9
+    ],
+    "via": [
+     [
+      8,
+      9
+     ]
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     15,
+     6
+    ],
+    "to": [
+     13,
+     7
+    ],
+    "via": [
+     [
+      15,
+      7
+     ]
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     13,
+     9
+    ],
+    "to": [
+     13,
+     10
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     3,
+     4
+    ],
+    "to": [
+     1,
+     4
+    ],
+    "kind": "solder"
+   },
+   {
+    "from": [
+     4,
+     10
+    ],
+    "to": [
+     4,
+     11
+    ],
+    "kind": "solder"
+   }
+  ],
+  "cuts": [],
+  "nets": [
+   {
+    "id": "net-1",
+    "name": "GND",
+    "wires": 5,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-2",
+    "name": "TRIG/THRESH",
+    "wires": 3,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-3",
+    "name": "OUT",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-4",
+    "name": "VCC",
+    "wires": 9,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-5",
+    "name": "DISCH",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-6",
+    "name": "CTRL",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-7",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-8",
+    "wires": 1,
+    "status": "routed",
+    "missing": 0
+   }
+  ],
+  "stats": {
+   "wires": 22,
+   "jumpers": 5,
+   "solderPaths": 17,
+   "leads": 0,
+   "cuts": 0,
+   "bends": 9,
+   "crossings": 0,
+   "hidden": 0,
+   "length": 70,
+   "connections": 20,
+   "made": 20,
+   "ms": 0,
+   "tries": 10
+  }
+ },
+ "stripboard-fast": {
+  "wires": [
+   {
+    "from": [
+     8,
+     4
+    ],
+    "to": [
+     8,
+     6
+    ],
+    "color": "#1e293b",
+    "width": 4
+   },
+   {
+    "from": [
+     7,
+     6
+    ],
+    "to": [
+     7,
+     11
+    ],
+    "color": "#1e293b",
+    "width": 4
+   },
+   {
+    "from": [
+     15,
+     3
+    ],
+    "to": [
+     15,
+     6
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     10,
+     3
+    ],
+    "to": [
+     10,
+     5
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     9,
+     5
+    ],
+    "to": [
+     9,
+     9
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     15,
+     10
+    ],
+    "to": [
+     15,
+     8
+    ],
+    "color": "#10b981",
+    "width": 4
+   },
+   {
+    "from": [
+     10,
+     10
+    ],
+    "to": [
+     10,
+     7
+    ],
+    "color": "#10b981",
+    "width": 4
+   }
+  ],
+  "cuts": [
+   [
+    6,
+    3
+   ],
+   [
+    7,
+    5
+   ],
+   [
+    12,
+    6
+   ],
+   [
+    12,
+    7
+   ],
+   [
+    12,
+    8
+   ],
+   [
+    12,
+    9
+   ]
+  ],
+  "nets": [
+   {
+    "id": "net-1",
+    "name": "GND",
+    "wires": 2,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-2",
+    "name": "VCC",
+    "wires": 3,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-3",
+    "name": "TRIG/THRESH",
+    "wires": 2,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-4",
+    "name": "CTRL",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-5",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-6",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-7",
+    "name": "DISCH",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-8",
+    "name": "OUT",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   }
+  ],
+  "stats": {
+   "wires": 7,
+   "jumpers": 7,
+   "solderPaths": 0,
+   "leads": 0,
+   "cuts": 6,
+   "bends": 0,
+   "crossings": 0,
+   "hidden": 0,
+   "length": 21,
+   "connections": 6,
+   "made": 6,
+   "ms": 0,
+   "tries": 1
+  }
+ },
+ "stripboard-thorough": {
+  "wires": [
+   {
+    "from": [
+     8,
+     4
+    ],
+    "to": [
+     8,
+     6
+    ],
+    "color": "#1e293b",
+    "width": 4
+   },
+   {
+    "from": [
+     9,
+     6
+    ],
+    "to": [
+     9,
+     11
+    ],
+    "color": "#1e293b",
+    "width": 4
+   },
+   {
+    "from": [
+     15,
+     3
+    ],
+    "to": [
+     15,
+     6
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     10,
+     3
+    ],
+    "to": [
+     10,
+     9
+    ],
+    "color": "#ef4444",
+    "width": 4
+   },
+   {
+    "from": [
+     15,
+     10
+    ],
+    "to": [
+     15,
+     8
+    ],
+    "color": "#10b981",
+    "width": 4
+   },
+   {
+    "from": [
+     8,
+     10
+    ],
+    "to": [
+     8,
+     7
+    ],
+    "color": "#10b981",
+    "width": 4
+   }
+  ],
+  "cuts": [
+   [
+    6,
+    3
+   ],
+   [
+    12,
+    6
+   ],
+   [
+    12,
+    7
+   ],
+   [
+    12,
+    8
+   ],
+   [
+    12,
+    9
+   ]
+  ],
+  "nets": [
+   {
+    "id": "net-1",
+    "name": "GND",
+    "wires": 2,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-2",
+    "name": "VCC",
+    "wires": 2,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-3",
+    "name": "TRIG/THRESH",
+    "wires": 2,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-4",
+    "name": "CTRL",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-5",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-6",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-7",
+    "name": "DISCH",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-8",
+    "name": "OUT",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   }
+  ],
+  "stats": {
+   "wires": 6,
+   "jumpers": 6,
+   "solderPaths": 0,
+   "leads": 0,
+   "cuts": 5,
+   "bends": 0,
+   "crossings": 0,
+   "hidden": 0,
+   "length": 21,
+   "connections": 6,
+   "made": 6,
+   "ms": 0,
+   "tries": 10
+  }
+ },
+ "breadboard-fast": {
+  "wires": [
+   {
+    "from": [
+     14,
+     14
+    ],
+    "to": [
+     14,
+     17
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     10,
+     17
+    ],
+    "to": [
+     10,
+     14
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     23,
+     17
+    ],
+    "to": [
+     23,
+     14
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     10,
+     10
+    ],
+    "to": [
+     10,
+     7
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     10,
+     6
+    ],
+    "to": [
+     8,
+     6
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     8,
+     3
+    ],
+    "to": [
+     8,
+     1
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     3,
+     1
+    ],
+    "to": [
+     3,
+     3
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     12,
+     1
+    ],
+    "to": [
+     12,
+     3
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     11,
+     11
+    ],
+    "to": [
+     15,
+     11
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     11,
+     10
+    ],
+    "to": [
+     11,
+     7
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     11,
+     6
+    ],
+    "to": [
+     16,
+     6
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     16,
+     4
+    ],
+    "to": [
+     21,
+     4
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     14,
+     3
+    ],
+    "to": [
+     14,
+     0
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     9,
+     0
+    ],
+    "to": [
+     9,
+     3
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     18,
+     0
+    ],
+    "to": [
+     18,
+     3
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     18,
+     7
+    ],
+    "to": [
+     18,
+     10
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     17,
+     12
+    ],
+    "to": [
+     18,
+     12
+    ],
+    "color": "#ef4444",
+    "width": 5
+   }
+  ],
+  "cuts": [],
+  "nets": [
+   {
+    "id": "net-1",
+    "name": "GND",
+    "wires": 8,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-2",
+    "name": "TRIG/THRESH",
+    "wires": 4,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-3",
+    "name": "OUT",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-4",
+    "name": "VCC",
+    "wires": 5,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-5",
+    "name": "DISCH",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-6",
+    "name": "CTRL",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-7",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-8",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   }
+  ],
+  "stats": {
+   "wires": 17,
+   "jumpers": 17,
+   "solderPaths": 0,
+   "leads": 0,
+   "cuts": 0,
+   "bends": 0,
+   "crossings": 0,
+   "hidden": 0,
+   "length": 50,
+   "connections": 14,
+   "made": 14,
+   "ms": 0,
+   "tries": 1
+  }
+ },
+ "breadboard-thorough": {
+  "wires": [
+   {
+    "from": [
+     14,
+     14
+    ],
+    "to": [
+     14,
+     17
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     10,
+     17
+    ],
+    "to": [
+     10,
+     14
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     23,
+     17
+    ],
+    "to": [
+     23,
+     14
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     10,
+     10
+    ],
+    "to": [
+     10,
+     7
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     10,
+     6
+    ],
+    "to": [
+     8,
+     6
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     8,
+     3
+    ],
+    "to": [
+     8,
+     1
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     3,
+     1
+    ],
+    "to": [
+     3,
+     3
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     12,
+     1
+    ],
+    "to": [
+     12,
+     3
+    ],
+    "color": "#1e293b",
+    "width": 5
+   },
+   {
+    "from": [
+     11,
+     11
+    ],
+    "to": [
+     15,
+     11
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     11,
+     10
+    ],
+    "to": [
+     11,
+     7
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     11,
+     6
+    ],
+    "to": [
+     16,
+     6
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     16,
+     4
+    ],
+    "to": [
+     21,
+     4
+    ],
+    "color": "#10b981",
+    "width": 5
+   },
+   {
+    "from": [
+     14,
+     3
+    ],
+    "to": [
+     14,
+     0
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     9,
+     0
+    ],
+    "to": [
+     9,
+     3
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     18,
+     0
+    ],
+    "to": [
+     18,
+     3
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     18,
+     7
+    ],
+    "to": [
+     18,
+     10
+    ],
+    "color": "#ef4444",
+    "width": 5
+   },
+   {
+    "from": [
+     17,
+     12
+    ],
+    "to": [
+     18,
+     12
+    ],
+    "color": "#ef4444",
+    "width": 5
+   }
+  ],
+  "cuts": [],
+  "nets": [
+   {
+    "id": "net-1",
+    "name": "GND",
+    "wires": 8,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-2",
+    "name": "TRIG/THRESH",
+    "wires": 4,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-3",
+    "name": "OUT",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-4",
+    "name": "VCC",
+    "wires": 5,
+    "status": "routed",
+    "missing": 0
+   },
+   {
+    "id": "net-5",
+    "name": "DISCH",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-6",
+    "name": "CTRL",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-7",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   },
+   {
+    "id": "net-8",
+    "wires": 0,
+    "status": "already",
+    "missing": 0
+   }
+  ],
+  "stats": {
+   "wires": 17,
+   "jumpers": 17,
+   "solderPaths": 0,
+   "leads": 0,
+   "cuts": 0,
+   "bends": 0,
+   "crossings": 0,
+   "hidden": 0,
+   "length": 50,
+   "connections": 14,
+   "made": 14,
+   "ms": 0,
+   "tries": 10
+  }
+ }
+}

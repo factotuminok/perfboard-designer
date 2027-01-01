@@ -10,8 +10,8 @@ export interface SketchDownload {
   data: string | Uint8Array;
 }
 
-/** `project`: what the project is called, `ref` the part's. */
-export function sketchDownload({code, files}: Program, project: string, ref: string): SketchDownload {
+/** `project`: what the project is called, `ref` the part's; `when` stamps the files of a zip (now, unless given). */
+export function sketchDownload({code, files}: Program, project: string, ref: string, when?: Date): SketchDownload {
   const title = project.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
   const base = `${title || "sketch"}_${ref.replace(/[^A-Za-z0-9]+/g, "")}`;
   let name = base;
@@ -19,5 +19,5 @@ export function sketchDownload({code, files}: Program, project: string, ref: str
   for (let suffix = 2; taken.has(`${name.toLowerCase()}.ino`); suffix++) name = `${base}_${suffix}`;
   if (!files?.length) return {name: `${name}.ino`, type: "text/plain", data: code};
   const all = new Map([[`${name}/${name}.ino`, code], ...files.map(file => [`${name}/${file.name}`, file.code] as const)]);
-  return {name: `${name}.zip`, type: "application/zip", data: zipped(all)};
+  return {name: `${name}.zip`, type: "application/zip", data: zipped(all, when)};
 }

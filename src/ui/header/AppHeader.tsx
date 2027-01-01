@@ -29,11 +29,12 @@ import {showBoardView} from "../../features/board-style";
 import {useEditor} from "../hooks/use-editor";
 import {toggleBuildMode} from "../../features/build-mode";
 import {BuildState} from "../../state/BuildState";
+import {BoardState} from "../../state/BoardState";
 import {importNetlistFromFile, importSources} from "../integrations/import-netlist";
 import {WorkspaceSwitch} from "./WorkspaceSwitch";
 import {SimulateButton} from "../simulation/SimulateButton";
 import {ProgramButton} from "../program/ProgramButton";
-import {toggleSimulation} from "../../features/simulation/simulate-mode";
+import {canSimulateHere, toggleSimulation} from "../../features/simulation/simulate-mode";
 import {SimulationState} from "../../features/simulation/simulation-state";
 import {SchematicState} from "../../state/SchematicState";
 import {WorkspaceState} from "../../state/WorkspaceState";
@@ -42,6 +43,9 @@ import {showWorkspace} from "../../features/schematic/workspace";
 import {switchLayout} from "../../features/layouts";
 import {LayoutState} from "../../state/LayoutState";
 import type {LayoutKind} from "../../project-file/layouts";
+import {PCB_MENU_LABELS, type PcbMenuKind, pcbMenuHandlers} from "./pcb-menu";
+import {useFabMenu} from "../dialogs/use-fab-menu";
+import {useEtchMenu} from "../dialogs/use-etch-menu";
 
 // Picks a project file and opens it as a new project, named after the file.
 export async function importProjectFromFile() {
@@ -89,7 +93,8 @@ export function AppHeader() {
               <MenuItem onClick={() => void downloadAsSvg()}>Download SVG</MenuItem>
               <SchematicDownloads/>
               <MenuItem onClick={() => openDialog({kind: "export-pdf"})}>Export PDF...</MenuItem>
-              <MenuItem onClick={openVideoDialog}>Make Video...</MenuItem>
+              <PcbMenuItems/>
+              <MakeVideoMenuItem/>
               <MenuDivider/>
               <MenuItem onClick={() => openDialog({kind: "part-list"})}>Component List...</MenuItem>
               <MenuDivider/>
@@ -172,7 +177,29 @@ function SchematicDownloads() {
   );
 }
 
-// The project's sides: the schematic, the breadboard, the board, or the schematic beside one of them.
+// Etch and export need a PCB. The preview can also open an unrelated set of files.
+const PCB_MENU_KINDS: PcbMenuKind[] = ["etch", "fab"];
+
+function PcbMenuItems() {
+  const handlers = useStore(pcbMenuHandlers, state => state.handlers);
+  useFabMenu();
+  useEtchMenu();
+  return (
+    <>
+      {PCB_MENU_KINDS.map(kind => {
+        const handler = handlers[kind];
+        return handler && <MenuItem key={kind} onClick={handler}>{PCB_MENU_LABELS[kind]}</MenuItem>;
+      })}
+      <MenuItem onClick={() => openDialog({kind: "fab-preview"})}>{PCB_MENU_LABELS["fab-preview"]}</MenuItem>
+    </>
+  );
+}
+
+function MakeVideoMenuItem() {
+  return <MenuItem onClick={openVideoDialog}>Make Video...</MenuItem>;
+}
+
+// The project's sides: the schematic, the breadboard, the board, the PCB, or the schematic beside one of them.
 function WorkspaceMenuItems() {
   const layout = useEditor(() => WorkspaceState.layout);
   const built = useEditor(() => LayoutState.active);
@@ -185,8 +212,9 @@ function WorkspaceMenuItems() {
       <MenuCheckbox id="showSchematicMenuBtn" checked={layout === "schematic"} onClick={() => showWorkspace("schematic")}>Schematic</MenuCheckbox>
       <MenuCheckbox id="showBreadboardMenuBtn" checked={layout === "board" && built === "breadboard"} onClick={() => showBuild("breadboard")}>Breadboard</MenuCheckbox>
       <MenuCheckbox id="showBoardMenuBtn" checked={layout === "board" && built === "board"} onClick={() => showBuild("board")}>Board</MenuCheckbox>
+      <MenuCheckbox id="showPcbMenuBtn" checked={layout === "board" && built === "pcb"} onClick={() => showBuild("pcb")}>PCB</MenuCheckbox>
       <MenuCheckbox id="showSplitMenuBtn" checked={layout === "split"} onClick={() => showWorkspace("split")}>
-        Schematic and {built === "breadboard" ? "Breadboard" : "Board"} Side by Side
+        Schematic and {built === "breadboard" ? "Breadboard" : built === "pcb" ? "PCB" : "Board"} Side by Side
       </MenuCheckbox>
     </>
   );
@@ -199,12 +227,20 @@ function Board3dMenuItem() {
 
 function BuildModeMenuItem() {
   const building = useEditor(() => BuildState.on);
+  const breadboard = useEditor(() => BoardState.isBreadboard);
+  if (breadboard) return null;
   return <MenuCheckbox id="toggleBuildModeBtn" checked={building} onClick={toggleBuildMode}>Build Mode</MenuCheckbox>;
 }
 
 function SimulateMenuItem() {
   const on = useEditor(() => SimulationState.on);
+  const possible = useEditor(() => canSimulateHere());
+  if (!possible) return null;
   return <MenuCheckbox id="toggleSimulationBtn" checked={on} onClick={toggleSimulation}>Simulate the Circuit</MenuCheckbox>;
+}
+
+function Viewer3dMenuItem() {
+  return <MenuItem onClick={() => void open3dView()}>3D Viewer (Full Window)</MenuItem>;
 }
 
 function ViewMenu({control}: {control: MenuControl}) {
@@ -216,7 +252,7 @@ function ViewMenu({control}: {control: MenuControl}) {
       <MenuDivider/>
       <MenuItem id="toggleFullscreenBtn" onClick={toggleFocusMode}>{focusMode ? "Exit Fullscreen" : "Fullscreen"}</MenuItem>
       <Board3dMenuItem/>
-      <MenuItem onClick={() => void open3dView()}>3D Viewer (Full Window)</MenuItem>
+      <Viewer3dMenuItem/>
       <SimulateMenuItem/>
       <BuildModeMenuItem/>
       <MenuDivider/>

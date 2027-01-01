@@ -3,8 +3,10 @@ import {GridPos} from "./grid";
 import {ProjectFile} from "./project-file";
 import {partPins} from "./pin-positions";
 import {PartKind} from "./part-refs";
-import {isSolderPath, legsMeet, solderPathHoles, wireLegs} from "./wire-path";
+import {isSolderPath, isTrace, legsMeet, solderPathHoles, wireLegs} from "./wire-path";
 import {breadboardHole, breadboardStrips} from "./breadboard";
+import {isBreadboardBoard, isPcbBoard} from "./board-kinds";
+import {copperJoins, pcbCopper, traceNode, viaNode} from "./pcb/pcb-copper";
 
 // Which pins are connected to which: the board's nets, worked out from a project file and nothing
 // else, so the editor (from its save snapshot) and any program reading the same file always agree.
@@ -15,7 +17,11 @@ import {breadboardHole, breadboardStrips} from "./breadboard";
 // it touches; things in the same hole are joined (one pad); on a stripboard every hole along a
 // strip is joined up to the next cut; on a breadboard every hole of a strip of five, and of a rail,
 // is joined by its contacts (breadboard.ts). A cut hole has no copper, so whatever is in it
-// connects to nothing there, and nor does anything where a breadboard has no hole.
+// connects to nothing there, and nor does anything where a breadboard has no hole. On an etched PCB a
+// trace (a wire of kind "trace") is copper: it joins whatever copper touches it on its own side, a pad, a
+// via or another trace, by overlap (pcb/copper.ts), not where centre lines meet; a pad or a via is on both
+// sides, so it joins a top trace to a bottom one, and a top trace over a place with no pad joins nothing. A
+// jumper on a PCB is a link between two holes, joined at its ends as anywhere.
 
 export interface NetPin {
   ref: string;
@@ -46,6 +52,8 @@ export interface Net {
   pins: NetPin[];
   // Indexes into the project's wires.
   wires: number[];
+  // A PCB's vias on the net, by their place in the board's `vias`: only those joined to something.
+  vias?: number[];
   // Holes with a pin, a wire end or a solder path on the net (not every hole along its strips).
   holes: GridPos[];
 }
@@ -118,7 +126,7 @@ export function computeNets(project: ProjectFile): Netlist {
   const cuts = new Set(panelCuts(board).map(key));
   // A breadboard's places with no hole (its channel, its margins…) hold nothing: as a cut hole,
   // what's put there joins nothing.
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (let col = 0; col < board.cols; col++) {
       for (let row = 0; row < board.rows; row++) if (!breadboardHole(board, [col, row])) cuts.add(key([col, row]));
     }
@@ -155,7 +163,7 @@ export function computeNets(project: ProjectFile): Netlist {
   }
 
   // A breadboard's contacts: each column's two strips of five holes, and each rail.
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (const strip of breadboardStrips(board)) {
       for (let i = 1; i < strip.length; i++) union(key(strip[i - 1]), key(strip[i]));
     }
@@ -164,6 +172,11 @@ export function computeNets(project: ProjectFile): Netlist {
   // A solder path is a node of its own, joined to each of its holes but cut ones.
   const solderHoles = project.wires.map(wire => isSolderPath(wire) ? solderPathHoles(wire).filter(at => !cuts.has(key(at))) : []);
   const wireNodes = project.wires.map((wire, i) => {
+    if (isTrace(wire)) {
+      const node = traceNode(i);
+      parent.set(node, node);
+      return node;
+    }
     if (isSolderPath(wire)) {
       const node = `solder#${i}`;
       parent.set(node, node);
@@ -182,6 +195,9 @@ export function computeNets(project: ProjectFile): Netlist {
       if (touch) union(wireNodes[solderPaths[a].i], wireNodes[solderPaths[b].i]);
     }
   }
+
+  // A PCB's copper: what touches on a side is joined (a pad or via, on both sides, joins them).
+  if (isPcbBoard(board)) for (const [a, b] of copperJoins(pcbCopper(project))) union(a, b);
 
   const pinNodes = boardPins(project).map(pin => ({pin, node: nodeAt(pin.at)}));
 
@@ -206,8 +222,13 @@ export function computeNets(project: ProjectFile): Netlist {
   project.wires.forEach((wire, i) => {
     const net = netFor(wireNodes[i]);
     net.wires.push(i);
-    for (const at of isSolderPath(wire) ? solderHoles[i] : [wire.from, wire.to]) addHole(net, at);
+    for (const at of isSolderPath(wire) ? solderHoles[i] : isTrace(wire) ? [] : [wire.from, wire.to]) addHole(net, at);
   });
+  if (isPcbBoard(board)) {
+    board.vias.forEach((_, i) => {
+      if (parent.has(viaNode(i))) (netFor(viaNode(i)).vias ??= []).push(i);
+    });
+  }
 
   const nets = [...byRoot.values()];
   for (const net of nets) {
@@ -216,7 +237,9 @@ export function computeNets(project: ProjectFile): Netlist {
     if (name) net.name = name;
   }
   const rank = (net: Net) => !net.pins.length ? 2 : isPowerNet(net) ? 0 : 1;
-  nets.sort((a, b) => rank(a) - rank(b) || (a.pins.length && b.pins.length ? comparePins(a.pins[0], b.pins[0]) : a.wires[0] - b.wires[0]));
+  // Nets of wires alone by their first wire, then nets of vias alone (a PCB's) by their first via.
+  const first = (net: Net) => net.wires[0] ?? Number.MAX_SAFE_INTEGER / 2 + (net.vias?.[0] ?? 0);
+  nets.sort((a, b) => rank(a) - rank(b) || (a.pins.length && b.pins.length ? comparePins(a.pins[0], b.pins[0]) : first(a) - first(b)));
 
   return {
     nets,

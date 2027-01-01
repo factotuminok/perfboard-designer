@@ -1,0 +1,21 @@
+{
+  "code-lock.json": "358e127ea3ad102e3aa2e935c57a23aeebc05bd7502e2e800de5c668518aba6b",
+  "converter-lab.json": "f05e5aeba8a6f2d1298d881f436aa62076f0c3da5e60a3b3240f767651544f3d",
+  "electronic-dice.json": "1f8062403a5b401480206e5fb382621dfcfba7353eb7eb858122c07f27797dd9",
+  "led-chase.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "led-thermometer.json": "1f200815859152d082ee2f343953046ff6ef12c5353d770269957280c95d97af",
+  "light-theremin.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "music-box-full.json": "dcdf3cc60f4b87bb90b9ffe8ed3254def9d7ed5ce509d6515ec8dfb82a5c12f3",
+  "music-box.json": "1a78b73189d86af0ea16778cb102d41d20ee85fcc470e3302b1fb227f8110d5a",
+  "night-light.json": "28402a337a6b24467d5a474c79b43ec65ce3269b5417e23fa6e9381028c2a162",
+  "pcb-555-blinker.json": "871dfcc08d9f24d7676b5e7e31f684bd1f58db6aab39698392acb3f62258884b",
+  "perfboard-555-blinker.json": "871dfcc08d9f24d7676b5e7e31f684bd1f58db6aab39698392acb3f62258884b",
+  "police-lights.json": "1b8c293fc61e60a0920ecd20db6c92ac6ee29c6762c9b05143a8a5117d8b93db",
+  "punk-console.json": "7028f21f074e626f4779c6949cce77531f1ce14cac1b06b2b96d2e7d8c6cf730",
+  "quiz-buzzer.json": "c7b58d4e7ff063ac6127e7e55c2305d5fde0ea977ac47576cc8b91ead0f81334",
+  "relay-starter.json": "5240ecb2bca73ec95fd3be4ecf2f0365ff08516196e2a9e3721e25254f7ee9b8",
+  "rgb-mixer.json": "526e845bdeba2997adffe9eb678896388d2988e54f5c796e14a99ba12189a950",
+  "stripboard-555-blinker.json": "9d114c96882729e6a6972e821468e060c4707de841b65a57deaeb8c9c0821b8a",
+  "traffic-light.json": "e0015645a8c381c132f5f8b2f1005edea23f00281d9154412dbcc569b4e890f5",
+  "wifi-weather-station.json": "05813218b9d3ca558a2284b87d9b657231d9f330a6e0de0841e70c50c60cb51e"
+}

@@ -6,7 +6,7 @@ import {ProjectFile} from "./project-file";
 import {Box, partPins, PartPins, PlacedPin} from "./pin-positions";
 import {isFemaleHeader, pluggedParts} from "./plugged-parts";
 import {isInWorkspace, isOnBoard, offBoardSpace, straddlesEdge} from "./off-board";
-import {isBottomWire, isSolderPath, solderPathHoles, WireLeg, wireLegs, wirePoints} from "./wire-path";
+import {isBottomWire, isSolderPath, isTrace, solderPathHoles, WireLeg, wireLegs, wirePoints} from "./wire-path";
 import {isLead, wireFittings} from "./wire-fittings";
 import {layoutProjectWires} from "./wire-crossings";
 import {RailLevel, ShortedRails, shortedRails, supplyRails} from "./rails";
@@ -17,6 +17,9 @@ import {CUSTOM_PART_ID, footprintCorrection} from "../parts/custom-parts";
 import {smdPackageOf} from "../parts/component-definitions";
 import {smdPadsFit} from "../parts/smd-packages";
 import {needsEsp32WidthCheck} from "../parts/dev-boards";
+import {isBreadboardBoard, isDrilledBoard, isPcbBoard} from "./board-kinds";
+import {checkPcb, tracedHoles} from "./pcb/pcb-checks";
+import type {CopperPlace, CopperSide} from "./pcb/pcb-copper";
 
 // Every check of a board, in one place: what's wrong with it, or worth a look, from a project file
 // and its nets alone, like the nets themselves. The editor's Nets panel, the project PDF and the
@@ -29,7 +32,11 @@ import {needsEsp32WidthCheck} from "../parts/dev-boards";
 // - A warning is a likely mistake: a short, a part shorted out or in backwards, pins and wires
 //   connected to nothing, duplicate wires.
 // - A note is worth a look but often meant: a wire passing over a pin it doesn't join, a strip
-//   joining a part's own pins, wires crossing.
+//   joining a part's own pins, wires crossing, a trace under a part.
+//
+// An etched PCB's copper is checked too (pcb/pcb-checks.ts): its traces are wires of kind "trace", joined
+// by overlap, so the checks that treat a wire as a jumper between two holes (a duplicate, an end in an
+// empty hole, a wire under a chip, a wire over a pin) leave traces out.
 //
 // The checks that need the file as written, not as read (entries the reader left out, version
 // fields, an agent's expected nets), are the MCP server's own.
@@ -99,9 +106,30 @@ export type BoardProblem = {level: CheckLevel} & (
   | {kind: "stray-wires"; wires: number[]; pin?: NetPin}
   | ({kind: "rails-shorted"} & ShortedRails)
   | {kind: "backwards"; warning: PolarityWarning}
+  // Etched PCB (pcb/pcb-checks.ts): copper of two nets on one `side` closer (`gap` mm) than the board's
+  // `clearance` but not touching; a top trace on a pin that can't be soldered from the top, a chip's
+  // (`reason: "chip"`), another part's that sits on its pads (`"part"`) or a body over its hole (`"covered"`, `by`
+  // that part); a trace under a part's body (`metal`: a body of metal, a warning).
+  | {kind: "trace-clearance"; side: CopperSide; a: CopperPlace; b: CopperPlace; gap: number; clearance: number}
+  | {kind: "top-trace-unsolderable"; wire: number; ref: string; pin: number; at: GridPos; reason: "chip" | "part" | "covered"; by?: string}
+  | {kind: "trace-under-part"; wire: number; ref: string; metal: boolean}
 );
 
 export type ProblemKind = BoardProblem["kind"];
+
+// Every kind of problem, for whatever has to word each one (the wordings are exhaustive switches over the
+// kind, and a kind left out here fails to compile).
+const KINDS: Record<ProblemKind, true> = {
+  "custom-without-spec": true, "unknown-part": true, "esp32-header-width": true, "footprint-outdated": true, "across-edge": true,
+  "pin-off-board": true, "leads-in-one-hole": true, "smd-span": true, "smd-no-pads": true, "hole-shared": true, "parts-overlap": true,
+  "smd-pad-shared": true, "zero-length-wire": true, "duplicate-wire": true, "wire-end-on-pin": true, "wire-under-ic": true,
+  "wire-end-loose": true, "socket-taken": true, "pin-plugged-twice": true, "pin-in-cut": true, "wire-end-in-cut": true,
+  "strip-joins-pins": true, "pin-no-hole": true, "wire-end-no-hole": true, "hole-crowded": true, "rail-marked-other": true,
+  "wire-over-pin": true, "wire-over-wire-end": true, "wires-cross": true, "part-shorted": true, "loose-pins": true,
+  "stray-wires": true, "rails-shorted": true, "backwards": true, "trace-clearance": true, "top-trace-unsolderable": true,
+  "trace-under-part": true,
+};
+export const PROBLEM_KINDS = Object.keys(KINDS) as ProblemKind[];
 
 // An IC pin marked as not connected inside: "NC", "N.C.", "N/C".
 const NO_CONNECT = /^N\.?\/?C\.?$/i;
@@ -129,10 +157,10 @@ export function checkBoard(project: ProjectFile, netlist: Netlist = computeNets(
   checkParts(board);
   checkHoles(board);
   checkWireEnds(board);
-  if (project.board.type !== "breadboard") checkDipClearance(board);
+  if (isDrilledBoard(project.board)) checkDipClearance(board);
   checkPlugs(board);
   if (project.board.type === "stripboard" || project.board.panels?.some(p => p.type === "stripboard")) checkStrips(board);
-  if (project.board.type === "breadboard") checkBreadboard(board);
+  if (isBreadboardBoard(project.board)) checkBreadboard(board);
   checkWiresOverHoles(board);
   // A part with both leads in one hole is shorted out by it, said already.
   const oneHole = new Set(board.problems.flatMap(problem => problem.kind === "leads-in-one-hole" ? [problem.ref] : []));
@@ -143,6 +171,7 @@ export function checkBoard(project: ProjectFile, netlist: Netlist = computeNets(
   checkStrayWires(board, loose);
   for (const short of shortedRails(project, netlist)) board.problems.push({level: "warning", kind: "rails-shorted", ...short});
   for (const warning of polarityWarnings(project, netlist)) board.problems.push({level: "warning", kind: "backwards", warning});
+  checkPcb(project, parts, board.holes, netlist, board.problems);
   return board.problems;
 }
 
@@ -208,6 +237,14 @@ export function problemPlaces(problem: BoardProblem, project: ProjectFile): {hol
     return {holes: [], wires: problem.wires};
   case "backwards":
     return {holes: problem.warning.ends.map(end => end.at), wires: []};
+  case "trace-clearance": {
+    const places = [problem.a, problem.b];
+    return {holes: places.flatMap(place => "at" in place ? [place.at] : []), wires: places.flatMap(place => "wire" in place ? [place.wire] : [])};
+  }
+  case "top-trace-unsolderable":
+    return {holes: [problem.at], wires: [problem.wire]};
+  case "trace-under-part":
+    return {holes: pinsOf(problem.ref), wires: [problem.wire]};
   }
 }
 
@@ -258,7 +295,7 @@ function checkParts({project, parts, problems}: Board) {
     // across its edge is said already), nor on a breadboard.
     const pads = [part.from, part.to];
     const offPads = space > 0 && pads.every(at => isInWorkspace(board, at) && !isOnBoard(board, at));
-    if (smd && (board.type === "breadboard" || offPads)) problems.push({level: "error", kind: "smd-no-pads", ref: part.ref, breadboard: board.type === "breadboard"});
+    if (smd && (isBreadboardBoard(board) || offPads)) problems.push({level: "error", kind: "smd-no-pads", ref: part.ref, breadboard: isBreadboardBoard(board)});
   }
 }
 
@@ -293,7 +330,7 @@ function checkHoles({project, parts, holes, plugged, problems}: Board) {
     const outside = part?.pins.filter(pin => !sockets.has(holeKey(pin.at))) ?? [];
     if (part) told.add(part.ref);
     // A breadboard's contact holds one lead: two can't share it.
-    const leadsOnly = project.board.type !== "breadboard" && users.every(u => !u.user.body && u.part.kind === "standard-component");
+    const leadsOnly = isDrilledBoard(project.board) && users.every(u => !u.user.body && u.part.kind === "standard-component");
     const [c, r] = hole.split(",").map(Number);
     problems.push({
       level: leadsOnly ? "warning" : "error", kind: "hole-shared", at: [c, r], users: users.map(u => u.user),
@@ -354,20 +391,30 @@ function checkCopperSide(at: GridPos, users: {part: PartPins; user: HoleUser}[],
 // board) ending in an empty hole. A solder path joins all its holes, so only the first two apply to
 // it (the nets show one joining nothing).
 function checkWireEnds({project, parts, plugged, problems, badEnds}: Board) {
-  const access = project.board.type === "breadboard" ? undefined : topPinAccess(project, parts, plugged);
+  const access = isBreadboardBoard(project.board) ? undefined : topPinAccess(project, parts, plugged);
   const fittings = wireFittings(project);
   const pinHoles = new Set(parts.flatMap(part => part.pins.map(pin => holeKey(pin.at))));
+  const traced = isPcbBoard(project.board) ? tracedHoles(project) : new Set<string>();
   const wireConnections = new Map<string, number>();
   for (const wire of project.wires) {
     const connectedHoles = isSolderPath(wire) ? solderPathHoles(wire) : [wire.from, wire.to];
     for (const hole of connectedHoles) wireConnections.set(holeKey(hole), (wireConnections.get(holeKey(hole)) ?? 0) + 1);
   }
-  const alone = project.board.type === "breadboard" && singleContact(project.board, [
+  const alone = isBreadboardBoard(project.board) && singleContact(project.board, [
     ...parts.flatMap(part => part.pins.map(pin => pin.at)), ...project.wires.flatMap(wire => [wire.from, wire.to]),
   ]);
   // The first wire between each pair of holes, either way round.
   const runs = new Map<string, number>();
   project.wires.forEach((wire, i) => {
+    // A trace is copper that joins by overlap, between places on the half grid: it may have no two holes, and
+    // one end in empty board is nothing to say here (the nets show a trace that joins nothing). Only one of no length.
+    if (isTrace(wire)) {
+      if (wirePoints(wire).every(at => sameHole(at, wire.from))) {
+        problems.push({level: "error", kind: "zero-length-wire", wire: i, at: wire.from});
+        badEnds.add(i);
+      }
+      return;
+    }
     if (sameHole(wire.from, wire.to)) {
       problems.push({level: "error", kind: "zero-length-wire", wire: i, at: wire.from});
       badEnds.add(i);
@@ -384,7 +431,7 @@ function checkWireEnds({project, parts, plugged, problems, badEnds}: Board) {
         problems.push({level: pin.thin ? "note" : "warning", kind: "wire-end-on-pin", wire: i, at: end, ref: pin.ref, pin: pin.pin, bottomHeader: pin.bottomHeader});
       }
       // On a breadboard, an end in a strip (or rail) with nothing else on it.
-      if (project.board.type === "breadboard" && isOnBoard(project.board, end)) {
+      if (isBreadboardBoard(project.board) && isOnBoard(project.board, end)) {
         if (alone && alone(end)) {
           problems.push({level: "warning", kind: "wire-end-loose", wire: i, at: end, offBoard: false});
           badEnds.add(i);
@@ -392,7 +439,10 @@ function checkWireEnds({project, parts, plugged, problems, badEnds}: Board) {
         continue;
       }
       const surface = project.board.panels ? panelAt(project.board.panels, end)?.type : project.board.type;
-      if ((surface === "perfboard" || !isOnBoard(project.board, end)) && !pinHoles.has(holeKey(end)) && (wireConnections.get(holeKey(end)) ?? 0) < 2) {
+      // On a PCB a link's end is a lead in a hole with a pad: loose when nothing else is in that hole or
+      // touches its copper.
+      if ((surface === "perfboard" || isPcbBoard(project.board) || !isOnBoard(project.board, end)) && !pinHoles.has(holeKey(end))
+        && (wireConnections.get(holeKey(end)) ?? 0) < 2 && !traced.has(holeKey(end))) {
         problems.push({level: "warning", kind: "wire-end-loose", wire: i, at: end, offBoard: !isOnBoard(project.board, end)});
         badEnds.add(i);
       }
@@ -423,7 +473,7 @@ function checkDipClearance({project, parts, holes, problems}: Board) {
   const chips = parts.filter(part => part.dip && part.pins.every(pin => isOnBoard(project.board, pin.at)));
   if (!chips.length) return;
   project.wires.forEach((wire, i) => {
-    if (isSolderPath(wire) || isBottomWire(wire) || sameHole(wire.from, wire.to)) return;
+    if (isSolderPath(wire) || isTrace(wire) || isBottomWire(wire) || sameHole(wire.from, wire.to)) return;
     // A lead to the case hangs above the board. Only its landing needs clearance.
     const lead = isLead(wire, project.board);
     const points = lead ? [wire.from, wire.to] : wirePoints(wire);
@@ -509,7 +559,7 @@ function checkStrips({project, parts, nets, problems, badEnds}: Board) {
 // side of it (a note: it works, but reads wrong to whoever builds it).
 function checkBreadboard({project, parts, nets, holes, plugged, problems, badEnds}: Board) {
   const {board} = project;
-  if (board.type !== "breadboard") return;
+  if (!isBreadboardBoard(board)) return;
   const noHole = (at: GridPos) => isOnBoard(board, at) && !breadboardHole(board, at);
   for (const part of parts) {
     for (const pin of part.pins) if (noHole(pin.at)) problems.push({level: "error", kind: "pin-no-hole", ref: part.ref, pin: pin.pin, at: pin.at});
@@ -564,7 +614,7 @@ function checkBreadboard({project, parts, nets, holes, plugged, problems, badEnd
 // often meant: notes. A breadboard's jumpers are loose, arching over whatever is plugged in between
 // their ends, so there only a bend on a taken hole is worth a look: it's drawn as if it went in.
 function checkWiresOverHoles({project, parts, nets, problems}: Board) {
-  const loose = project.board.type === "breadboard";
+  const loose = isBreadboardBoard(project.board);
   // Surface-mount parts' pads are on the copper side: only a wire there passes over them.
   const onCopper = new Set(parts.flatMap(part => part.side === "bottom" ? [part.ref] : []));
   const pinsIn = new Map<string, NetPin[]>();

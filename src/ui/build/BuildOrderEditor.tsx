@@ -147,7 +147,7 @@ function EditItem({guide, item, index, part, onDrop, onDragging}: EditItemProps)
       onDrop={onDrop}>
       <span className="build-grip" aria-hidden="true"><Icon name="grip"/></span>
       <span className="build-item-icon" aria-hidden="true">
-        {part?.icon ? <img src={part.icon} alt=""/> : <Icon name={item.kind === "cut" ? "cut" : item.kind === "test" ? "check" : item.kind === "wire" ? "wire" : "chip"}/>}
+        {part?.icon ? <img src={part.icon} alt=""/> : <Icon name={item.kind === "cut" ? "cut" : item.kind === "test" ? "check" : item.kind === "wire" ? "wire" : item.kind === "etch" ? "pcb" : item.kind === "via" ? "via" : "chip"}/>}
       </span>
       <span className="build-item-text">
         <span className="build-item-line"><strong>{text?.name}</strong><span className="build-item-what">{text?.what}</span></span>

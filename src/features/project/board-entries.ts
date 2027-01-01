@@ -66,8 +66,11 @@ export function partFromEntry(saved: PartEntry, dotAt: (at: GridPos) => IDot): P
 // The wire an entry describes.
 export function lineFromWire(wire: SavedWire, dotAt: (at: GridPos) => IDot): ILine {
   return {
-    start: dotAt(wire.from), end: dotAt(wire.to),
+    // A trace's ends may lie between holes, as a jumper's bends do.
+    start: wireDotAt(wire.from, dotAt), end: wireDotAt(wire.to, dotAt),
     ...(wire.via ? {via: wire.via.map(at => wireDotAt(at, dotAt))} : {}),
-    ...(wire.kind === "solder" ? {kind: "solder" as const} : {color: wire.color, width: wire.width, ...(wire.side === "bottom" ? {side: "bottom" as const} : {})}),
+    ...(wire.kind === "solder" ? {kind: "solder" as const}
+      : wire.kind === "trace" ? {kind: "trace" as const, widthMm: wire.widthMm, ...(wire.side === "bottom" ? {side: "bottom" as const} : {})}
+        : {color: wire.color, width: wire.width, ...(wire.side === "bottom" ? {side: "bottom" as const} : {})}),
   };
 }

@@ -1,5 +1,6 @@
 import {holeName, breadboardAt, breadboardBlocks, breadboardShape, breadboardSummary, isOnBoard, partPins, ProjectFile, railColumnsText, widthAcross} from "./editor";
 import {plural} from "./text";
+import {isBreadboardBoard, isPcbBoard} from "./editor";
 
 // A project in a few words, for the top of replies.
 
@@ -8,7 +9,9 @@ export const boardSummary = (board: ProjectFile["board"]) =>
     const strips = p.type === "stripboard" ? " " + p.strips : "";
     const corner = holeName(p, [0, 0]);
     return `${p.id}${p.name ? " (" + p.name + ")" : ""} ${p.cols}×${p.rows} ${p.type}${strips}, ${p.id}:${corner} at [${p.x},${p.y}]`;
-  }).join(" / ") : board.type === "breadboard" ? breadboardName(board) : `${board.cols}×${board.rows} ${board.type}`)
+  }).join(" / ") : isBreadboardBoard(board) ? breadboardName(board)
+    : isPcbBoard(board) ? `${board.cols}×${board.rows} ${board.layers === 1 ? "single" : "double"}-sided PCB with ${board.plated ? "plated" : "unplated"} holes`
+    : `${board.cols}×${board.rows} ${board.type}`)
   + (board.offBoardSpace ? `, with ${board.offBoardSpace} holes of space round it for parts off it` : "");
 
 type Breadboard = Extract<ProjectFile["board"], {type: "breadboard"}>;
@@ -51,7 +54,7 @@ export const breadboardPlacesText = (board: Breadboard) => [breadboardNamesText(
 // Which of several breadboards each part stands on, by their letters: under "A+B" one across the two.
 export function partsByBreadboard(project: ProjectFile): Record<string, string[]> | undefined {
   const {board} = project;
-  if (board.type !== "breadboard" || !board.arrangement) return undefined;
+  if (!isBreadboardBoard(board) || !board.arrangement) return undefined;
   const on: Record<string, string[]> = Object.fromEntries(breadboardBlocks(board).map(({label}) => [label, []]));
   for (const {ref, pins} of partPins(project)) {
     const labels = new Set(pins.flatMap(pin => isOnBoard(board, pin.at) ? breadboardAt(board, pin.at)?.label ?? [] : []));

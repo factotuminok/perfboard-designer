@@ -77,7 +77,8 @@ export async function soundtrack(plan: Storyboard, take: Take | undefined, chime
     } else if (item.kind === "wire") {
       noise(from, lands - from, "bandpass", 900, 2600 + 500 * other, swell(from, ZIP * crowded, (lands - from) * 0.6, lands - from, pan), 2.5);
       click(lands, CLICK * 0.3 * crowded, 1.5 + 0.2 * other, pan);
-    } else {
+    } else if (item.kind === "via") click(lands, CLICK * 0.5 * crowded, 1.3 + 0.2 * other, pan);
+    else {
       tone(lands - 0.24, 0.24, "sawtooth", 130, 95, swell(lands - 0.24, DRILL * 0.5, 0.05, 0.24, pan));
       noise(lands - 0.24, 0.24, "bandpass", 1800, 1100, swell(lands - 0.24, DRILL, 0.06, 0.24, pan), 1.5);
     }

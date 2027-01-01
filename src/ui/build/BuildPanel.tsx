@@ -143,6 +143,8 @@ function partOf(parts: Map<string, PartInfo>, item: BuildItem): PartInfo | undef
 function itemIcon(item: BuildItem, text: BuildItemText | undefined): IconName {
   if (item.kind === "cut") return "cut";
   if (item.kind === "test") return "check";
+  if (item.kind === "etch") return "pcb";
+  if (item.kind === "via") return "via";
   if (item.kind === "wire") return text?.what.startsWith("Solder") || text?.what.startsWith("Bare") ? "solder-path" : "wire";
   return "chip";
 }

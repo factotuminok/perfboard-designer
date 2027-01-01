@@ -18,6 +18,8 @@ export const NEW_WIRE_WIDTH: Readonly<Record<BoardType, number>> = {
   perfboard: DEFAULT_WIRE_WIDTH,
   stripboard: DEFAULT_WIRE_WIDTH,
   breadboard: DEFAULT_BREADBOARD_WIRE_WIDTH,
+  // A PCB's jumper links; its traces are measured in mm (SavedWire.widthMm).
+  pcb: DEFAULT_WIRE_WIDTH,
 };
 
 // Files and API clients can also supply custom drawing widths with no known gauge.

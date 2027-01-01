@@ -29,6 +29,9 @@ import {artistFor, boardParts, onCopperSide} from "./artists";
 import {chipBody, isBoard} from "./artists/ic-package/chip-body";
 import {PAD_RADIUS, SELECTION_COLOR} from "./palette";
 import {BoardPart, PartLook} from "./artists/part-artist";
+import {isDrilledBoard, isPcbBoard} from "../project-file/board-kinds";
+import {drawPcbCopper} from "./layers/traces";
+import {drawPcbDrillsFromBelow} from "./layers/pcb-solder-side";
 
 // A whole board, drawn from its project file: the one place that knows what goes on top of what.
 
@@ -97,7 +100,8 @@ function substrates(painter: Painter, board: SavedBoard, ink: boolean, below: bo
     const {width, height} = boardSizePx(b);
     const look = ink ? inkLook(b) : boardLookFor(b, below);
     look.paintBoard(painter, b, width, height, zoom);
-    if (below) stampHoles(painter, b, look);
+    // A PCB is drilled only where a lead, a link or a via goes through (drawPcbDrillsFromBelow).
+    if (below && !isPcbBoard(b)) stampHoles(painter, b, look);
   }
   if (!board.panels) return surface(board);
   for (const p of board.panels) {
@@ -107,7 +111,7 @@ function substrates(painter: Painter, board: SavedBoard, ink: boolean, below: bo
 
 function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, ink: boolean) {
   // A breadboard has no solder side: it's never turned over.
-  if (view.solderSide && project.board.type !== "breadboard") {
+  if (view.solderSide && isDrilledBoard(project.board)) {
     drawSolderSide(painter, project, view, ink);
     return;
   }
@@ -144,7 +148,9 @@ function drawBoardIn(painter: Painter, project: ProjectFile, view: BoardView, in
   substrates(painter, project.board, ink, false, view.zoom);
   if (view.offBoardSpace) drawOffBoardPoints(painter, project.board);
   // A breadboard prints its own, on its plastic.
-  if (view.holeLabels && project.board.type !== "breadboard") drawHoleLabels(painter, project.board, width, height, "top", !view.zoom);
+  if (view.holeLabels && isDrilledBoard(project.board)) drawHoleLabels(painter, project.board, width, height, "top", !view.zoom);
+  // 1b. A PCB's copper, pads, vias and traces, on the board before anything stands on it.
+  drawPcbCopper(painter, project, view, {ink});
   // 2. Chips, lying flat under the holes.
   drawLayer("under-board");
   // 3. Holes, except those a chip's body covers.
@@ -229,6 +235,9 @@ function drawSolderSide(painter: Painter, project: ProjectFile, view: BoardView,
 
   painter.group({flipX: width}, () => {
     substrates(painter, project.board, ink, true);
+    // A PCB's copper from this face, the top's faint through the board, and the holes through it.
+    drawPcbCopper(painter, project, view, {ink, fromBelow: true, handles: false});
+    if (isPcbBoard(project.board)) drawPcbDrillsFromBelow(painter, project);
     painter.group({opacity: GHOST_PARTS, isolate: true}, () => drawLayer("under-board"));
     if (ink) drawWiresFromBelow(farWirePainter(painter), project.wires, hops, joints, "top");
     else painter.group({opacity: GHOST_WIRES}, () => drawWiresFromBelow(painter, project.wires, hops, joints, "top", PLAIN_VIEW, index => !isPicked(index)));
@@ -325,7 +334,9 @@ function drawCircuitBoard(painter: Painter, project: ProjectFile, view: BoardVie
   if (view.offBoardSpace) drawOffBoardSpace(painter, project.board);
   paintCircuitBoard(painter, project, coloring, width, height, view.zoom);
   if (view.offBoardSpace) drawOffBoardPoints(painter, project.board);
-  if (view.holeLabels && project.board.type !== "breadboard") drawHoleLabels(painter, project.board, width, height, "circuit", !view.zoom);
+  if (view.holeLabels && isDrilledBoard(project.board)) drawHoleLabels(painter, project.board, width, height, "circuit", !view.zoom);
+  // A PCB's traces, each in its net's colour.
+  drawPcbCopper(painter, project, view, {netColors: coloring.wireColors});
   // 2. Chips' boxes, flat under the wires.
   drawLayer("under-board");
   // 3. Solder paths, then jumpers, those on the solder side fainter unless selected or hovered, with

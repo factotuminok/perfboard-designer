@@ -2,6 +2,7 @@ import {gridToPx, GRID_PITCH_PX} from "../../project-file/grid";
 import {breadboardBlocks, breadboardShape, BreadboardShape, railSignText} from "../../project-file/breadboard";
 import {BoardLook} from "./board-look";
 import {Painter, Point} from "../painter/painter";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // A solderless breadboard (src/project-file/breadboard.ts): an off-white plastic block, its square
 // holes in groups (each column's two strips of five, the power rails' groups of five), the channel
@@ -27,7 +28,7 @@ const RAIL_LINE_OFFSET = 0.36 * GRID_PITCH_PX;
 
 export const breadboardLook: BoardLook = {
   paintBoard(painter, board, _width, _height, zoom) {
-    if (board.type !== "breadboard") return;
+    if (!isBreadboardBoard(board)) return;
     const shape = breadboardShape(board.size);
     for (const {left, top, label} of breadboardBlocks(board)) {
       painter.group({translate: [left * GRID_PITCH_PX, top * GRID_PITCH_PX]}, () => {

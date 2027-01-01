@@ -1,5 +1,5 @@
 import type {LoadedProgram, ProgramNetwork, SerialLog} from "../../simulation-player";
-import {programmableParts, type SimNetlist, simulationNetlist, type SimulationSource} from "../../simulation";
+import {programmableParts, type SimNetlist, simulationNetlist, simulationSourceFor, type SimulationSource} from "../../simulation";
 import {ProgramState} from "../../state/ProgramState";
 import {LayoutState} from "../../state/LayoutState";
 import {WorkspaceState} from "../../state/WorkspaceState";
@@ -25,9 +25,10 @@ export interface PartCircuit {
 /** The circuit a microcontroller is in, on the side in front or else whichever has it. */
 export function circuitAround(part: string): PartCircuit | undefined {
   const project = getSaveJson();
-  const front: SimulationSource = WorkspaceState.focus === "schematic" ? "schematic" : LayoutState.active;
+  // On a PCB, which isn't simulated, whichever of the others has it.
+  const front: SimulationSource | undefined = WorkspaceState.focus === "schematic" ? "schematic" : simulationSourceFor(LayoutState.active);
   const others = (["board", "breadboard", "schematic"] as const).filter(source => source !== front);
-  for (const source of [front, ...others]) {
+  for (const source of [...(front ? [front] : []), ...others]) {
     const netlist = simulationNetlist(project, source);
     const found = programmableParts(netlist, ProgramState.programs).find(item => item.part === part);
     if (found) return {netlist, mhz: found.mhz};

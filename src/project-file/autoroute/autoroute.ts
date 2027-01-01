@@ -10,6 +10,7 @@ import {AutorouteOptions, readAutorouteOptions, routeCosts} from "./options";
 import {prepareRoute, RouteModel, RouteNet, TOP} from "./route-model";
 import {TOP_END, PASS_TOP, Router} from "./router";
 import {chainCost, chainsOf, leadsFor, planCuts, posOf, wireOf, WireStyle} from "./assemble";
+import {isBreadboardBoard, isPcbBoard} from "../board-kinds";
 
 // The autorouter: wires a board's required connections (its requirements' nets, requirements.ts)
 // for it, as the jumpers, solder paths, strip cuts and leads it takes, laid out as neatly as it can
@@ -32,6 +33,9 @@ export interface AutorouteRequest {
   onProgress?: (done: number) => void;
   // For the tries after the first, which take the nets in a shuffled order.
   seed?: number;
+  // For tests: changes what was laid before it is checked (its wires, each net's by `wireNet`, and a PCB's new
+  // vias, by `viaNet`), to see a layout that breaks a rule taken back out.
+  amend?: (laid: {wires: SavedWire[]; wireNet: number[]; vias: GridPos[]; viaNet: number[]}) => void;
 }
 
 export type NetRouteStatus =
@@ -66,6 +70,9 @@ export interface NetRouteReport {
 }
 
 export interface AutorouteStats {
+  // A PCB's traces and vias (its wires, but for the jumper links, are traces).
+  traces?: number;
+  vias?: number;
   wires: number;
   jumpers: number;
   solderPaths: number;
@@ -87,6 +94,8 @@ export interface AutorouteStats {
 export interface AutorouteResult {
   wires: SavedWire[];
   cuts: GridPos[];
+  // A PCB's vias to add to its board, at holes.
+  vias: GridPos[];
   nets: NetRouteReport[];
   // The parts standing over its `hidden` wires' ends, by ref.
   over: string[];
@@ -98,9 +107,11 @@ const RAIL_COLORS = {positive: "#ef4444", ground: "#1e293b", negative: "#3b82f6"
 const SIGNAL_COLORS = ["#10b981", "#eab308", "#3b82f6", "#f97316", "#a855f7", "#ffffff"];
 
 // Problems the router's own wires must never have: a wire would be wrong or untidy where it is.
-const ROUTING_FAULTS = new Set<ProblemKind>([
+export const ROUTING_FAULTS = new Set<ProblemKind>([
   "zero-length-wire", "duplicate-wire", "wire-end-loose", "wire-end-in-cut", "socket-taken", "pin-plugged-twice",
   "wire-over-pin", "wire-under-ic", "wire-over-wire-end", "stray-wires", "wire-end-no-hole", "hole-crowded",
+  // An etched PCB's copper too near another net's, or a top trace on a pin nobody can solder from above.
+  "trace-clearance", "top-trace-unsolderable",
 ]);
 
 function seededRandom(seed: number): () => number {
@@ -120,7 +131,7 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
   const started = now();
   const model = prepareRoute(project, settings, request.nets);
   const costs = routeCosts(settings, project.board.type);
-  const router = new Router(model, costs, {diagonals: settings.diagonals});
+  const router = new Router(model, costs, {diagonals: settings.diagonals, vias: settings.vias});
   const routable = model.nets.filter(net => !net.blocked && net.islands.filter(island => island.holes.length).length > 1);
 
   const thorough = settings.effort === "thorough";
@@ -133,7 +144,7 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
   // Short nets first: they have the fewest ways to go.
   const span = (net: RouteNet) => {
     const holes = net.islands.flatMap(island => island.holes);
-    const xs = holes.map(h => h % model.cols), ys = holes.map(h => Math.floor(h / model.cols));
+    const xs = holes.map(h => h % model.cols / model.scale), ys = holes.map(h => Math.floor(h / model.cols) / model.scale);
     return Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys);
   };
   const order = [...routable].sort((a, b) => span(a) - span(b) || a.pins.length - b.pins.length);
@@ -144,6 +155,7 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
     router.routes.forEach((_, net) => router.ripUp(net));
     router.holeHistory.fill(0);
     router.edgeHistory.fill(0);
+    router.fineNets.clear();
     router.hard = false;
     router.present = 0.5;
     for (let round = 0; round < rounds; round++) {
@@ -177,6 +189,19 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
         router.routeNet(net);
         const after = router.routes[net.owner];
         if (after.failed > before.failed || (after.failed === before.failed && after.cost > before.cost + 1e-6)) router.restoreNet(net.owner, before);
+      }
+    }
+    // A PCB: what's still unrouted may turn on the half grid now, to squeeze between pads, strictly round the rest.
+    if (model.pcb && settings.halfGrid && router.failed()) {
+      const failing = nets.filter(net => router.routes[net.owner].failed);
+      for (const net of failing) router.fineNets.add(net.owner);
+      router.hard = true;
+      for (const net of failing) {
+        if (late()) break;
+        const before = router.saveNet(net.owner);
+        router.ripUp(net.owner);
+        router.routeNet(net);
+        if (router.routes[net.owner].failed >= before.failed) router.restoreNet(net.owner, before);
       }
     }
     // A net that didn't fit may take the way it wants from the nets in it, if they still fit.
@@ -263,16 +288,25 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
     const room = new Map(model.plugRoom);
     const cutHoles = new Set(planCuts(model, router));
     for (const net of model.nets) {
-      if (net.blocked || dropped.has(net.owner)) continue;
+      if (net.blocked || dropped.has(net.owner) || model.pcb) continue;
       for (const lead of leadsFor(model, router, net, {color: colorOf[net.owner], width: settings.width}, room, cutHoles)) {
         wires.push(lead);
         wireNet.push(net.owner);
       }
     }
     const cuts = [...cutHoles].map(h => posOf(model, h));
+    const vias: GridPos[] = [], viaNet: number[] = [];
+    for (const net of model.nets) {
+      if (net.blocked || dropped.has(net.owner)) continue;
+      for (const h of [...router.routes[net.owner].vias].sort((a, b) => a - b)) {
+        vias.push(posOf(model, h));
+        viaNet.push(net.owner);
+      }
+    }
+    request.amend?.({wires, wireNet, vias, viaNet});
     // A suggested supply rail may have only one jumper when the route reached all
     // pins another way. Trim those dead ends without disturbing existing wiring.
-    if (project.board.type === "breadboard") {
+    if (isBreadboardBoard(project.board)) {
       const fixed = [...partPins(project).flatMap(part => part.pins.map(pin => pin.at)),
         ...project.wires.flatMap(wire => [wire.from, wire.to])];
       let trimmed;
@@ -287,45 +321,48 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
         }
       } while (trimmed);
     }
-    return {wires, wireNet, cuts};
+    return {wires, wireNet, cuts, vias, viaNet};
   };
 
   // Checked as the board's own nets and checks see it: a net whose wires would join it to anything
   // else, or be faulty, is left unrouted.
   let built = build();
-  let routed = withAdditions(project, built.wires, built.cuts);
+  let routed = withAdditions(project, built.wires, built.cuts, built.vias);
   for (let check = 0; check < 4; check++) {
-    const bad = badNets(project, routed, model, built.wireNet, settings);
+    const bad = badNets(project, routed, model, built.wireNet, built.viaNet, settings);
     if (!bad.size) break;
     for (const owner of bad) {
       dropped.add(owner);
       router.ripUp(owner);
     }
     built = build();
-    routed = withAdditions(project, built.wires, built.cuts);
+    routed = withAdditions(project, built.wires, built.cuts, built.vias);
   }
 
   const after = computeNets(routed);
-  const nets = model.nets.map((net): NetRouteReport => report(net, after, built.wireNet, dropped));
+  const nets = model.nets.map((net): NetRouteReport => report(net, after, built.wireNet, built.viaNet, dropped));
   const legs = built.wires.flatMap(wireLegs);
-  const leads = built.wires.filter(wire => [wire.from, wire.to].some(at => at[0] < 0 || at[1] < 0 || at[0] >= model.cols || at[1] >= model.rows)).length;
+  const leads = built.wires.filter(wire => [wire.from, wire.to].some(at => at[0] < 0 || at[1] < 0 || at[0] >= project.board.cols || at[1] >= project.board.rows)).length;
   const tried = model.nets.filter((_, i) => nets[i].status !== "skipped");
   const connections = tried.reduce((sum, net) => sum + Math.max(0, net.islands.length - 1), 0);
   const missing = tried.reduce((sum, net) => sum + nets[net.owner].missing, 0);
   const over = new Set<number>();
   const hidden = built.wires.filter(({from, to}) => {
-    const holes = [from, to].map(([c, r]) => r * model.cols + c).filter(h => model.hidden[h]);
+    const holes = [from, to].map(([c, r]) => r * model.scale * model.cols + c * model.scale).filter(h => model.hidden[h]);
     for (const h of holes) over.add(model.covered[h]);
     return holes.length > 0;
   });
+  const traces = built.wires.filter(wire => wire.kind === "trace").length;
   return {
     wires: built.wires,
     cuts: built.cuts,
+    vias: built.vias,
     nets,
     over: over.size ? partPins(project).filter((_, i) => over.has(i)).map(part => part.ref) : [],
     stats: {
+      ...(model.pcb ? {traces, vias: built.vias.length} : {}),
       wires: built.wires.length,
-      jumpers: built.wires.filter(wire => wire.kind !== "solder").length - leads,
+      jumpers: built.wires.filter(wire => wire.kind !== "solder" && wire.kind !== "trace").length - leads,
       solderPaths: built.wires.filter(wire => wire.kind === "solder").length,
       leads,
       cuts: built.cuts.length,
@@ -343,8 +380,9 @@ export function autoroute(project: ProjectFile, options: Partial<AutorouteOption
 
 // The project with the wires and cuts added, saying the version that holds them (a solder path or
 // a bend needs a newer one than the board had without them), so it reads back as it is.
-export function withAdditions(project: ProjectFile, wires: SavedWire[], cuts: GridPos[]): ProjectFile {
-  const board = project.board.type === "stripboard" && cuts.length ? {...project.board, cuts: [...project.board.cuts, ...cuts]} : project.board;
+export function withAdditions(project: ProjectFile, wires: SavedWire[], cuts: GridPos[], vias: GridPos[] = []): ProjectFile {
+  const board = project.board.type === "stripboard" && cuts.length ? {...project.board, cuts: [...project.board.cuts, ...cuts]}
+    : isPcbBoard(project.board) && vias.length ? {...project.board, vias: [...project.board.vias, ...vias]} : project.board;
   const added = {...project, board, wires: [...project.wires, ...wires]};
   return {...added, version: fileVersionFor(added)};
 }
@@ -364,9 +402,10 @@ function netColors(project: ProjectFile, model: RouteModel, settings: AutorouteO
 const pinKey = (pin: {ref: string; pin: number}) => `${pin.ref}.${pin.pin}`;
 
 // The nets whose added wires join them to something they shouldn't be joined to, or are faulty.
-function badNets(project: ProjectFile, routed: ProjectFile, model: RouteModel, wireNet: number[], settings: AutorouteOptions): Set<number> {
+function badNets(project: ProjectFile, routed: ProjectFile, model: RouteModel, wireNet: number[], viaNet: number[], settings: AutorouteOptions): Set<number> {
   const bad = new Set<number>();
   const added = project.wires.length;
+  const addedVias = isPcbBoard(project.board) ? project.board.vias.length : 0;
   const nets = computeNets(routed);
   // Who each pin may be joined to: its own net's pins, and whatever its islands held already.
   const before = computeNets(project);
@@ -377,7 +416,7 @@ function badNets(project: ProjectFile, routed: ProjectFile, model: RouteModel, w
     return keys;
   });
   for (const net of nets.nets) {
-    const owners = new Set(net.wires.filter(i => i >= added).map(i => wireNet[i - added]));
+    const owners = new Set([...net.wires.filter(i => i >= added).map(i => wireNet[i - added]), ...(net.vias ?? []).filter(i => i >= addedVias).map(i => viaNet[i - addedVias])]);
     for (const owner of owners) if (net.pins.some(pin => !allowed[owner].has(pinKey(pin)))) bad.add(owner);
   }
   const known = new Set(checkBoard(project, before).map(problem => JSON.stringify(problem)));
@@ -386,19 +425,23 @@ function badNets(project: ProjectFile, routed: ProjectFile, model: RouteModel, w
     const fault = pinConflict || ROUTING_FAULTS.has(problem.kind) || (problem.kind === "wires-cross" && settings.crossings === "never");
     if (!fault || known.has(JSON.stringify(problem))) continue;
     for (const i of problemPlaces(problem, routed).wires) if (i >= added) bad.add(wireNet[i - added]);
+    if (problem.kind === "trace-clearance") {
+      for (const place of [problem.a, problem.b]) if ("via" in place && place.via >= addedVias) bad.add(viaNet[place.via - addedVias]);
+    }
   }
   return bad;
 }
 
-function report(net: RouteNet, after: Netlist, wireNet: number[], dropped: Set<number>): NetRouteReport {
+function report(net: RouteNet, after: Netlist, wireNet: number[], viaNet: number[], dropped: Set<number>): NetRouteReport {
   const wires = wireNet.filter(owner => owner === net.owner).length;
+  const added = wires > 0 || viaNet.includes(net.owner);
   const base = {id: net.id, ...(net.name ? {name: net.name} : {}), wires};
   const groups = new Set(net.pins.map(pin => after.nets.find(n => n.pins.some(p => p.ref === pin.ref && p.pin === pin.pin))));
   const missing = Math.max(0, groups.size - 1);
   if (net.blocked) return {...base, status: "skipped", missing, reason: net.blocked};
   if (net.pins.length < 2) return {...base, status: "skipped", missing: 0, reason: "pins"};
-  if (!missing) return {...base, status: wires ? "routed" : "already", missing};
+  if (!missing) return {...base, status: added ? "routed" : "already", missing};
   const unreachable = net.islands.some(island => !island.holes.length && !island.offBoard.length);
   const reason: NetRouteReason = dropped.has(net.owner) ? "checks" : unreachable ? "cut" : "no-room";
-  return {...base, status: wires ? "partial" : "failed", missing, reason};
+  return {...base, status: added ? "partial" : "failed", missing, reason};
 }

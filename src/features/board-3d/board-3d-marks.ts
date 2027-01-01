@@ -119,6 +119,7 @@ export function buildMarks3d(drawing: BuildDrawing): BoardMarks {
     ...(build.focus ? {hovered: [build.focus]} : {}),
     rings: holes.map(at => ({at, color: SELECT_COLOR})),
     ...(drawing.ghosts?.parts.length ? {ghosts: drawing.ghosts.parts} : {}),
+    ...(build.pcb ? {pcbBuild: {design: build.pcb, fittedVias: build.fittedVias}} : {}),
   };
 }
 

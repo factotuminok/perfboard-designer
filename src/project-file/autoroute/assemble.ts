@@ -1,7 +1,8 @@
 import {GridPos} from "../grid";
 import {SavedWire} from "../project-file";
 import {RouteCosts} from "./options";
-import {BOTTOM, DX, DY, Layer, RouteModel, RouteNet, SOLDER, TOP} from "./route-model";
+import {BOTTOM, DX, DY, edgeIndex, FRONT, Layer, RouteModel, RouteNet, SOLDER, TOP} from "./route-model";
+import {traceClass} from "./pcb-model";
 import {ELEC, NetRoute, PASS_BOTTOM, PASS_TOP, Router} from "./router";
 
 // From routes to what goes in the project file: each net's steps as wires (a jumper or solder path
@@ -11,14 +12,47 @@ import {ELEC, NetRoute, PASS_BOTTOM, PASS_TOP, Router} from "./router";
 export interface Chain {
   layer: Layer;
   holes: number[];
+  // A PCB's trace of the narrow class (pcb-model.ts), else the signal trace's.
+  narrow?: boolean;
 }
 
-export const posOf = (model: RouteModel, h: number): GridPos => [h % model.cols, Math.floor(h / model.cols)];
+// A place in the file's grid units: holes, and on a PCB half holes.
+export const posOf = (model: RouteModel, h: number): GridPos => [h % model.cols / model.scale, Math.floor(h / model.cols) / model.scale];
+
+// The way a step runs in lattice points, as a direction (DX, DY).
+const latticeDir = (model: RouteModel, a: number, b: number): number => {
+  const bx = b % model.cols - a % model.cols, by = Math.floor(b / model.cols) - Math.floor(a / model.cols);
+  let dir = 0;
+  while (DX[dir] !== bx || DY[dir] !== by) dir++;
+  return dir;
+};
+
+// A PCB trace's chain cut where the class of trace changes along it: the narrow trace between pads, the
+// signal trace elsewhere; each piece a wire of its own, the next starting where the last ends.
+function splitByClass(model: RouteModel, chain: Chain, owner: number): Chain[] {
+  const {pcb} = model;
+  if (!pcb) return [chain];
+  const side = chain.layer === FRONT ? 0 : 1;
+  const pieces: Chain[] = [];
+  let start = 0, cls = -2;
+  for (let i = 1; i < chain.holes.length; i++) {
+    const a = chain.holes[i - 1], b = chain.holes[i];
+    const step = traceClass(pcb, side, edgeIndex(model, a, latticeDir(model, a, b)), owner);
+    if (cls !== -2 && step !== cls) {
+      pieces.push({layer: chain.layer, holes: chain.holes.slice(start, i), narrow: cls === 1});
+      start = i - 1;
+    }
+    cls = step;
+  }
+  pieces.push({layer: chain.layer, holes: chain.holes.slice(start), narrow: cls === 1});
+  return pieces;
+}
 
 // The net's wires as runs of holes, each from an end (a pin, a junction, a branch) to the next.
 export function chainsOf(model: RouteModel, route: NetRoute, owner: number): Chain[] {
   const chains: Chain[] = [];
-  for (const layer of [SOLDER, BOTTOM, TOP] as Layer[]) {
+  for (const layer of [SOLDER, FRONT, BOTTOM, TOP] as Layer[]) {
+    const first = chains.length;
     const next = new Map<number, number[]>();
     for (const e of route.edges[layer]) {
       const a = e >> 2, b = model.nbr[a * 8 + (e & 3)];
@@ -26,7 +60,7 @@ export function chainsOf(model: RouteModel, route: NetRoute, owner: number): Cha
       next.set(b, [...(next.get(b) ?? []), a]);
     }
     const isEnd = (h: number) => (next.get(h) as number[]).length !== 2
-      || (layer !== SOLDER && (route.ends.has(h) || model.owner[h] === owner));
+      || ((layer === TOP || layer === BOTTOM) && (route.ends.has(h) || model.owner[h] === owner));
     const walked = new Set<string>();
     const stepKey = (a: number, b: number) => a < b ? `${a},${b}` : `${b},${a}`;
     const walk = (start: number, first: number) => {
@@ -57,6 +91,7 @@ export function chainsOf(model: RouteModel, route: NetRoute, owner: number): Cha
         chains.push({layer, holes: loop.slice(0, middle + 1)}, {layer, holes: loop.slice(middle)});
       }
     }
+    if (model.pcb && (layer === SOLDER || layer === FRONT)) chains.splice(first, chains.length - first, ...chains.slice(first).flatMap(chain => splitByClass(model, chain, owner)));
   }
   return chains;
 }
@@ -64,8 +99,8 @@ export function chainsOf(model: RouteModel, route: NetRoute, owner: number): Cha
 // The chain's corners: where its steps turn.
 function corners(model: RouteModel, holes: number[]): number[] {
   const dir = (a: number, b: number) => {
-    const [ax, ay] = posOf(model, a), [bx, by] = posOf(model, b);
-    return `${bx - ax},${by - ay}`;
+    const bx = b % model.cols - a % model.cols, by = Math.floor(b / model.cols) - Math.floor(a / model.cols);
+    return `${bx},${by}`;
   };
   return holes.filter((h, i) => i > 0 && i < holes.length - 1 && dir(holes[i - 1], h) !== dir(h, holes[i + 1]));
 }
@@ -78,17 +113,24 @@ export interface WireStyle {
 export function wireOf(model: RouteModel, chain: Chain, style: WireStyle): SavedWire {
   const via = corners(model, chain.holes).map(h => posOf(model, h));
   const from = posOf(model, chain.holes[0]), to = posOf(model, chain.holes[chain.holes.length - 1]);
+  if (model.pcb && (chain.layer === SOLDER || chain.layer === FRONT)) {
+    const widthMm = model.pcb.widths[chain.narrow ? 1 : 0];
+    return {from, to, ...(via.length ? {via} : {}), kind: "trace", widthMm, ...(chain.layer === SOLDER ? {side: "bottom" as const} : {})};
+  }
   if (chain.layer === SOLDER) return {from, to, ...(via.length ? {via} : {}), kind: "solder"};
   return {from, to, ...(via.length ? {via} : {}), color: style.color, width: style.width, ...(chain.layer === BOTTOM ? {side: "bottom" as const} : {})};
 }
 
 // What the chain costs by the router's measure: a wire started, its length and its bends.
 export function chainCost(model: RouteModel, costs: RouteCosts, chain: Chain): number {
-  const factor = chain.layer === TOP ? 1 : chain.layer === BOTTOM ? costs.bottomStep : costs.solderStep;
-  let cost = chain.layer === SOLDER ? costs.solderStart : costs.jumperStart;
+  const pcb = !!model.pcb && (chain.layer === SOLDER || chain.layer === FRONT);
+  const unit = 1 / model.scale;
+  const factor = (chain.layer === TOP ? 1 : chain.layer === BOTTOM ? costs.bottomStep : chain.layer === FRONT ? costs.frontStep : costs.solderStep) * unit;
+  let cost = pcb ? costs.traceStart + (chain.narrow ? costs.narrowStep * (chain.holes.length - 1) : 0) : chain.layer === SOLDER ? costs.solderStart : costs.jumperStart;
   let previous = -1;
   for (let i = 1; i < chain.holes.length; i++) {
-    const [ax, ay] = posOf(model, chain.holes[i - 1]), [bx, by] = posOf(model, chain.holes[i]);
+    const a = chain.holes[i - 1], b = chain.holes[i];
+    const ax = a % model.cols, ay = Math.floor(a / model.cols), bx = b % model.cols, by = Math.floor(b / model.cols);
     const diagonal = ax !== bx && ay !== by;
     cost += (diagonal ? costs.diagonal : 1) * factor;
     let dir = 0;

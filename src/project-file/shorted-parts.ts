@@ -1,6 +1,7 @@
 import {computeNets, Net, Netlist, NetPin} from "./nets";
 import {ProjectFile} from "./project-file";
 import {shortedRails} from "./rails";
+import {isPcbBoard} from "./board-kinds";
 
 // Two-lead parts shorted out: both leads on one net, so current goes round the part, not through
 // it, and it does nothing in the circuit. A wire joins them (often one ending a hole off), or on a
@@ -26,7 +27,7 @@ export function shortedParts(project: ProjectFile, netlist: Netlist): ShortedPar
   let copper: Netlist | undefined;
   // What the strips join with no wires (nor solder paths) at all.
   const stripJoins = (pins: NetPin[]) => {
-    if (project.board.type === "perfboard" && !project.board.panels) return false;
+    if (isPcbBoard(project.board) || (project.board.type === "perfboard" && !project.board.panels)) return false;
     copper ??= computeNets({...project, wires: []});
     const nets = pins.map(pin => copper?.netAt(pin.at));
     return !!nets[0] && nets.every(net => net === nets[0]);

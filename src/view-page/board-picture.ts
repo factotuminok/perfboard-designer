@@ -7,7 +7,8 @@ import {isSolderPath, solderPathHoles} from "../project-file/wire-path";
 import {turnedParts} from "../project-file/requirements";
 import {itemKey} from "../project-file/schematic/schematic-edit";
 import {SavedSchematic} from "../project-file/schematic/schematic-file";
-import {breadboardProject, hasLayoutItems, initialLayout} from "../project-file/layouts";
+import {hasLayout, hasLayoutItems, initialLayout, LayoutKind, layoutProject} from "../project-file/layouts";
+import {isPcbBoard} from "../project-file/board-kinds";
 import {schematicConnections, schematicPinKey} from "../project-file/schematic/schematic-nets";
 
 // The board's picture on the shared board's page, as it looks, in the circuit view or from the solder
@@ -19,11 +20,24 @@ import {schematicConnections, schematicPinKey} from "../project-file/schematic/s
 // <img>s (the page's and the close up's), which all show the same view with the same thing lit. While
 // the page shows the build guide (build-guide.ts), it draws the board as it stands at the step showing.
 
-// How the picture shows the board (view-switch.ts): the schematic only for a board that has one,
-// and the breadboard only for one built on a breadboard too.
-export type PictureView = "top" | "circuit" | "bottom" | "schematic" | "breadboard";
+// The build shown in the picture, and which of its faces is in front.
+export type PictureView = "top" | "circuit" | "bottom" | "schematic" | "breadboard" | "pcb" | "pcb-circuit" | "pcb-bottom";
 
-const VIEWS: Record<Exclude<PictureView, "schematic" | "breadboard">, BoardView> = {
+export function pictureLayout(view: PictureView): LayoutKind | undefined {
+  if (view === "schematic") return undefined;
+  if (view === "pcb" || view === "pcb-circuit" || view === "pcb-bottom") return "pcb";
+  return view === "breadboard" ? view : "board";
+}
+
+export const pictureProject = (file: ProjectFile, kind: LayoutKind): ProjectFile =>
+  kind === "pcb" && isPcbBoard(file.board) ? file : layoutProject(file, kind);
+
+export const initialPictureView = (file: ProjectFile): PictureView => {
+  const kind = isPcbBoard(file.board) ? "pcb" : initialLayout(file);
+  return kind === "board" ? "top" : kind;
+};
+
+const VIEWS: Record<"top" | "circuit" | "bottom", BoardView> = {
   top: {partLabels: true, holeLabels: true},
   // Every net in a colour of its own and the parts as schematic symbols, to check what's connected.
   circuit: {style: "circuit", partLabels: true, holeLabels: true},
@@ -72,7 +86,7 @@ interface Drawing {
 const KEPT_DRAWINGS = 24;
 
 export class BoardPicture {
-  view: PictureView = "top";
+  view: PictureView;
   private lit?: Lit;
   private build?: BuildPicture;
   private readonly images = new Set<HTMLImageElement>();
@@ -81,17 +95,19 @@ export class BoardPicture {
   private shownKey = "";
 
   constructor(private project: ProjectFile, private icons: SvgIcons) {
-    if (initialLayout(project) === "breadboard") this.view = "breadboard";
+    this.view = initialPictureView(project);
     this.shownKey = this.keyFor(this.view, undefined);
   }
 
-  // The views this board can be shown in.
+  // Keep the existing choices for a breadboard-first project, and offer the PCB whenever it exists.
   get views(): PictureView[] {
-    if (initialLayout(this.project) === "breadboard") return this.project.schematic ? ["breadboard", "schematic"] : ["breadboard"];
-    const breadboard = this.project.breadboard && hasLayoutItems(this.project.breadboard);
-    return [
-      "top", "circuit", "bottom", ...(this.project.schematic ? ["schematic" as const] : []), ...(breadboard ? ["breadboard" as const] : []),
-    ];
+    const project = this.project;
+    const views: PictureView[] = isPcbBoard(project.board) ? []
+      : initialLayout(project) === "breadboard" ? ["breadboard"] : ["top", "circuit", "bottom"];
+    if (project.schematic) views.push("schematic");
+    if (project.breadboard && hasLayoutItems(project.breadboard) && !views.includes("breadboard")) views.push("breadboard");
+    if (hasLayout(project, "pcb") || isPcbBoard(project.board)) views.push("pcb", "pcb-circuit", "pcb-bottom");
+    return views;
   }
 
   // An <img> showing this picture, as it changes, until it's released.
@@ -114,7 +130,7 @@ export class BoardPicture {
   }
 
   setView(view: PictureView) {
-    if (view === this.view) return;
+    if (view === this.view || !this.views.includes(view)) return;
     this.view = view;
     for (const listener of this.listeners) listener();
     void this.update();
@@ -157,7 +173,7 @@ export class BoardPicture {
     this.project = project;
     this.icons = icons;
     this.lit = undefined;
-    this.view = this.views.includes(view) ? view : this.views[0];
+    this.view = this.views.includes(view) ? view : initialPictureView(project);
     this.clearDrawings();
     for (const listener of this.listeners) listener();
     void this.update();
@@ -178,6 +194,7 @@ export class BoardPicture {
   // Shows the view and what's lit as they are now, once that drawing is ready. Asked again before
   // then, the latest wins.
   private async update() {
+    if (!this.images.size) return;
     const key = this.keyFor(this.view, this.lit);
     const drawing = this.drawing(this.view, this.lit);
     this.shownKey = key;
@@ -199,10 +216,7 @@ export class BoardPicture {
       this.drawings.set(key, known);
       return known;
     }
-    const svg = pictureView === "schematic"
-      ? renderSchematicSvg(this.project.schematic as SavedSchematic, {view: schematicView(this.project.schematic as SavedSchematic, lit)})
-      : pictureView === "breadboard" ? this.breadboardSvg(lit)
-        : renderBoardSvg(this.build?.project ?? this.project, {icons: this.icons, view: boardView(pictureView, this.build, lit)});
+    const svg = pictureSvg(this.project, this.icons, pictureView, this.build, lit);
     const url = URL.createObjectURL(new Blob([svg], {type: "image/svg+xml"}));
     const image = new Image();
     image.src = url;
@@ -211,13 +225,6 @@ export class BoardPicture {
     this.drawings.set(key, drawing);
     this.forgetOld();
     return drawing;
-  }
-
-  // The page supplies the selected layout's own holes and wires.
-  private breadboardSvg(lit: Lit | undefined): string {
-    const breadboard = breadboardProject(this.project);
-    const view = boardView("top", undefined, lit);
-    return renderBoardSvg(breadboard, {icons: this.icons, view});
   }
 
   private forgetOld() {
@@ -231,7 +238,19 @@ export class BoardPicture {
   }
 }
 
-function boardView(pictureView: Exclude<PictureView, "schematic" | "breadboard">, build: BuildPicture | undefined, lit: Lit | undefined): BoardView {
+// The caller supplies highlights from the same physical layout, never another build's holes or wires.
+export function pictureSvg(file: ProjectFile, icons: SvgIcons, view: PictureView, build?: BuildPicture, lit?: Lit): string {
+  const kind = pictureLayout(view);
+  if (!kind) {
+    const schematic = file.schematic as SavedSchematic;
+    return renderSchematicSvg(schematic, {view: schematicView(schematic, lit)});
+  }
+  const step = build && kind === (isPcbBoard(build.project.board) ? "pcb" : "board") ? build : undefined;
+  const face = view === "pcb-bottom" || view === "bottom" ? "bottom" : view === "circuit" || view === "pcb-circuit" ? "circuit" : "top";
+  return renderBoardSvg(step?.project ?? pictureProject(file, kind), {icons, view: boardView(face, step, lit)});
+}
+
+function boardView(pictureView: keyof typeof VIEWS, build: BuildPicture | undefined, lit: Lit | undefined): BoardView {
   const base: BoardView = build ? {...VIEWS[pictureView], build: build.build} : VIEWS[pictureView];
   if (!lit) return base;
   const refs = lit.ref ? [lit.ref] : lit.refs;
@@ -272,7 +291,7 @@ function schematicView(schematic: SavedSchematic, lit: Lit | undefined): Schemat
 
 // What the page's part-ref and net-ref elements light up, for this board: a part (or one of its pins),
 // a net, or a wire (by its index in the project's wires).
-export function lightsFor(project: ProjectFile, nets: Net[]): (element: HTMLElement) => Lit | undefined {
+export function lightsFor(project: ProjectFile, nets: Net[]): (element: Pick<HTMLElement, "dataset">) => Lit | undefined {
   const pinsOf = new Map(partPins(project).map(part => [part.ref, part.pins]));
   // A board pin as the schematic numbers it: a resistor the board has the other way round, as the
   // checks take it (turnedParts), has its pin 1 where the schematic's pin 2 goes.
@@ -284,7 +303,8 @@ export function lightsFor(project: ProjectFile, nets: Net[]): (element: HTMLElem
     return {ref, pin: pair ? (pin === pair[0] ? pair[1] : pin === pair[1] ? pair[0] : pin) : pin};
   };
   return element => {
-    const {ref, hole, net, wire} = element.dataset;
+    const {ref, hole, net, wire, via} = element.dataset;
+    if (via !== undefined) return {key: `via ${via}`, holes: [via.split(",").map(Number) as GridPos], wires: []};
     if (wire !== undefined) {
       const found = project.wires[Number(wire)];
       return found && {key: `wire ${wire}`, holes: isSolderPath(found) ? solderPathHoles(found) : [found.from, found.to], wires: [found]};

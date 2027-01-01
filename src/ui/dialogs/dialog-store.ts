@@ -34,6 +34,12 @@ export type OpenDialog =
   | {kind: "description"; fromShare?: boolean}
   | {kind: "part-list"}
   | {kind: "export-pdf"}
+  // The PCB's Gerber and Excellon files, to download as a ZIP (FabExportDialog.tsx).
+  | {kind: "fab-export"}
+  // The live PCB's fabrication output or a read-only set of imported files.
+  | {kind: "fab-preview"}
+  // The PCB's etch pattern, to print for a home etch (EtchPrintDialog.tsx).
+  | {kind: "etch-print"}
   // The project as a short video (VideoDialog.tsx, opened by openVideoDialog()).
   | {kind: "video"}
   // The autorouter's settings (AutorouteDialog.tsx).

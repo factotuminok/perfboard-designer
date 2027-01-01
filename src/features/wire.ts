@@ -28,7 +28,7 @@ export function toggleRouteTool(kind: RouteTool["kind"]) {
 export function setWireColor(color: string, applyToSelection = true) {
   ToolState.activeWireColor = color;
   if (applyToSelection) {
-    for (const line of SelectionState.lines) if (line.kind !== "solder") line.color = color;
+    for (const line of SelectionState.lines) if (line.kind !== "solder" && line.kind !== "trace") line.color = color;
   }
   redrawCanvas();
 }
@@ -42,7 +42,7 @@ export function setWireSide(side: typeof ToolState.wireSide) {
 // The thickness new wires get; the selected wires take it too. A solder path has no thickness.
 export function setWireWidth(width: number) {
   ToolState.selectedWireWidth = width;
-  for (const line of SelectionState.lines) if (line.kind !== "solder") line.width = width;
+  for (const line of SelectionState.lines) if (line.kind !== "solder" && line.kind !== "trace") line.width = width;
   redrawCanvas();
 }
 
@@ -50,9 +50,9 @@ export function setWireWidth(width: number) {
 // colour, in its place in the drawing order. One undoable step. A solder path is always on the
 // copper side, so it has no face to change.
 export function moveSelectedWireToSide(side: WireSide) {
-  if (BoardState.isBreadboard) return;
+  if (BoardState.isBreadboard || BoardState.isPcb) return;
   const line = SelectionState.line;
-  if (!line || line.kind === "solder" || (line.side === "bottom") === (side === "bottom")) return;
+  if (!line || line.kind === "solder" || line.kind === "trace" || (line.side === "bottom") === (side === "bottom")) return;
   const moved: ILine = {...line, side};
   if (side === "top") delete moved.side;
   LineState.lines[LineState.lines.indexOf(line)] = moved;
@@ -64,7 +64,7 @@ export function moveSelectedWireToSide(side: WireSide) {
 // Opens the browser's colour picker for the selected wire (a solder path has no colour).
 export function changeSelectedColor() {
   const line = SelectionState.line;
-  if (!line || line.kind === "solder") return;
+  if (!line || line.kind === "solder" || line.kind === "trace") return;
   pickColor(Utils.normalizeColor(line.color, "#a4a0a0"), color => {
     line.color = color;
     redrawCanvas();

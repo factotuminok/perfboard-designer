@@ -1,7 +1,7 @@
 import {confirmSimulation} from "../simulation-notice";
 import {boardSizeMm} from "../project-file/board-size";
 import {breadboardSummary} from "../project-file/breadboard";
-import {initialLayout, layoutProject, LayoutKind} from "../project-file/layouts";
+import {hasLayout, LayoutKind} from "../project-file/layouts";
 import {DEFAULT_WIRE_COLOR, partIcons, SOLDER_COLOR, solderJoints} from "../board-render";
 import {embeddedIcons} from "../features/project/embedded-icons";
 import {downloadHostedProject, hostedProjectAddress, isPublishedBoard} from "../features/project/hosted-project";
@@ -18,9 +18,9 @@ import {ProjectFile} from "../project-file/project-file";
 import {Rail, supplyRails} from "../project-file/rails";
 import {ProjectFileError, readProjectFile} from "../project-file/read-project-file";
 import {decodeEmbeddedProject, linkedProjectName, makeShareFragment, readShareFragment, ShareLink} from "../project-file/share-link";
-import {isSolderPath} from "../project-file/wire-path";
+import {isSolderPath, isTrace} from "../project-file/wire-path";
 import {stripCell, wireColorText, wireList, WireListRow, wireListNote, wireListSum, wireTotalLength} from "../project-file/wire-list";
-import {BoardPicture, connectLights, lightsFor} from "./board-picture";
+import {BoardPicture, connectLights, initialPictureView, lightsFor, pictureLayout, pictureProject} from "./board-picture";
 import {type LayOver, openBoardZoom} from "./board-zoom";
 import {sketchesIn, sketchView} from "./sketches";
 import {viewSwitch} from "./view-switch";
@@ -29,6 +29,7 @@ import {buildGuide} from "./build-guide";
 import {previewChanges} from "./preview-changes";
 import type {RunOnPage} from "./run/run-circuit";
 import {Preview, watchProject} from "./watch-project";
+import {isBreadboardBoard, isPcbBoard} from "../project-file/board-kinds";
 
 // The shared board's page (view/index.html): a share link's board for reading, with its description,
 // parts, its microcontrollers' sketches, wire lengths and nets, and a way into the editor for a copy. It
@@ -52,7 +53,7 @@ const page = document.getElementById("viewPage") as HTMLElement;
 const RUN_HINT = "Running. Press a button or turn a knob on the picture, point at a wire to read it, click one to put the scope on it.";
 
 // The PDF's sections, as the editor's Export PDF picks them unless told otherwise.
-const PDF_SECTIONS: PdfSection[] = ["overview", "description", "schematic", "breadboard", "board", "circuit", "components", "shopping", "wires", "build", "nets", "checks"];
+const PDF_SECTIONS: PdfSection[] = ["overview", "description", "schematic", "breadboard", "board", "circuit", "components", "shopping", "wires", "build", "nets", "checks", "etch"];
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text?: string): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag);
@@ -119,21 +120,24 @@ function stat(iconName: IconName, figure: string, label: string): HTMLElement {
 function statsList(project: ProjectFile, rows: PartListRow[], nets: Net[]): HTMLElement {
   const {board} = project;
   const size = boardSizeMm(board);
-  const jumpers = project.wires.filter(wire => !isSolderPath(wire)).length;
-  const solderPaths = project.wires.length - jumpers;
+  const pcb = isPcbBoard(board);
+  const traces = pcb ? project.wires.filter(isTrace).length : 0;
+  const solderPaths = project.wires.filter(isSolderPath).length;
+  const jumpers = project.wires.length - traces - solderPaths;
   const list = element("ul", "view-stats");
   list.append(
     ...(board.panels ? [stat("board", String(board.panels.length), "boards"),
       stat("ruler", String(board.panels.reduce((total, p) => total + p.cols * p.rows, 0)), "holes")]
-      : board.type === "breadboard"
+      : isBreadboardBoard(board)
       ? [stat("board", breadboardSummary(board).name, "breadboard"), stat("ruler", String(breadboardSummary(board).tiePoints), "holes")]
-      : [stat("board", `${board.cols} × ${board.rows}`, `holes · ${board.type}`), stat("ruler", `${mm(size.width)} × ${mm(size.height)}`, size.nominal ? "mm" : "mm (approx.)")]),
+      : [stat("board", `${board.cols} × ${board.rows}`, pcb ? "grid · PCB" : `holes · ${board.type}`), stat("ruler", `${mm(size.width)} × ${mm(size.height)}`, size.nominal ? "mm" : "mm (approx.)")]),
     stat("chip", String(rows.length), rows.length === 1 ? "part" : "parts"),
     stat("nets", String(nets.length), nets.length === 1 ? "net" : "nets"),
-    stat("wire", String(jumpers), jumpers === 1 ? "wire" : "wires"),
+    ...(pcb ? [stat("wire", String(traces), traces === 1 ? "trace" : "traces")] : []),
+    ...(!pcb || jumpers ? [stat("wire", String(jumpers), jumpers === 1 ? "wire" : "wires")] : []),
   );
   if (solderPaths) list.append(stat("wire", String(solderPaths), solderPaths === 1 ? "solder path" : "solder paths"));
-  if (board.type === "breadboard") return list;
+  if (isBreadboardBoard(board)) return list;
   const joints = solderJoints(project).length;
   list.append(stat("solder", String(joints), joints === 1 ? "solder joint" : "solder joints"));
   return list;
@@ -204,7 +208,8 @@ function wiresTable(wires: WireListRow[]): HTMLElement {
     const row = body.insertRow();
     const name = element("button", "part-ref view-ref", wire.name);
     name.type = "button";
-    name.dataset.wire = String(wire.index);
+    if (wire.index !== undefined) name.dataset.wire = String(wire.index);
+    else name.dataset.via = wire.via.join(",");
     name.title = `${wire.what}, ${wire.cutText}`;
     row.insertCell().append(name);
     const color = row.insertCell();
@@ -363,27 +368,37 @@ async function showBoard(project: ProjectFile, name: string, skipped: number, is
   const {figure, caption, box, image} = boardFigure(picture, name, () => running?.over);
 
   const main = element("div", "view-main");
-  // Building it: the guide in place of the page's other sections, and back.
-  const guide = buildGuide({
-    project, picture, icons: partIcons(project), tile: src => iconTile(src, true),
-    onToggle: open => {
-      if (open) endRun();
-      for (const child of main.children) if (child !== guide.element) (child as HTMLElement).hidden = open;
-    },
-  });
-  main.append(guide.element);
+  // Each soldered build keeps its own steps and ticks. Only the selected build's guide is shown.
+  type Guide = ReturnType<typeof buildGuide>;
+  const guides = new Map<LayoutKind, Guide>();
+  let guide: Guide | undefined;
+  function guideFor(kind: LayoutKind, layout: ProjectFile, icons: Map<string, string>): Guide | undefined {
+    if (kind === "breadboard") return undefined;
+    let guide = guides.get(kind);
+    if (!guide) {
+      const made = buildGuide({
+        project: layout, picture, icons, tile: src => iconTile(src, true),
+        onToggle: open => {
+          if (open) endRun();
+          for (const child of main.children) if (child !== made.element) (child as HTMLElement).hidden = open;
+        },
+      });
+      guides.set(kind, guide = made);
+    }
+    return guide;
+  }
 
   // Its circuit running, in place of the page's other sections too.
   const showOnlyRun = () => {
     if (!running) return;
-    for (const child of main.children) if (child !== guide.element) (child as HTMLElement).hidden = child !== running.element;
+    for (const child of main.children) if (child !== guide?.element) (child as HTMLElement).hidden = child !== running.element;
     caption.textContent = RUN_HINT;
   };
   let captionBefore = "";
   const endRun = () => {
     if (!running) return;
     stopRunning();
-    for (const child of main.children) if (child !== guide.element) (child as HTMLElement).hidden = false;
+    for (const child of main.children) if (child !== guide?.element) (child as HTMLElement).hidden = false;
     caption.textContent = captionBefore;
   };
   function playbackFailed(error: unknown) {
@@ -393,11 +408,11 @@ async function showBoard(project: ProjectFile, name: string, skipped: number, is
     caption.textContent = "Simulator stopped. You can still view the board.";
   }
   async function run(scroll: boolean) {
-    if (running || !await confirmSimulation() || !isCurrent()) return;
+    if (running || pictureLayout(picture.view) === "pcb" || !await confirmSimulation() || !isCurrent()) return;
     const {runCircuit} = await import("./run/run-circuit");
     // Asked for twice, or another board shown meanwhile.
-    if (running || !isCurrent()) return;
-    guide.close();
+    if (running || !isCurrent() || pictureLayout(picture.view) === "pcb") return;
+    guide?.close();
     picture.light(undefined);
     captionBefore = caption.textContent ?? "";
     running = runCircuit({project, name, picture, box, image, close: endRun, failed: playbackFailed});
@@ -410,23 +425,34 @@ async function showBoard(project: ProjectFile, name: string, skipped: number, is
   const file = project;
   let shown: LayoutKind | undefined;
   let stopLights: (() => void) | undefined;
+  let closingGuide = false;
   // The schematic keeps the details of the last physical layout viewed.
   function showDetails() {
-    const kind = picture.view === "schematic" ? shown : picture.view === "breadboard" ? "breadboard" : "board";
-    if (!kind || kind === shown) return;
+    const view = picture.view;
+    const kind = pictureLayout(view) ?? shown;
+    if (closingGuide || !kind || kind === shown) return;
     shown = kind;
+    if (kind === "pcb") endRun();
+    if (guide && !guide.element.hidden) {
+      // Closing a guide restores its opening view. Keep the view just requested instead.
+      closingGuide = true;
+      guide.close();
+      picture.setView(view);
+      closingGuide = false;
+    }
     stopLights?.();
     picture.light(undefined);
-    main.replaceChildren(guide.element, ...(running ? [running.element] : []));
-    const project = layoutProject(file, kind);
+    const project = pictureProject(file, kind);
     const icons = partIcons(project);
+    const selectedGuide = guide = guideFor(kind, project, icons);
+    main.replaceChildren(...(guide ? [guide.element] : []), ...(running ? [running.element] : []));
     const rows = partList(project);
     const netlist = computeNets(project);
     const nets = netlist.nets.filter(net => net.pins.length > 1);
     const actions = element("div", "view-actions");
     actions.append(
       linkButton("Open a copy in the editor", editorLink(), "button", "pencil"),
-      ...(rows.length || file.schematic?.symbols.length ? [actionButton("See it run", "play", "Run the circuit: its lights, its voltages and currents, its buttons and knobs", async button => {
+      ...(kind !== "pcb" && (rows.length || file.schematic?.symbols.length) ? [actionButton("See it run", "play", "Run the circuit: its lights, its voltages and currents, its buttons and knobs", async button => {
         button.disabled = true;
         try {
           await run(true);
@@ -437,7 +463,7 @@ async function showBoard(project: ProjectFile, name: string, skipped: number, is
         }
         button.disabled = false;
       })] : []),
-      ...(kind === "board" ? [actionButton("Build it step by step", "iron", "Its build guide: the parts a step at a time, lowest first, marked on the board, to tick off as you solder them", () => guide.open())] : []),
+      ...(selectedGuide ? [actionButton("Build it step by step", "iron", "Its build guide: a step at a time, marked on the board, to tick off as you build it", () => selectedGuide.open())] : []),
       pdfButton(file, name, icons, kind), threeDButton(viewer => viewer.openViewer3d(project)),
     );
     head.replaceChildren(element("p", "eyebrow", "Shared board"), element("h1", "", name), statsList(project, rows, nets), actions);
@@ -466,7 +492,8 @@ async function showBoard(project: ProjectFile, name: string, skipped: number, is
         return item;
       }));
       const programs = section(sketches.length > 1 ? "Programs" : "Program", "code",
-        element("p", "view-note-line", "What it does, as an Arduino sketch. See it run starts it right here, and downloaded it goes on the real board."), list);
+        element("p", "view-note-line", kind === "pcb" ? "What it does, as an Arduino sketch to download and load onto the real board."
+          : "What it does, as an Arduino sketch. See it run starts it right here, and downloaded it goes on the real board."), list);
       main.append(programs);
       lit.push(programs);
     }
@@ -509,7 +536,7 @@ async function showBoard(project: ProjectFile, name: string, skipped: number, is
   // step by step), or for its circuit running.
   const asked = new URLSearchParams(location.hash.slice(1));
   if (asked.get("run") === "1") void run(false).catch(playbackFailed);
-  else if ((guide.resume || asked.get("guide") === "1") && picture.view !== "breadboard") guide.open(false);
+  else if (guide?.resume || asked.get("guide") === "1") guide?.open(false);
 }
 
 // A hosted project is downloaded only once the visitor agrees, as that shows the other site the visit: but for a
@@ -601,19 +628,21 @@ function showPreview(key: string) {
   let changes: ReturnType<typeof previewChanges>;
   let live3d: ReturnType<ViewerModule["openLiveViewer3d"]> | undefined;
   let physical: LayoutKind | undefined;
+  const where = () => {
+    const kind = pictureLayout(changes.view);
+    return kind === "pcb" ? "PCB" : kind === "breadboard" ? "Breadboard" : kind === "board" ? "Board" : "Schematic";
+  };
 
   function update3d() {
-    if (!live3d || !latest || !picture) return;
-    const kind = physical ?? initialLayout(latest.project);
-    const project = layoutProject(latest.project, kind);
-    const here = changes.view === (kind === "board" ? "top" : "breadboard");
+    if (!live3d || !latest || !picture || !physical) return;
+    const project = pictureProject(latest.project, physical);
+    const here = pictureLayout(changes.view) === physical;
     const wires = new Set(changes.wires);
-    const where = changes.view === "top" ? "Board" : changes.view === "breadboard" ? "Breadboard" : "Schematic";
     live3d.update(project, {
       name: latest.name,
       revision: latest.revision,
-      summary: here ? changes.summary : `${where} · ${changes.summary}`,
-      bottom: picture.view === "bottom",
+      summary: here ? changes.summary : `${where()} · ${changes.summary}`,
+      bottom: picture.view === "bottom" || picture.view === "pcb-bottom",
       refs: here ? changes.refs : [],
       wireIndexes: here ? project.wires.flatMap((wire, i) => wires.has(wire) ? [i] : []) : [],
     });
@@ -626,10 +655,14 @@ function showPreview(key: string) {
     stopLights?.();
     const view = picture.view;
     // A schematic has no 3D geometry. Keep the last physical build on screen as it changes.
-    if (view !== "schematic") physical = view === "breadboard" ? "breadboard" : "board";
-    if (!physical || (physical === "breadboard" && !latest.project.breadboard)) physical = initialLayout(latest.project);
+    const selected = pictureLayout(view);
+    if (selected) physical = selected;
+    else if (!physical || (!hasLayout(latest.project, physical) && !(physical === "pcb" && isPcbBoard(latest.project.board)))) {
+      physical = pictureLayout(initialPictureView(latest.project));
+    }
+    if (!physical) return;
     update3d();
-    const project = layoutProject(latest.project, physical);
+    const project = pictureProject(latest.project, physical);
     const rows = partList(project);
     main.replaceChildren(activity);
     caption.textContent = view === "schematic" ? plural(project.schematic?.symbols.length ?? 0, "symbol")
@@ -640,7 +673,7 @@ function showPreview(key: string) {
       const nets = computeNets(project).nets.filter(net => net.pins.length > 1);
       stopLights = connectLights({containers: [parts], picture, figure, caption, hint: caption.textContent, lightOf: lightsFor(project, nets)});
     }
-    const here = view === changes.view || (changes.view === "top" && (view === "bottom" || view === "circuit"));
+    const here = pictureLayout(view) === pictureLayout(changes.view);
     if (here && (changes.refs.length || changes.wires.length)) {
       stopHighlight = picture.flash({key: "changes", refs: changes.refs, holes: [], wires: changes.wires});
     } else picture.light(undefined);
@@ -669,8 +702,7 @@ function showPreview(key: string) {
     copy.href = `../app/#${fragment}`;
     actions.hidden = false;
     const row = element("li");
-    const where = changes.view === "top" ? "Board" : changes.view === "breadboard" ? "Breadboard" : "Schematic";
-    row.append(element("span", "", `${where} · Rev ${next.revision}`), element("strong", "", changes.summary));
+    row.append(element("span", "", `${where()} · Rev ${next.revision}`), element("strong", "", changes.summary));
     history.prepend(row);
     if (history.children.length > 6) history.lastChild?.remove();
 

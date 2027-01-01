@@ -1,4 +1,4 @@
-import {hasLayoutItems} from "../../project-file/layouts";
+import {hasLayoutItems, layoutsOf} from "../../project-file/layouts";
 import type {ProjectFile} from "../../project-file/project-file";
 
 const STORAGE_KEY = "assistant_circuit_details";
@@ -29,6 +29,6 @@ export function setDetailsIncluded(on: boolean) {
 
 // Whether there's a circuit to include, in any of the project's views.
 export function hasCircuit(project: ProjectFile): boolean {
-  return hasLayoutItems(project) || !!(project.breadboard && hasLayoutItems(project.breadboard))
+  return layoutsOf(project).some(layout => hasLayoutItems(layout))
     || !!project.schematic || !!project.requirements || !!project.description;
 }

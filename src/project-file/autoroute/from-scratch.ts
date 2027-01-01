@@ -1,12 +1,13 @@
 import {fileVersionFor, ProjectFile} from "../project-file";
 import {computeNets, NetPin, pinId} from "../nets";
 import {requiredPinKey} from "../requirements";
+import {isPcbBoard} from "../board-kinds";
 import type {AutorouteOptions} from "./options";
 
 // Routing from scratch: the editor's Autoroute with All, the MCP server's autoroute with
 // fromScratch. It starts from the board without its wires, and on a stripboard the router may cut
 // (options.cuts), without its cuts either: it makes the ones it needs. The router's result then
-// takes the place of every wire, added to that board. Apart from the router (autoroute.ts), so the
+// takes the place of every wire, added to that board; a PCB's vias go with them. Apart from the router (autoroute.ts), so the
 // editor's page can use it without loading the router, which runs in a worker.
 
 export const clearsCuts = (project: ProjectFile, options: Pick<AutorouteOptions, "cuts">): boolean =>
@@ -14,7 +15,8 @@ export const clearsCuts = (project: ProjectFile, options: Pick<AutorouteOptions,
 
 export function withoutWiring(project: ProjectFile, options: Pick<AutorouteOptions, "cuts">): ProjectFile {
   const {board} = project;
-  const without = {...project, board: board.type === "stripboard" && clearsCuts(project, options) ? {...board, cuts: []} : board, wires: []};
+  const bare = board.type === "stripboard" && clearsCuts(project, options) ? {...board, cuts: []} : isPcbBoard(board) ? {...board, vias: []} : board;
+  const without = {...project, board: bare, wires: []};
   return {...without, version: fileVersionFor(without)};
 }
 

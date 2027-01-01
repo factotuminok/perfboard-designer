@@ -15,6 +15,8 @@ import {ViewerBoardLayout, ViewerDot, ViewerSolderPath} from "./project-data";
 import {breadboardBlocks, breadboardHoles, breadboardShape, BreadboardSize} from "../project-file/breadboard";
 import {GRID_PITCH_PX, gridToPx} from "../project-file/grid";
 import {wireGauge} from "../project-file/wire-gauge";
+import {isBreadboardBoard, isPcbBoard} from "../project-file/board-kinds";
+import {buildPcbPlating, type PcbDrill} from "./pcb-copper";
 
 // A stripboard's strips and the gap at each cut, the same sizes the editor draws (in mm here).
 // Strips stop just short of the grid edges, leaving the board margins bare.
@@ -66,9 +68,14 @@ function buildStrips(frame: BoardFrame, board: SavedStripboard, dots: ViewerDot[
 }
 
 /** The substrate, printed markings and metal on a soldered board, or the plastic block. */
-export function buildBoard(kit: SceneKit, {board, dots}: ViewerBoardLayout): Group {
+export function buildBoard(kit: SceneKit, {board, dots}: ViewerBoardLayout, drills: readonly PcbDrill[] = []): Group {
   const {frame} = kit;
-  if (board.type === "breadboard") return buildBreadboards(frame, board);
+  if (isBreadboardBoard(board)) return buildBreadboards(frame, board);
+  if (isPcbBoard(board)) {
+    const group = buildStock(frame, board, dots, drills);
+    if (board.plated && drills.some(drill => drill.kind === "lead")) group.add(buildPcbPlating(kit, drills));
+    return group;
+  }
   if (board.panels) {
     const assembly = new Group();
     for (const p of board.panels) {

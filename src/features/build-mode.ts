@@ -1,7 +1,9 @@
-import {GridPos, toGridPos} from "../project-file/grid";
+import {GridPos, gridToPx, toGridPos} from "../project-file/grid";
 import {BuildItem, buildItemHoles} from "../project-file/build-order";
 import {BuildState} from "../state/BuildState";
 import {onLayoutSwitch} from "./layouts";
+import {LayoutState} from "../state/LayoutState";
+import type {LayoutKind} from "../project-file/layouts";
 import {BoardState} from "../state/BoardState";
 import {Canvas} from "../state/Canvas";
 import {DotState} from "../state/DotState";
@@ -56,7 +58,7 @@ function followStepSide() {
 }
 
 export function setBuildMode(on: boolean) {
-  // The build guide is for soldering the board: not on the breadboard.
+  // The build guide is for soldering the board: not on the breadboard, where nothing is.
   if (on && BoardState.isBreadboard) return;
   if (BuildState.on === on) return;
   BuildState.on = on;
@@ -210,6 +212,10 @@ function holeAt(x: number, y: number): GridPos | undefined {
 function itemAt(guide: BuildGuide, x: number, y: number): BuildItem | undefined {
   const candidates = BuildState.editing ? guide.steps.flatMap(step => step.items) : guide.steps[guide.step]?.items ?? [];
   if (!candidates.length) return undefined;
+  // A via is between holes as often as in one: the one the click is on.
+  const reach = GridConfig.dotSelectionRadius;
+  const via = candidates.find(item => item.kind === "via" && Math.hypot(gridToPx(item.at[0]) - x, gridToPx(item.at[1]) - y) < reach);
+  if (via) return via;
   const hole = holeAt(x, y);
   if (hole) {
     const there = candidates.filter(item => buildItemHoles(item, guide.project).some(at => at[0] === hole[0] && at[1] === hole[1]));
@@ -268,10 +274,15 @@ export function buildHoverAt(e: MouseEvent) {
 // Picks up the progress of whichever project is open: when another one opens, its own ticks and step,
 // build mode on if it was left on. Picking a tool leaves build mode, to edit the board.
 export function trackBuildMode() {
+  // Each build has its own steps, so each keeps its place in them.
+  const stepOf = new Map<LayoutKind, number>();
+  let shown: LayoutKind = LayoutState.active;
   onRedraw(() => {
     const id = ProjectState.current?.id;
     if (id === progressOf) return;
     progressOf = id;
+    stepOf.clear();
+    shown = LayoutState.active;
     const progress = id ? readBuildProgress(id) : undefined;
     const wasOn = BuildState.on;
     BuildState.on = progress?.on ?? false;
@@ -286,6 +297,19 @@ export function trackBuildMode() {
   });
   onToolPicked(() => setBuildMode(false));
   onLayoutSwitch(kind => {
-    if (kind === "breadboard") setBuildMode(false);
+    if (BoardState.isBreadboard) setBuildMode(false);
+    if (kind === shown) return;
+    stepOf.set(shown, BuildState.step);
+    shown = kind;
+    BuildState.step = stepOf.get(kind) ?? 0;
+    BuildState.editStep = 0;
+    BuildState.editing = false;
+    BuildState.hovered = undefined;
+    BuildState.finished = undefined;
+    buildChanged();
+    if (BuildState.on) {
+      redrawCanvas();
+      followStepSide();
+    }
   });
 }

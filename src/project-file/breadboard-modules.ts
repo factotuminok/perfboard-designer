@@ -8,6 +8,7 @@ import {isOnBoard} from "./off-board";
 import {partPins} from "./pin-positions";
 import {partsToPlace, placedIds} from "./requirements";
 import {isModulePart} from "../parts/ic-package";
+import {isBreadboardBoard} from "./board-kinds";
 
 // Dev boards on breadboards. A module stands on two rows of header pins, and its body covers every
 // hole between them: one 0.9″ wide leaves a single free hole beside each pin of a breadboard, a wider
@@ -44,7 +45,7 @@ export function modulePitches(project: ProjectFile, size: BreadboardSize): numbe
 export function suitedGap(project: ProjectFile, size: BreadboardSize): number {
   const {board} = project;
   const suited = (on: BreadboardSize) => gapForModules(on, modulePitches(project, on));
-  return board.type !== "breadboard" || board.gap === undefined || board.gap === suited(board.size) ? suited(size) : board.gap;
+  return !isBreadboardBoard(board) || board.gap === undefined || board.gap === suited(board.size) ? suited(size) : board.gap;
 }
 
 // How far apart two header rows are, as dev boards are sold: "0.9″".
@@ -67,7 +68,7 @@ export const freeOnOneBoard = (pitch: number) => Math.max(0, Math.floor((11 - pi
 // The parts that reach from one breadboard to another, by ref: their pins in the holes of both.
 export function partsAcross(entries: LayoutEntries): string[] {
   const {board} = entries;
-  if (board.type !== "breadboard" || !board.arrangement) return [];
+  if (!isBreadboardBoard(board) || !board.arrangement) return [];
   return partPins(entries).filter(({pins}) =>
     new Set(pins.filter(pin => isOnBoard(board, pin.at)).map(pin => breadboardAt(board, pin.at)?.label)).size > 1).map(part => part.ref);
 }
@@ -76,7 +77,7 @@ export function partsAcross(entries: LayoutEntries): string[] {
 // then leave free holes by every pin.
 export function couldGoAcross(project: ProjectFile, refs: readonly string[]): string[] {
   const {board, placedIcs} = project;
-  if (board.type !== "breadboard" || !refs.length) return [];
+  if (!isBreadboardBoard(board) || !refs.length) return [];
   const across = partsAcross(project);
   return placedIcs.filter(chip => {
     const pitch = refs.includes(chip.ref) && !across.includes(chip.ref) ? headerPitch(chip, board.size) : undefined;
@@ -100,7 +101,7 @@ export function withLastBelowFirst(setup: BreadboardSetup): BreadboardSetup | un
 // for a board that isn't a breadboard.
 export function breadboardsToTry(project: ProjectFile): BreadboardSetup[] {
   const {board} = project;
-  if (board.type !== "breadboard") return [];
+  if (!isBreadboardBoard(board)) return [];
   const {size, arrangement} = board;
   const pitches = modulePitches(project, size);
   const across = pitches.flatMap(pitch => bridgeGap(size, pitch) ?? []);

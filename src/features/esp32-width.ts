@@ -21,7 +21,7 @@ export function fixEsp32Width(id: string, columns: 10 | 11) {
   // Keep the live parts and lines so earlier history entries still point to them.
   const changes: IChange[] = [];
   for (const kind of LAYOUT_KINDS) {
-    const layout = kind === LayoutState.active ? activeLayout() : LayoutState.held;
+    const layout = kind === LayoutState.active ? activeLayout() : LayoutState.held.get(kind);
     if (!layout) continue;
     const ic = layout.parts.find(p => p.instanceId === id);
     if (ic?.kind !== "ic") continue;

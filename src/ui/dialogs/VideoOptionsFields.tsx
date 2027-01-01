@@ -4,7 +4,7 @@ import {
 } from "../../build-video/options";
 import {BACKDROPS} from "../../build-video/picture";
 import type {VideoChoices, VideoOptions} from "../../features/build-video";
-import type {LayoutKind} from "../../project-file/layouts";
+import {type LayoutKind, layoutLabel} from "../../project-file/layouts";
 import {SegmentedControl} from "../components/SegmentedControl";
 
 // What a video is to be (VideoDialog.tsx): its shape, its words, how long it is and how it looks.
@@ -27,8 +27,6 @@ const SIZES: {value: `${VideoSize}`; label: string}[] = [{value: "1080", label: 
 const COLOURS: {value: VideoBackdrop; label: string}[] = [
   {value: "green", label: "Green"}, {value: "blue", label: "Blue"}, {value: "copper", label: "Copper"}, {value: "grey", label: "Grey"},
 ];
-
-const BUILDS: Record<LayoutKind, string> = {board: "Board", breadboard: "Breadboard"};
 
 interface VideoOptionsFieldsProps {
   choices: VideoChoices;
@@ -59,7 +57,7 @@ export function VideoOptionsFields({choices, onChange, layouts, showSchematic, r
         </>
       )}
       {layouts.length > 1 && (
-        <Field label="Shows"><SegmentedControl options={layouts.map(value => ({value, label: BUILDS[value]}))} value={layout} onChange={value => onChange({...choices, layout: value})}/></Field>
+        <Field label="Shows"><SegmentedControl options={layouts.map(value => ({value, label: layoutLabel(value)}))} value={layout} onChange={value => onChange({...choices, layout: value})}/></Field>
       )}
       {showSchematic && (
         <Field label="Schematic"><SegmentedControl options={SCHEMATICS} value={options.schematic} onChange={schematic => set({schematic})}/></Field>

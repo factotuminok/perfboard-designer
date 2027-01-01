@@ -8,6 +8,7 @@ import {panelTitle} from "../../project-file/panels";
 import {SavedBoard} from "../../project-file/project-file";
 import {Painter} from "../painter/painter";
 import {PAD_RADIUS} from "../palette";
+import {isDrilledBoard} from "../../project-file/board-kinds";
 
 // What a real board has printed round its edge: each column's label along the top and bottom,
 // each row's down the left and right (numbers across and letters down, unless the board's own
@@ -32,7 +33,7 @@ export function drawHoleLabels(painter: Painter, board: SavedBoard, width: numbe
     }
     return;
   }
-  const appearance = face !== "circuit" && board.type !== "breadboard" ? boardAppearance(board) : undefined;
+  const appearance = face !== "circuit" && isDrilledBoard(board) ? boardAppearance(board) : undefined;
   if (appearance?.silk === "none") return;
   const color = appearance ? silkColor(appearance) : PRINT_COLOR;
   if (appearance && boardSizeMm(board).bordered) {

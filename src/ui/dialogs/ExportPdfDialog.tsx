@@ -4,7 +4,7 @@ import {initialLayout, layoutProject} from "../../project-file/layouts";
 import {ProjectState} from "../../state/ProjectState";
 import {getSaveJson} from "../../features/project/save-project";
 import {exportProjectPdf, PDF_SECTIONS, pdfSections, PdfSection} from "../../features/project/project-document";
-import {CHECK_BAR_MM, CHECK_BAR_RANGE, PrintInk, printScale} from "../../features/project/print-board";
+import {barScale, CHECK_BAR_MM, CHECK_BAR_RANGE, PrintInk, printScales} from "../../features/project/print-board";
 import {Paper, PAPERS, regionalPaper} from "../../features/project/print-style";
 import {SegmentedControl} from "../components/SegmentedControl";
 import {Modal} from "../components/Modal";
@@ -22,7 +22,7 @@ const PAPER_KEY = "pdf_paper";
 const BAR_KEY = "pdf_bar_measured";
 const INK_KEY = "pdf_ink";
 const INK_OPTIONS: {value: PrintInk; label: string}[] = [{value: "color", label: "Color"}, {value: "mono", label: "Black & white"}];
-const TRUE_SCALE_SECTIONS: PdfSection[] = ["cutting-guide", "bare-wire", "true-size"];
+const TRUE_SCALE_SECTIONS: PdfSection[] = ["cutting-guide", "bare-wire", "true-size", "etch"];
 const PAPER_OPTIONS = (Object.keys(PAPERS) as Paper[]).map(paper => ({value: paper, label: PAPERS[paper].label}));
 
 function storedPaper(): Paper {
@@ -31,13 +31,15 @@ function storedPaper(): Paper {
 }
 
 const validBar = (value: number) => value >= CHECK_BAR_RANGE.min && value <= CHECK_BAR_RANGE.max;
+// The PDF's 1:1 pages are drawn bigger the same on both axes, by what its one bar measured.
+const pdfScale = (measured: number) => printScales({x: barScale(measured), y: barScale(measured)}).x;
 
 function storedBar(): string {
   const stored = Number(readStored<unknown>(BAR_KEY, CHECK_BAR_MM));
   return String(validBar(stored) ? stored : CHECK_BAR_MM);
 }
 
-const DEFAULT_SECTIONS: PdfSection[] = ["overview", "description", "schematic", "breadboard", "board", "circuit", "components", "shopping", "wires", "nets", "checks", "cutting-guide", "true-size"];
+const DEFAULT_SECTIONS: PdfSection[] = ["overview", "description", "schematic", "breadboard", "board", "circuit", "components", "shopping", "wires", "nets", "checks", "cutting-guide", "true-size", "etch"];
 // The sections there were before KNOWN_KEY was kept.
 const FIRST_SECTIONS: PdfSection[] = ["overview", "description", "board", "circuit", "components", "shopping", "build", "nets", "checks", "true-size"];
 
@@ -88,7 +90,7 @@ export function ExportPdfDialog({onClose}: {onClose: () => void}) {
         sections,
         paper,
         ink,
-        scale: printScale(barMeasured),
+        scale: pdfScale(barMeasured),
         iconFor: ref => icons.get(ref)?.icon,
       });
       onClose();
@@ -100,7 +102,7 @@ export function ExportPdfDialog({onClose}: {onClose: () => void}) {
   return (
     <Modal title="Export PDF" className="pdf-card" onClose={onClose}>
       <div className="modal-body">
-        <p className="share-note">Parts, nets and checks are for the <strong>{layout === "breadboard" ? "breadboard" : project.board.type}</strong>. Choose what to include.</p>
+        <p className="share-note">Parts, nets and checks are for the <strong>{layout === "breadboard" ? "breadboard" : layout === "pcb" ? "PCB" : project.board.type}</strong>. Choose what to include.</p>
         <div className="pdf-sections" role="group" aria-label="What the PDF holds">
           {offered.map(section => (
             <label key={section.id} className={chosen.has(section.id) ? "pdf-section is-on" : "pdf-section"}>
@@ -132,7 +134,7 @@ export function ExportPdfDialog({onClose}: {onClose: () => void}) {
               ? `Enter a length from ${CHECK_BAR_RANGE.min} to ${CHECK_BAR_RANGE.max} mm.`
               : barMeasured === CHECK_BAR_MM
                 ? "Printed too small or too big? Measure the bar on the 1:1 pages and enter it here."
-                : `The 1:1 pages are corrected to ${Math.round(printScale(barMeasured) * 1000) / 10}%. Print with the same settings as before.`}</p>
+                : `The 1:1 pages are corrected to ${Math.round(pdfScale(barMeasured) * 1000) / 10}%. Print with the same settings as before.`}</p>
           </div>
         )}
       </div>

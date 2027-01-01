@@ -6,6 +6,7 @@ import {fileVersionFor, type Panel, type ProjectFile, type Rotation, type SavedH
 import {edgeShift, isInWorkspace, isOffBoardPlace} from "./off-board";
 import {cornerHole, cornerIndex} from "./mounting-holes";
 import {fullHoleNames, keptHoleNames} from "./hole-names";
+import {isSolderedBoard} from "./board-kinds";
 
 export interface PanelEdit {
   action: "add" | "update" | "remove";
@@ -33,7 +34,7 @@ function physicalBoard(board: SavedPerfboard | SavedStripboard) {
 }
 
 export function asPanels({board}: ProjectFile): Panel[] {
-  if (board.type === "breadboard") throw new Error("Switch to the soldered layout to arrange boards.");
+  if (!isSolderedBoard(board)) throw new Error("Switch to the soldered layout to arrange boards.");
   if (board.panels) return board.panels;
   return [{...physicalBoard(board), id: "A", x: 0, y: 0}];
 }

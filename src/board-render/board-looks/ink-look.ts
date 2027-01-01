@@ -6,6 +6,7 @@ import {CUT_GAP_PITCH} from "../../project-file/stripboard-geometry";
 import {CORNER_MM, MOUNT_MM, mountingHoles} from "../board-surface";
 import type {Painter} from "../painter/painter";
 import type {BoardLook} from "./board-look";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // The bare board on a black and white printer (ink.ts): white paper with its outline, a line
 // between its strips, and its empty holes open rings about as big as the real drill. All in black lines:
@@ -35,7 +36,7 @@ function paintInkStrips(painter: Painter, board: SavedBoard, width: number, heig
 export function inkLook(board: SavedBoard): BoardLook {
   return {
     paintBoard(painter, board, width, height) {
-      if (board.type === "breadboard") return;
+      if (isBreadboardBoard(board)) return;
       const margin = boardMarginPx(board);
       const surface = boardAppearance(board);
       // Inside the outline, where a picture cropped at the board's edge keeps all of it.

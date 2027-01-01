@@ -8,6 +8,7 @@ import {standardComponentTool} from "./standard-component-tool";
 import {leadLengthTool} from "./lead-length-tool";
 import {advancedComponentTool} from "./advanced-component-tool";
 import {requiredNetTool} from "./required-net-tool";
+import {viaTool} from "./via-tool";
 
 const BEHAVIORS: {[K in ActiveTool["kind"]]: ToolBehavior<Extract<ActiveTool, {kind: K}>>} = {
   "select": selectTool,
@@ -20,6 +21,7 @@ const BEHAVIORS: {[K in ActiveTool["kind"]]: ToolBehavior<Extract<ActiveTool, {k
   "standard-component": standardComponentTool,
   "lead-length": leadLengthTool,
   "advanced-component": advancedComponentTool,
+  "via": viaTool,
   "required-net": requiredNetTool,
 };
 

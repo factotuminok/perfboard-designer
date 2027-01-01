@@ -1,4 +1,5 @@
 import {physicalPlacement} from "../../project-file/mounting-holes";
+import {layoutsOf} from "../../project-file/layouts";
 import {isOnBoard} from "../../project-file/off-board";
 import {ProjectFile} from "../../project-file/project-file";
 import {getComponentDefinition, getIconFile} from "../../parts/component-definitions";
@@ -9,6 +10,7 @@ import {icArtist} from "./ic-artist";
 import {boardPicture} from "./ic-package/module-shape";
 import {BoardPart, PartArtist, PartLook} from "./part-artist";
 import {standardArtist} from "./standard-artist";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // Every kind of placed part and its artist. A new kind of part is a new artist and a line here
 // (plus its BoardPart variant and its array in the project file).
@@ -31,7 +33,7 @@ export function boardParts(project: ProjectFile): BoardPart[] {
     ...project.placedStandardComponents.map(entry => ({kind: "standard-component", entry}) as const),
     ...project.placedAdvancedComponents.map(entry => ({
       kind: "advanced-component",
-      entry: entry.mounting === "bottom" && (project.board.type === "breadboard" || !isOnBoard(project.board, entry.at))
+      entry: entry.mounting === "bottom" && (isBreadboardBoard(project.board) || !isOnBoard(project.board, entry.at))
         ? {...entry, mounting: undefined} : physicalPlacement(project.board, entry),
     }) as const),
   ];
@@ -59,8 +61,8 @@ export function iconsUsedBy(project: ProjectFile): string[] {
   if ([...project.placedIcs, ...project.placedAdvancedComponents].some(part => part.mounting === "removable")) {
     icons.add(getIconFile({id: "female-header"}));
   }
-  // The breadboard's parts too: a picture of it needs theirs.
-  const layouts = [project, ...(project.breadboard ? [project.breadboard] : [])];
+  // The other builds' parts too: a picture of one needs theirs.
+  const layouts = layoutsOf(project);
   for (const chip of layouts.flatMap(layout => layout.placedIcs)) {
     const picture = boardPicture(chip);
     if (picture) icons.add(picture.icon);

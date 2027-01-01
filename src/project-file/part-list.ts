@@ -13,6 +13,7 @@ import {icDefinitionByName} from "../parts/ic-definitions";
 import {CATALOG_CATEGORIES, CategoryId, getCategoryPath, isCategoryId} from "../parts/catalog-categories";
 import {isModuleName} from "../parts/ic-package";
 import {formatComponentValue, parseComponentValue} from "../parts/component-value";
+import {isDrilledBoard} from "./board-kinds";
 
 // The board's parts as a list: every placed part with what it is, its value and where it sits (a
 // bill of materials), and the same parts grouped into a shopping list. Worked out from a project
@@ -117,7 +118,7 @@ export function partList(project: ProjectFile): PartListRow[] {
     const location = place(entry.ref);
     if (entry.cornerMount) location.position = cornerName(entry.at, project.board.panels);
     if (entry.upright) location.position += " (upright)";
-    if (entry.mounting === "bottom" && !location.offBoard && project.board.type !== "breadboard") location.position += " (solder side)";
+    if (entry.mounting === "bottom" && !location.offBoard && isDrilledBoard(project.board)) location.position += " (solder side)";
     const size = def?.gridSizable ? ` (${entry.rows} × ${entry.cols})` : "";
     rows.push({
       ref: entry.ref, kind: "advanced-component", part: def ? `${def.name}${size}` : entry.definitionId,

@@ -1,7 +1,7 @@
-import {hasLayoutItems, initialLayout, layoutEntries, LayoutKind} from "../project-file/layouts";
+import {hasLayout, hasLayoutItems, layoutEntries, LayoutKind} from "../project-file/layouts";
 import {placedEntries} from "../project-file/part-plans";
 import {ProjectFile, SavedWire} from "../project-file/project-file";
-import {PictureView} from "./board-picture";
+import {initialPictureView, PictureView} from "./board-picture";
 
 export interface PreviewChanges {
   view: PictureView;
@@ -17,7 +17,10 @@ const list = (refs: string[]) => refs.slice(0, 4).join(", ") + (refs.length > 4 
 function layoutChanges(before: ProjectFile, after: ProjectFile, kind: LayoutKind): PreviewChanges | undefined {
   const old = layoutEntries(before, kind);
   const next = layoutEntries(after, kind);
-  if (!different(old, next)) return;
+  if (kind === "pcb" && hasLayout(before, kind) !== hasLayout(after, kind) && !hasLayout(after, kind)) {
+    return {view: initialPictureView(after), summary: "Removed PCB", refs: [], wires: []};
+  }
+  if (!different(old, next) && hasLayout(before, kind) === hasLayout(after, kind)) return;
   const previous = placedEntries(old);
   const current = placedEntries(next);
   const added: string[] = [];
@@ -34,7 +37,7 @@ function layoutChanges(before: ProjectFile, after: ProjectFile, kind: LayoutKind
     added.length && `Added ${list(added)}`,
     updated.length && `Updated ${list(updated)}`,
     removed.length && `Removed ${list(removed)}`,
-    delta ? `${delta > 0 ? "Added" : "Removed"} ${Math.abs(delta)} wire${Math.abs(delta) === 1 ? "" : "s"}` : wires.length && "Updated wiring",
+    delta ? `${delta > 0 ? "Added" : "Removed"} ${Math.abs(delta)} ${kind === "pcb" ? "trace" : "wire"}${Math.abs(delta) === 1 ? "" : "s"}` : wires.length && "Updated wiring",
     different(old.board, next.board) && "Changed board",
     different(old.pads, next.pads) && "Updated pads",
   ].filter(Boolean).join(" · ");
@@ -42,9 +45,10 @@ function layoutChanges(before: ProjectFile, after: ProjectFile, kind: LayoutKind
 }
 
 export function previewChanges(before: ProjectFile | undefined, after: ProjectFile): PreviewChanges {
-  const view = initialLayout(after) === "breadboard" ? "breadboard" : after.schematic && !hasLayoutItems(after) ? "schematic" : "top";
+  const initial = initialPictureView(after);
+  const view = initial === "top" && after.schematic && !hasLayoutItems(after) ? "schematic" : initial;
   if (!before) return {view, summary: "Preview opened", refs: [], wires: []};
-  const layout = layoutChanges(before, after, "board") ?? layoutChanges(before, after, "breadboard");
+  const layout = layoutChanges(before, after, "board") ?? layoutChanges(before, after, "breadboard") ?? layoutChanges(before, after, "pcb");
   if (layout) return layout;
   if (after.schematic && different(before.schematic, after.schematic)) {
     const old = new Map(before.schematic?.symbols.map(symbol => [symbol.id, symbol]));

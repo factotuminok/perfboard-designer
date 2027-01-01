@@ -9,6 +9,7 @@ import type {WireKind} from "../../project-file/wire-lengths";
 import {escapeHtml, printInFrame} from "./print-frame";
 import {facts, iconTile, PAPERS, plural, PRINT_STYLE, regionalPaper, tag, today} from "./print-style";
 import {reportUsage} from "../analytics";
+import {isBreadboardBoard, isPcbBoard} from "../../project-file/board-kinds";
 
 // The Component List's tables for paper: each part, or grouped by part and value as a shopping list
 // with a box to tick for each, every part with its catalog icon (`iconFor`, which the editor's UI
@@ -75,7 +76,7 @@ export function wireTable(rows: WireListRow[]): string {
       <td class="number">${row.length.awg ?? "—"}</td>
       <td class="number value">${row.length.asDrawn ? "≥ " : ""}${row.length.cut} mm</td>
       <td class="number">${row.length.strip ? `${escapeHtml(stripCell(row.length))} mm` : "—"}</td>
-      <td class="number">${row.length.span} mm</td>
+      <td class="number">${row.via ? "—" : `${row.length.span} mm`}</td>
       <td class="part"><span class="name">${escapeHtml(row.what)}</span>${row.where ? `<span class="type">${escapeHtml(row.where)}</span>` : ""}${
         row.stripText && stripCell(row.length).includes("/") ? `<span class="type">${escapeHtml(row.stripText)}</span>` : ""}</td>
     </tr>`).join("");
@@ -137,7 +138,7 @@ export function printPartList({projectName, view, rows, groups, wires, board, ic
     </div>
     ${facts([
       ...figures,
-      board.type === "breadboard" ? [breadboardSummary(board).name, "breadboard"] : [`${board.cols} × ${board.rows}`, board.type],
+      isBreadboardBoard(board) ? [breadboardSummary(board).name, "breadboard"] : [`${board.cols} × ${board.rows}`, isPcbBoard(board) ? "PCB grid" : board.type],
     ])}
   </header>
   ${table}

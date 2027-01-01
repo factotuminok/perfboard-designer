@@ -6,16 +6,32 @@ import type {ProjectFile} from "../../project-file/project-file";
 // The board's pictures for paper (project-document.ts): drawn by the board renderer as SVG, either
 // scaled to fit the page or at true size, 2.54 mm a hole, with a 50 mm bar to check the printer
 // kept the scale. A print dialog that shrinks the page can't be told not to from here, so what the
-// bar measured on paper can be given (printScale()), and everything drawn 1:1 is made that much bigger.
+// bar measured on paper can be given (barScale()), and everything drawn 1:1 is made that much bigger,
+// on each axis on its own (printScales(): the etch pattern's 100 mm bars, one across and one down).
 
 export const CHECK_BAR_MM = 50;
 // The bar lengths taken as a measurement (mm): anything further off is a slip, not a printer.
 export const CHECK_BAR_RANGE = {min: 40, max: 60};
+// A bar this far off its length, either way, is a slip and not a printer: its measurement is no correction.
+const BAR_SLIP = 0.2;
 
-// How much bigger to draw 1:1 things for a printer that printed the uncorrected bar this long.
-export function printScale(measured: number): number {
-  const {min, max} = CHECK_BAR_RANGE;
-  return measured >= min && measured <= max ? CHECK_BAR_MM / measured : 1;
+// The factors 1:1 things are drawn bigger by, one for each axis.
+export interface PrintScales {
+  x: number;
+  y: number;
+}
+
+// How much bigger to draw 1:1 things for a printer that printed a bar of `bar` mm (the 50 mm check bar, the
+// etch pattern's 100 mm ones) this long: 1 for a length that can't be a printer's doing.
+export function barScale(measured: number, bar = CHECK_BAR_MM): number {
+  return measured >= bar * (1 - BAR_SLIP) && measured <= bar * (1 + BAR_SLIP) ? bar / measured : 1;
+}
+
+// The scales to draw by: each of the two factors as given (1.02: two per cent bigger), or 1 where it isn't
+// one a printer could need.
+export function printScales({x, y}: PrintScales): PrintScales {
+  const fit = (scale: number) => scale >= 1 / (1 + BAR_SLIP) && scale <= 1 / (1 - BAR_SLIP) ? scale : 1;
+  return {x: fit(x), y: fit(y)};
 }
 
 export const TOP_VIEW: BoardView = {partLabels: true, holeLabels: true};

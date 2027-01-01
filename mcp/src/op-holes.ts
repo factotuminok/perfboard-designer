@@ -1,8 +1,9 @@
-import {panelPlaceNamed, boardPins, breadboardPlaceNamed, breadboardStripAt, type GridPos, isOnBoard, type NamedPlace, pinName, type ProjectFile} from "./editor";
+import {panelPlaceNamed, boardPins, breadboardPlaceNamed, breadboardStripAt, copperOnBoard, type GridPos, isOnBoard, type NamedPlace, pinName, type ProjectFile, isBreadboardBoard} from "./editor";
 import {OpError} from "./edit-error";
 import type {EditOp, GivenOp, WireSelector} from "./edit-ops";
 import {findPin, pinsByRef} from "./expected-nets";
-import {holeKey, plural, sameHole, showPlace, toGridPos} from "./text";
+import {holeKey, offBoard, plural, sameHole, showHole, showPlace, toGridPos} from "./text";
+import {isDrilledBoard} from "./editor";
 
 // The holes edit_project's ops name. A breadboard's have names printed on it, which agents may give
 // ("A:e5", "B:top +3") instead of [column, row], and a wire's end or a part's lead may be a whole rail
@@ -26,7 +27,7 @@ function placeNamed(project: ProjectFile, name: string, what: string, orPin = fa
     if (!at) throw new OpError(`${what} "${name}" is not a hole. Use a board letter (${board.panels.map(p => p.id).join(", ")}) and printed hole, e.g. B:A1, or global [column,row].`);
     return {at};
   }
-  if (board.type !== "breadboard") {
+  if (isDrilledBoard(board)) {
     throw new OpError(`${what} "${name}" isn't ${pin}a hole: on the ${board.type} give a hole as [column, row]. Only a breadboard's holes have names (layout "breadboard").`);
   }
   const place = breadboardPlaceNamed(board, name);
@@ -44,6 +45,27 @@ export function holeGiven(project: ProjectFile, given: Given, what: string): Gri
   return place.at;
 }
 
+// Copper coordinates use the PCB's half grid, never the space round the board.
+export function copperProblem({cols, rows}: {cols: number; rows: number}, at: unknown, what: string): string | undefined {
+  if (!Array.isArray(at) || at.length !== 2 || !at.every(value => typeof value === "number" && Number.isInteger(2 * value))) {
+    return `${what} must be a [column, row] pair in whole or half steps`;
+  }
+  return copperOnBoard({cols, rows}, at) ? undefined : `${what} ${showHole(at)} is ${offBoard(cols, rows)}`;
+}
+
+export function copperPointAt(project: ProjectFile, at: readonly number[], what: string): GridPos {
+  const problem = copperProblem(project.board, at, what);
+  if (problem) throw new OpError(`${problem}.`);
+  return toGridPos(at);
+}
+
+export function traceEndAt(project: ProjectFile, end: Given, what: string): GridPos {
+  if (typeof end !== "string") return copperPointAt(project, end, what);
+  const pin = findPin(end, pinsByRef(boardPins(project)));
+  if (typeof pin === "string") throw new OpError(`${what} ${pin}.`);
+  return copperPointAt(project, pin.at, `${what} ${pinName(pin)}`);
+}
+
 // The holes on a board where something is already: parts' pins and wires' ends.
 export function takenHoles(project: ProjectFile): Set<string> {
   const taken = new Set<string>();
@@ -57,7 +79,7 @@ const distance = (a: GridPos, b: GridPos) => Math.hypot(a[0] - b[0], a[1] - b[1]
 // The empty holes of the breadboard's strip (or rail) through `at`, nearest first.
 export function emptyHolesOfStrip(project: ProjectFile, at: GridPos): GridPos[] {
   const {board} = project;
-  if (board.type !== "breadboard") return [];
+  if (!isBreadboardBoard(board)) return [];
   const taken = takenHoles(project);
   return (breadboardStripAt(board, at) ?? []).filter(hole => !taken.has(holeKey(hole))).sort((a, b) => distance(a, at) - distance(b, at));
 }
@@ -82,7 +104,7 @@ function besidePin(project: ProjectFile, name: string, what: string): GridPos {
   const {board} = project;
   const pin = findPin(name, pinsByRef(boardPins(project)));
   if (typeof pin === "string") throw new OpError(`${what} ${pin}.`);
-  if (board.type !== "breadboard" || !isOnBoard(board, pin.at)) {
+  if (!isBreadboardBoard(board) || !isOnBoard(board, pin.at)) {
     throw new OpError(`${what} ${pinName(pin)} fills its hole: give the lead a hole of its own as [column, row], and wire it to the pin.`);
   }
   const free = emptyHolesOfStrip(project, pin.at)[0];

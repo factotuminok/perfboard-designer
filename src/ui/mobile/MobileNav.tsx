@@ -25,6 +25,7 @@ export function MobileNav() {
   const schematic = useEditor(() => WorkspaceState.focus === "schematic");
   const schematicTool = useEditor(armedPick);
   const breadboard = useEditor(() => BoardState.isBreadboard);
+  const pcb = useEditor(() => BoardState.isPcb);
 
   const pickTool = (kind: "select" | "wire" | "solder") => {
     setSheet(undefined);
@@ -62,7 +63,7 @@ export function MobileNav() {
             </button>
             {!breadboard && (
               <button className={cx(tool === "solder" && "active-mode")} onClick={() => pickTool("solder")}>
-                <Icon name="solder-path" className="nav-icon"/><span>Solder</span>
+                <Icon name="solder-path" className="nav-icon"/><span>{pcb ? "Trace" : "Solder"}</span>
               </button>
             )}
           </>

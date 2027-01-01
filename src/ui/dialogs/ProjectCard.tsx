@@ -2,7 +2,7 @@ import {renderSchematicSvg} from "../../board-render";
 import {showWorkspace} from "../../features/schematic/workspace";
 import {WorkspaceState} from "../../state/WorkspaceState";
 import {breadboardSummary} from "../../project-file/breadboard";
-import {hasLayoutItems, initialLayout, LayoutEntries, layoutProject} from "../../project-file/layouts";
+import {hasLayout, hasLayoutItems, initialLayout, LAYOUT_KINDS, LayoutEntries, layoutEntries, layoutProject, layoutsOf} from "../../project-file/layouts";
 import {useEffect, useRef} from "react";
 import {ProjectFile} from "../../project-file/project-file";
 import {readProjectFile} from "../../project-file/read-project-file";
@@ -18,6 +18,7 @@ import {keepInAccount} from "../../features/account/account-sync";
 import {tell} from "../../features/ask-dialog";
 import {AccountState} from "../../state/AccountState";
 import {useEditor} from "../hooks/use-editor";
+import {isBreadboardBoard, isPcbBoard} from "../../project-file/board-kinds";
 
 // One project in the Projects dialog: a picture of its board, its name, size and contents, and when
 // it was last edited, and, signed in, whether it's in the account too and shared. The card opens it;
@@ -56,13 +57,13 @@ export function storedFile(project: StoredProject): ProjectFile | undefined {
 
 function describe(file: LayoutEntries): string {
   const parts = file.placedIcs.length + file.placedStandardComponents.length + file.placedAdvancedComponents.length;
-  const board = file.board.type === "breadboard" ? breadboardSummary(file.board).name + " breadboard"
-    : `${file.board.cols}×${file.board.rows} ${file.board.type}`;
+  const board = isBreadboardBoard(file.board) ? breadboardSummary(file.board).name + " breadboard"
+    : `${file.board.cols}×${file.board.rows} ${isPcbBoard(file.board) ? "PCB" : file.board.type}`;
   return `${board} · ${plural(parts, "part")} · ${plural(file.wires.length, "wire")}`;
 }
 
 function schematicOnly(file: ProjectFile) {
-  return file.schematic && !hasLayoutItems(file) && !file.breadboard && !file.board.panels && !(file.board.type === "stripboard" && file.board.cuts.length);
+  return file.schematic && !hasLayoutItems(file) && layoutsOf(file).length === 1 && !file.board.panels && !(file.board.type === "stripboard" && file.board.cuts.length);
 }
 
 function ProjectSummary({file}: {file?: ProjectFile}) {
@@ -71,8 +72,8 @@ function ProjectSummary({file}: {file?: ProjectFile}) {
   const first = initialLayout(file);
   return <>
     <span className="project-meta">{describe(layoutProject(file, first))}</span>
-    {first === "board" && file.breadboard && hasLayoutItems(file.breadboard) &&
-      <span className="project-meta">{describe(file.breadboard)}</span>}
+    {LAYOUT_KINDS.filter(kind => kind !== first && hasLayout(file, kind) && hasLayoutItems(layoutEntries(file, kind))).map(kind =>
+      <span key={kind} className="project-meta">{describe(layoutEntries(file, kind))}</span>)}
   </>;
 }
 

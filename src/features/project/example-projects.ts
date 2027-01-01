@@ -55,12 +55,13 @@ function nameOf(file: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** What there is of an example: "24 parts · schematic, perfboard, breadboard". */
+/** What there is of an example: "24 parts · schematic, perfboard, breadboard, PCB". */
 export function exampleContents({project}: ExampleProject): string {
   const built = hasLayoutItems(project);
   const parts = built ? project.placedIcs.length + project.placedStandardComponents.length + project.placedAdvancedComponents.length
     : project.schematic?.symbols.length ?? 0;
-  const sides = [project.schematic && "schematic", built && project.board.type, project.breadboard && hasLayoutItems(project.breadboard) && "breadboard"];
+  const sides = [project.schematic && "schematic", built && project.board.type, project.breadboard && hasLayoutItems(project.breadboard) && "breadboard",
+    project.pcb && hasLayoutItems(project.pcb) && "PCB"];
   return `${parts} parts · ${sides.filter(Boolean).join(", ")}`;
 }
 

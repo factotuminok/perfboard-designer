@@ -1,4 +1,5 @@
 import {type GridPos, ProjectFile, renderBoardSvg, renderSchematicSvg, schematicBounds, SCHEMATIC_GRID_PX} from "./editor";
+import {isDrilledBoard} from "./editor";
 
 // Pictures of a board as SVG, drawn by the editor's own board renderer (src/board-render/) with
 // the part icons build.mjs baked in, so they look like the editor. The hosted server serves them
@@ -10,7 +11,7 @@ export const PUBLIC_IMAGE_URL = "https://mcp.perfboarddesigner.com/render.svg";
 // `area`: only these holes, from the top-left one to the bottom-right one, with `room` holes of canvas
 // left round them, across and down.
 export function boardSvg(project: ProjectFile, area?: {from: GridPos; to: GridPos; room?: readonly [number, number]}): string {
-  const holeLabels = project.board.type !== "breadboard" && !!(project.board.appearance || project.board.panels);
+  const holeLabels = isDrilledBoard(project.board) && !!(project.board.appearance || project.board.panels);
   return renderBoardSvg(project, {icons: icon => COMPONENT_ICONS[icon], view: {partLabels: true, holeLabels}, crop: area});
 }
 

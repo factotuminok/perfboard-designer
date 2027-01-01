@@ -78,7 +78,7 @@ export async function previewLayout(project: ProjectFile, steps: EditorStep[], s
       signal.addEventListener("abort", cancel);
       worker.onerror = () => finish();
       worker.onmessage = ({data}) => finish(data.error, data.result?.project.schematic);
-      worker.postMessage({project, steps, breadboard: false});
+      worker.postMessage({project, steps, layout: "board"});
     });
     checkLayoutConnections(original, drawing);
     return moves.size ? placeCaptions(drawing, moves) : drawing;

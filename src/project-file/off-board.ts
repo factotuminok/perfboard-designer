@@ -86,7 +86,9 @@ export function placeName(board: NamedBoard, at: GridPos): string {
 // below: a part moves as one, past the edges all of its pins are past, a wire's point with the pin
 // it's on, or else with the edges it's past. Whatever no longer fits goes: a part (off the board,
 // one with any pin out of the new space or on the board), or a wire whose end doesn't fit (a corner
-// that doesn't fit is left out, straightening the wire there).
+// that doesn't fit is left out, straightening the wire there). A trace or a solder path is copper, a
+// route that's the circuit: one that loses any point, end or corner, goes, never straightened through
+// what lies between.
 export interface ResizedPlaces {
   // How far each part that fits moves, [columns, rows], by ref. A part not here goes.
   parts: Map<string, GridPos>;
@@ -149,6 +151,7 @@ export function resizedPlaces(
       return fitsOff(next) ? next : undefined;
     });
     if (!moved[0] || !moved[moved.length - 1]) return undefined;
+    if ((wire.kind === "trace" || wire.kind === "solder") && moved.some(at => !at)) return undefined;
     const route = moved.filter((at): at is GridPos => !!at).filter((at, i, all) => i === 0 || key(at) !== key(all[i - 1]));
     return route.length > 1 ? route : undefined;
   });

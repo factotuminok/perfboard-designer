@@ -1,3 +1,4 @@
+import {BoardState} from "../state/BoardState";
 import {BuildState} from "../state/BuildState";
 import {GridConfig} from "../state/GridConfig";
 import {HistoryState} from "../state/HistoryState";
@@ -29,9 +30,10 @@ export function nudgeSelection(cols: number, rows: number) {
   const lines = SelectionState.lines;
   const partOrigins = parts.map(part => part.getAnchorDots());
   const lineOrigins = lines.map(linePoints);
+  const setupBefore = BoardState.setup;
   const step = GridConfig.dotSpace;
   const across = ViewState.solderSide ? -cols : cols;
   if (!shiftItems(parts, lines, across * step, rows * step, buildDotIndex())) return;
-  HistoryState.record(moveChange(parts, partOrigins, lines, lineOrigins));
+  HistoryState.record(moveChange(parts, partOrigins, lines, lineOrigins, setupBefore));
   redrawCanvas();
 }

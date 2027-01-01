@@ -36,6 +36,7 @@ import {activeLayout, boardSnapshot, savedLayout} from "./project/save-project";
 import {undo} from "./project/undo-redo";
 import {fitToScreen} from "./zoom";
 import AutoplaceWorker from "./autoplace-worker?worker";
+import {isDrilledBoard} from "../project-file/board-kinds";
 
 // The auto-placer in the editor: To place's Auto-place puts every part waiting on the board in one
 // click (or one part, from its row), with the settings the Auto-place settings dialog keeps here.
@@ -257,7 +258,7 @@ async function runAutoplace(scope: string[] | "whole" | undefined, seed: number)
 // What the placer did to the breadboards: those it added, or where and how far apart it moved them.
 function breadboardsFor(project: ProjectFile, result: AutoplaceResult): AutoplaceOutcome["breadboards"] {
   const {board} = project;
-  if (!result.board || board.type !== "breadboard") return undefined;
+  if (!result.board || isDrilledBoard(board)) return undefined;
   const count = breadboardCount(result.board), {gap} = result.board;
   const moved = movedBreadboard(board, result.board);
   return {

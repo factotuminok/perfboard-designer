@@ -42,6 +42,16 @@ const PROJECT_FILE = {group: ["**/project-file/**"], message: "src/parts is the 
 
 const imports = (...patterns) => ["error", {patterns: [MCP, RENDERER_INSIDES, ...patterns]}];
 
+// The fabrication files (src/board-render/fab/) are the same bytes every time for the same board and time:
+// no clock, no timers, no randomness, and they're built from the board's copper shapes, never through the
+// renderer's painter (its styled, y-down pixel shapes don't map to apertures, polarity or +Y up).
+const FAB_RULE = "Fabrication files are deterministic: take the time as a parameter; never read a clock or a random number.";
+const FAB_GLOBALS = ["Date", "performance"].map(name => ({name, message: FAB_RULE}));
+const FAB_ZONES = ["./src/board-render/{painter,layers,artists,board-looks}/**", "./src/board-render/{draw-board,render-svg,board-view,board-surface}.ts"].map(from => ({
+  target: "./src/board-render/fab/**", from,
+  message: "Gerber and Excellon files are written from the board's copper shapes, never through the renderer's painter.",
+}));
+
 // Integrations (src/integrations): schematics from other programs brought in as a board's required
 // connections. Pure, on top of src/project-file, and a plug-in to the editor rather than part of
 // it: the editor's core and every other layer never import it, and the editor reaches it only
@@ -140,6 +150,29 @@ const BROWSER_GLOBALS = [
   "requestAnimationFrame", "matchMedia", "getComputedStyle", "devicePixelRatio", "alert", "confirm", "prompt",
 ].map(name => ({name, message: "Pure code must not use the browser: keep it in the editor (e.g. src/features/board-canvas/)."}));
 
+// A board's `type` says what it is (perfboard, stripboard, breadboard, PCB), and the code does different things
+// for each, so the question is asked in one place, src/project-file/board-kinds.ts, by what it means:
+// isBreadboardBoard(), isPcbBoard(), isSolderedBoard() (perfboard or stripboard), isDrilledBoard() (not a
+// breadboard). A bare comparison of a type with "breadboard" or "pcb" anywhere else takes one of the other
+// kinds into a branch it wasn't written for, without a word.
+const BOARD_KIND = "/^(breadboard|pcb)$/";
+const TYPE_NAME = "/^(type|boardType)$/";
+// `b.type`, `type`, `b?.type` and a cast of any of them (`b.type as string`).
+const typeSide = side => [
+  `[${side}.property.name=${TYPE_NAME}]`, `[${side}.name=${TYPE_NAME}]`,
+  `[${side}.expression.property.name=${TYPE_NAME}]`, `[${side}.expression.name=${TYPE_NAME}]`,
+];
+const BOARD_TYPE = typeSide("left");
+const BOARD_TYPE_RIGHT = typeSide("right");
+const BOARD_KIND_MESSAGE = "Don't compare a board's type with \"breadboard\" or \"pcb\": ask isBreadboardBoard(), isPcbBoard(), isSolderedBoard() or isDrilledBoard() (src/project-file/board-kinds.ts).";
+const BOARD_KIND_SYNTAX = [
+  ...BOARD_TYPE.map(side => `BinaryExpression[operator=/^(===|!==|==|!=)$/][right.value=${BOARD_KIND}]:matches(${side})`),
+  ...BOARD_TYPE_RIGHT.map(side => `BinaryExpression[operator=/^(===|!==|==|!=)$/][left.value=${BOARD_KIND}]:matches(${side})`),
+  // ["breadboard"].includes(b.type)
+  ...typeSide("arguments.0").map(arg => `CallExpression[callee.property.name="includes"][callee.object.type="ArrayExpression"]:has(ArrayExpression > Literal[value=${BOARD_KIND}])${arg}`),
+  `SwitchStatement:matches([discriminant.property.name=/^(type|boardType)$/], [discriminant.name=/^(type|boardType)$/]) > SwitchCase[test.value=${BOARD_KIND}]`,
+].map(selector => ({selector, message: BOARD_KIND_MESSAGE}));
+
 module.exports = {
   root: true,
   parser: "@typescript-eslint/parser",
@@ -159,9 +192,12 @@ module.exports = {
   },
   rules: {
     "no-restricted-imports": imports(),
-    "import/no-restricted-paths": ["error", {basePath: __dirname, zones: [...INTEGRATION_ZONES, ...SIMULATION_ZONES, ...PROGRAM_ZONES]}],
+    "no-restricted-syntax": ["error", ...BOARD_KIND_SYNTAX],
+    "import/no-restricted-paths": ["error", {basePath: __dirname, zones: [...INTEGRATION_ZONES, ...SIMULATION_ZONES, ...PROGRAM_ZONES, ...FAB_ZONES]}],
   },
   overrides: [
+    // The one place a board's type is compared with those kinds.
+    {files: ["src/project-file/board-kinds.ts"], rules: {"no-restricted-syntax": "off"}},
     {files: ["src/parts/**"], rules: {"no-restricted-imports": imports(EDITOR, RENDERER, PROJECT_FILE), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
     {files: ["src/project-file/**"], rules: {"no-restricted-imports": imports(EDITOR, RENDERER), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
     // Integrations are pure too: the MCP server could import a schematic as the editor does.
@@ -179,6 +215,12 @@ module.exports = {
       group: [...EDITOR.group, "**/view-page/**"], message: "The simulation player knows nothing of the editor or the page it's on: hand it what it needs.",
     })}},
     {files: ["src/board-render/**"], rules: {"no-restricted-imports": imports(EDITOR), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
+    // Its fabrication files come out the same every time (the time is a parameter), so no clock or random numbers.
+    {files: ["src/board-render/fab/**"], rules: {
+      "no-restricted-imports": imports(EDITOR),
+      "no-restricted-globals": ["error", ...BROWSER_GLOBALS, ...FAB_GLOBALS],
+      "no-restricted-properties": ["error", {object: "Math", property: "random", message: FAB_RULE}],
+    }},
     // The editor core works without React: the UI drives it, not the other way round.
     {files: ["src/features/**", "src/state/**", "src/interfaces/**", "src/utils/**"], rules: {"no-restricted-imports": imports(UI)}},
     // The 3D viewer reads project files only, never the editor's state.

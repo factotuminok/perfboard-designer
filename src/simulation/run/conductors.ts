@@ -6,6 +6,7 @@ import {onWireInside} from "../../project-file/schematic/schematic-nets";
 import {holesAlong, isSolderPath, legsMeet, wireLegs, wirePoints} from "../../project-file/wire-path";
 import type {SimPlace} from "../netlist/netlist";
 import type {SimulationCircuit} from "./simulation";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // The metal a circuit's currents run through: its wires, solder paths and strips, on the picture of it
 // the simulation was made from, and how much of what goes in and out at the pins each stretch of them
@@ -306,7 +307,7 @@ function meshOfLayout(mesh: Mesh, project: ProjectFile) {
   const cuts = new Set(panelCuts(board).map(at => keyOf(place(at))));
   // What's in a cut hole, or on a breadboard where there's no hole, joins nothing there: a place of
   // its own, which nothing else can be at.
-  const nowhere = (at: SimPlace) => cuts.has(keyOf(at)) || (board.type === "breadboard" && !breadboardStripAt(board, at));
+  const nowhere = (at: SimPlace) => cuts.has(keyOf(at)) || (isBreadboardBoard(board) && !breadboardStripAt(board, at));
   mesh.tapAll(nowhere);
 
   const solder = wires.flatMap((wire, i) => isSolderPath(wire) ? [{i, legs: wireLegs(wire)}] : []);
@@ -354,7 +355,7 @@ function meshOfLayout(mesh: Mesh, project: ProjectFile) {
       }
     }
   }
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     const used = new Map<string, SimPlace[]>();
     for (const at of mesh.placesWhere(place => !nowhere(place))) {
       const strip = breadboardStripAt(board, at);

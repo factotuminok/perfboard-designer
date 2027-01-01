@@ -5,7 +5,9 @@ import {pinId} from "./nets";
 import {placeName} from "./off-board";
 import {stripsAt} from "./panels";
 import {ProjectFile} from "./project-file";
-import {isSolderPath} from "./wire-path";
+import {isSolderPath, isTrace} from "./wire-path";
+import type {CopperPlace} from "./pcb/pcb-copper";
+import {isBreadboardBoard} from "./board-kinds";
 
 // The board's problems in people's words (board-checks.ts finds them): holes by the names printed
 // round a board's edge ("C12"), wires by where they run. The editor's Nets panel and the project
@@ -26,11 +28,16 @@ const sentence = (clause: string) => `${clause.charAt(0).toUpperCase()}${clause.
 
 export function problemText(problem: BoardProblem, project: ProjectFile): ProblemText {
   const hole = (at: readonly number[]) => placeName(project.board, [at[0], at[1]] as GridPos);
+  // A trace's ends may lie between holes: by the one before them.
+  const spot = (at: readonly number[]) => at.every(Number.isInteger) ? hole(at) : `near ${hole([Math.floor(at[0]), Math.floor(at[1])])}`;
   const wire = (i: number) => {
     const {from, to} = project.wires[i];
-    return `the ${isSolderPath(project.wires[i]) ? "solder path" : "wire"} from ${hole(from)} to ${hole(to)}`;
+    return `the ${isSolderPath(project.wires[i]) ? "solder path" : isTrace(project.wires[i]) ? "trace" : "wire"} from ${spot(from)} to ${spot(to)}`;
   };
   const Wire = (i: number) => sentence(wire(i)).slice(0, -1);
+  // A piece of copper as a problem names it.
+  const copper = (place: CopperPlace) =>
+    "wire" in place ? wire(place.wire) : "via" in place ? `the via at ${spot(place.at)}` : "ref" in place ? `${place.ref} pin ${place.pin}` : `the pad at ${spot(place.at)}`;
   switch (problem.kind) {
   case "esp32-header-width":
     return {
@@ -83,7 +90,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
     const plug = not
       ? ` ${not.ref} isn't plugged into ${not.header}: its pin${not.pins.length === 1 ? "" : "s"} ${andList(not.pins.map(String))} ${not.pins.length === 1 ? "isn't" : "aren't"} in a socket.`
       : "";
-    if (project.board.type === "breadboard") {
+    if (isBreadboardBoard(project.board)) {
       return {
         title: `Two parts in hole ${hole(problem.at)}`,
         detail: `${sentence(andList(users))} A breadboard's hole holds one lead: move one to another hole of the same strip, which joins them.${plug}`,
@@ -133,7 +140,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
       refs: [problem.ref],
     };
   case "wire-end-loose":
-    if (project.board.type === "breadboard" && !problem.offBoard) {
+    if (isBreadboardBoard(project.board) && !problem.offBoard) {
       return {title: "A wire ends in an empty strip", detail: `${Wire(problem.wire)} ends at ${hole(problem.at)}, and nothing else is in that strip, so that end connects to nothing.`, refs: []};
     }
     return {title: `A wire ends in an empty hole`, detail: `${Wire(problem.wire)} ends at ${hole(problem.at)}, where there's no pin or other wire, so that end connects to nothing.`, refs: []};
@@ -155,7 +162,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
     return {title: `A wire ends in a cut hole`, detail: `${Wire(problem.wire)} ends at ${hole(problem.at)}, which has no copper, so that end connects to nothing.`, refs: []};
   case "strip-joins-pins": {
     const groups = problem.groups.map(pins => `pins ${andList(pins.map(pin => String(pin.pin)))}`);
-    if (project.board.type === "breadboard") {
+    if (isBreadboardBoard(project.board)) {
       return {
         title: `${problem.ref}'s ${andList(groups)} share a strip`,
         detail: "The breadboard's strip of five joins them. Turn the part so each pin has a column of its own: a chip goes across the middle channel, its pins in rows e and f.",
@@ -209,7 +216,7 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
     return {
       title: `${problem.ref} is shorted out`,
       detail: problem.byStrip
-        ? project.board.type === "breadboard"
+        ? isBreadboardBoard(project.board)
           ? "Both leads are in one strip of five, so it does nothing. Move a lead to another column (or across the channel)."
           : "Both leads are on one strip, so it does nothing. Cut the strip between them, or turn it across the strips."
         : "Both leads are on one net, so it does nothing. A wire likely ends in the wrong hole.",
@@ -236,6 +243,32 @@ export function problemText(problem: BoardProblem, project: ProjectFile): Proble
       title: `${andList(problem.rails)} are joined`,
       detail: "The supply is shorted. Find the wire, strip or joint that joins them.",
       refs: [],
+    };
+  case "trace-clearance": {
+    const [a, b] = [problem.a, problem.b];
+    return {
+      title: `Copper too close on the ${problem.side === "top" ? "component" : "solder"} side`,
+      detail: `${sentence(copper(a)).slice(0, -1)} is ${problem.gap} mm from ${copper(b)}, and the board's clearance is ${problem.clearance} mm: they could bridge in the etch. Move one away, or route round.`,
+      refs: [a, b].flatMap(place => "ref" in place ? [place.ref] : []),
+    };
+  }
+  case "top-trace-unsolderable":
+    return {
+      title: `A top trace meets ${problem.ref} pin ${problem.pin}, which can't be soldered from the top`,
+      detail: problem.reason === "chip"
+        ? `${problem.ref} is a chip: its body or socket covers the pad on top, and the holes aren't plated to carry the joint through. Solder the chip in directly, use a turned-pin socket, or take the trace to the bottom through a via.`
+        : problem.reason === "part"
+        ? `${problem.ref} sits on its pins, so there's no getting at this one from above, and the holes aren't plated to carry the joint through. Move the trace to the solder side, or plate the board's holes.`
+        : `${problem.by}'s body covers the hole, so there's no getting at the pin from above, and the holes aren't plated to carry the joint through. Move the trace to the solder side, or plate the board's holes.`,
+      refs: [problem.ref, ...(problem.by ? [problem.by] : [])],
+    };
+  case "trace-under-part":
+    return {
+      title: `${Wire(problem.wire)} runs under ${problem.ref}`,
+      detail: problem.metal
+        ? `${problem.ref} has a metal body that could short against the copper under it. Route the trace round it.`
+        : `It's on no net ${problem.ref} has a pin on. Fine if you meant it; else route it round.`,
+      refs: [problem.ref],
     };
   case "backwards": {
     const {warning} = problem;

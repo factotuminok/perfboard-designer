@@ -1,6 +1,7 @@
 import {
   BuildItem, BuildStep, buildSteps, buildStepView, buildTickKey, describeBuildSteps, fingerprint,
 } from "../project-file/build-order";
+import {isPcbBoard} from "../project-file/board-kinds";
 import {ProjectFile} from "../project-file/project-file";
 import {BoardPicture} from "./board-picture";
 import {icon, IconName} from "./view-icons";
@@ -91,6 +92,7 @@ export interface BuildGuideOptions {
 // Opens by itself when the board was being built here last time.
 export function buildGuide(options: BuildGuideOptions): {element: HTMLElement; open: (scroll?: boolean) => void; close: () => void; resume: boolean} {
   const {project, picture, icons, tile, onToggle} = options;
+  const pcb = isPcbBoard(project.board);
   const steps = buildSteps(project);
   const texts = describeBuildSteps(steps, project);
   const ticks = new Map(steps.flatMap(step => step.items).map(item => [item.key, buildTickKey(item, project)]));
@@ -113,8 +115,12 @@ export function buildGuide(options: BuildGuideOptions): {element: HTMLElement; o
       return;
     }
     const view = buildStepView(project, steps, current, isDone);
-    picture.showBuild({key: `${current} ${[...done].sort().join(",")}`, project: view.project, build: {todo: view.todo, sockets: view.sockets}});
-    if (turn && picture.view !== "circuit") picture.setView(steps[current].copperSide ? "bottom" : "top");
+    picture.showBuild({key: `${current} ${[...done].sort().join(",")}`, project: view.project, build: {
+      todo: view.todo, sockets: view.sockets, ...(view.design ? {pcb: view.design, fittedVias: view.fittedVias} : {}),
+    }});
+    if (turn && picture.view !== "circuit" && picture.view !== "pcb-circuit") {
+      picture.setView(steps[current].copperSide ? (pcb ? "pcb-bottom" : "bottom") : (pcb ? "pcb" : "top"));
+    }
   };
 
   const goTo = (index: number) => {
@@ -154,7 +160,8 @@ export function buildGuide(options: BuildGuideOptions): {element: HTMLElement; o
     box.checked = isDone(item);
     box.addEventListener("change", () => toggle(item));
     const src = item.kind === "part" || item.kind === "chip" ? icons.get(item.ref) : undefined;
-    const iconName: IconName = item.kind === "cut" ? "cut" : item.kind === "test" ? "check" : item.kind === "wire" ? "solder-path" : "chip";
+    const iconName: IconName = item.kind === "cut" ? "cut" : item.kind === "test" ? "check" : item.kind === "wire" ? "solder-path"
+      : item.kind === "etch" ? "board" : item.kind === "via" ? "solder" : "chip";
     const art = src ? tile(src) : (() => {
       const empty = element("span", "view-tile is-small");
       empty.append(icon(iconName));
@@ -272,7 +279,7 @@ export function buildGuide(options: BuildGuideOptions): {element: HTMLElement; o
     onToggle(false);
     save();
     showPicture(false);
-    picture.setView("top");
+    picture.setView(pcb ? "pcb" : "top");
   }
 
   return {element: section, open, close, resume: !!saved?.on && steps.length > 0};

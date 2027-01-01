@@ -1,4 +1,4 @@
-import {initialLayout, layoutProject} from "./layouts";
+import {initialLayout, layoutProject, layoutsOf} from "./layouts";
 import {isPowerName} from "./nets";
 import {partList} from "./part-list";
 import {ProjectFile, projectIcEntries} from "./project-file";
@@ -428,7 +428,7 @@ export function boardFacts(file: ProjectFile): {type: ProjectFile["board"]["type
 // Why a board can't be published at all, whatever is written about it; undefined when it can.
 export function boardProblem(file: ProjectFile): string | undefined {
   const most = POST_LIMITS.board;
-  const fits = [file, ...(file.breadboard ? [file.breadboard] : [])].every(({board, wires, placedIcs, placedStandardComponents, placedAdvancedComponents}) =>
+  const fits = layoutsOf(file).every(({board, wires, placedIcs, placedStandardComponents, placedAdvancedComponents}) =>
     board.cols * board.rows <= most.holes && wires.length <= most.wires
       && placedIcs.length + placedStandardComponents.length + placedAdvancedComponents.length <= most.parts);
   const [holes, parts, wires] = [most.holes, most.parts, most.wires].map(count => count.toLocaleString("en"));
@@ -439,7 +439,7 @@ export function boardProblem(file: ProjectFile): string | undefined {
 // what the project says of itself, as the post says that (and a story may leave out what a note to
 // oneself doesn't).
 export function publicBoard(file: ProjectFile): ProjectFile {
-  const chips = new Set([...file.placedIcs, ...(file.breadboard?.placedIcs ?? [])].map(ic => ic.name));
+  const chips = new Set(layoutsOf(file).flatMap(layout => layout.placedIcs).map(ic => ic.name));
   const board = {...file, customIcs: projectIcEntries(file.customIcs.filter(ic => chips.has(ic.name)), file)};
   delete board.description;
   return board;

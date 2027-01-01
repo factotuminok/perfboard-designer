@@ -7,6 +7,7 @@ import {reviewData, reviewPasses} from "../../features/assistant/review";
 import {previewEdits, Preview, Quality} from "../../features/assistant/edits";
 import {SelectionState} from "../../state/SelectionState";
 import {BoardState} from "../../state/BoardState";
+import {LayoutState} from "../../state/LayoutState";
 import {getSaveJson} from "../../features/project/save-project";
 import {layoutPlan, layoutReview, previewLayout} from "../../features/assistant/schematic-layout";
 import {schematicRequirements} from "../../project-file/schematic/schematic-requirements";
@@ -142,7 +143,7 @@ export default function Chat({open, close, user, refresh}: {
         if (budget !== undefined) budget -= costNano + heldNano;
       };
       const snapshot = editTask ? {project: structuredClone(getSaveJson()), stamp: base?.stamp ?? editBase().stamp,
-        breadboard: BoardState.isBreadboard} : undefined;
+        layout: LayoutState.active} : undefined;
       const body = chatBody(task, question, entries, context, newDesign, budget, undefined, search);
       let reply = await chat(key, body, controller.signal, update);
       controller.signal.throwIfAborted();

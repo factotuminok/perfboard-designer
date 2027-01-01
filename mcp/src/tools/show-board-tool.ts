@@ -32,7 +32,7 @@ export function registerShowBoardTool(server: McpServer, DEFAULT_EDITOR_URL: str
       project: projectInput,
       projectId: projectIdInput,
       name: z.string().optional().describe("The project's name, shown under the picture and in the editor. Defaults to the name it was given in new_project or came with from read_share_link."),
-      view: viewInput.describe('What to show: "board" or "breadboard", as `layout` says too, or "schematic": the project\'s schematic, as the editor draws it on paper.'),
+      view: viewInput.describe('What to show: "board", "breadboard" or "pcb", as `layout` says too, or "schematic": the project\'s schematic, as the editor draws it on paper.'),
       layout: layoutInput,
     },
     annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: false},

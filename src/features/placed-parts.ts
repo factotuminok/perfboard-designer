@@ -116,8 +116,9 @@ export function placeNewParts(parts: Part[], refs: (string | undefined)[], more:
 const catalogId = (part: Part) => part.kind === "ic" ? part.definitionId ?? "custom_ic" : part.definitionId;
 
 // Places new parts and wires (a paste) as one undoable step, each part with the lowest free ref
-// for its kind, and selects them all.
-export function placeItems(parts: Part[], lines: ILine[]) {
+// for its kind, and selects them all. `more`: changes of the caller's made with them (a PCB's vias),
+// in the same step.
+export function placeItems(parts: Part[], lines: ILine[], more: IChange[] = []) {
   const changes: IChange[] = [];
   for (const part of parts) {
     giveRef(part);
@@ -130,6 +131,7 @@ export function placeItems(parts: Part[], lines: ILine[]) {
   }
   const required = requireParts(parts);
   if (required) changes.push(required);
+  changes.push(...more);
   if (!changes.length) return;
   HistoryState.record(changes.length === 1 ? changes[0] : {type: "batch", kind: "batch", changes});
   SelectionState.select(parts, lines);

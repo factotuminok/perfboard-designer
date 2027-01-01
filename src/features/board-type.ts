@@ -5,6 +5,7 @@ import {HistoryState} from "../state/HistoryState";
 import {ToolState} from "../state/ToolState";
 import {redrawCanvas} from "./draw-canvas";
 import {reportUsage} from "./analytics";
+import {isDrilledBoard} from "../project-file/board-kinds";
 
 // Perfboard or stripboard, and a stripboard's strip direction. Switching only changes how the
 // board is drawn and saved: wires, parts, marked holes and strip cuts all stay where they are.
@@ -27,7 +28,7 @@ export function switchBoard(change: Partial<BoardSetup>) {
   const from = BoardState.setup;
   const to = {...from, ...change};
   // Keep the drills under fitted hardware when switching board types.
-  if (to.type !== "breadboard" && mountsInUse() && !to.appearances[to.type].mounting) {
+  if (isDrilledBoard(to) && mountsInUse() && !to.appearances[to.type].mounting) {
     const appearance = to.appearances[to.type];
     to.appearances = {...to.appearances, [to.type]: {...appearance, mounting: true}};
   }

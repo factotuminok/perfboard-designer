@@ -11,6 +11,7 @@ import type {RequiredPart} from "../../project-file/requirements";
 import type {SavedSchematic, SymbolVariant} from "../../project-file/schematic/schematic-file";
 import {schematicConnections} from "../../project-file/schematic/schematic-nets";
 import {symbolPins} from "../../project-file/schematic/schematic-symbols";
+import {isBreadboardBoard} from "../../project-file/board-kinds";
 
 // The circuit a simulation runs: its parts and which net each of their pins is on, taken from one of
 // a project's pictures of it: the schematic as it's drawn, or the board or the breadboard as it's
@@ -87,6 +88,12 @@ export interface SimNetlist {
 /** The project's circuit as `source` has it. A picture the project hasn't got is an empty one. */
 export function simulationNetlist(project: ProjectFile, source: SimulationSource): SimNetlist {
   return source === "schematic" ? fromSchematic(project.schematic) : fromLayout(project, source);
+}
+
+/** The picture of the circuit a build is simulated from: its own, for the board and the breadboard. A PCB is
+ *  none yet (its copper isn't simulated), so what runs a build of the editor asks here. */
+export function simulationSourceFor(build: string): SimulationSource | undefined {
+  return build === "board" || build === "breadboard" ? build : undefined;
 }
 
 /** What a project can be simulated from: whichever of its pictures of the circuit have parts. */
@@ -183,7 +190,7 @@ function fromLayout(project: ProjectFile, source: "board" | "breadboard"): SimNe
     const volts = railVolts(name);
     if (level) inletAt([pad.at[0], pad.at[1]], {by: "note", name, level, ...(volts !== undefined ? {volts} : {})});
   }
-  if (layout.board.type === "breadboard") {
+  if (isBreadboardBoard(layout.board)) {
     // A rail is one row of holes: any of its holes in use says which net it is.
     for (const net of netlist.nets) {
       for (const at of net.holes) {

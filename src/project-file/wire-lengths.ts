@@ -1,10 +1,11 @@
 import {GridPos, HOLE_PITCH_MM} from "./grid";
 import type {ProjectFile, SavedWire} from "./project-file";
 import {isOnBoard} from "./off-board";
-import {isBottomWire, isSolderPath, solderPathHoles, wireLegs} from "./wire-path";
+import {isBottomWire, isSolderPath, isTrace, solderPathHoles, wireLegs} from "./wire-path";
 import {betweenBoards, isLead, WireFitting, wireFittings} from "./wire-fittings";
 import {layoutProjectWires} from "./wire-crossings";
 import {wireGauge} from "./wire-gauge";
+import {isBreadboardBoard} from "./board-kinds";
 
 // How long each wire is, so it can be cut to length before it goes on the board: worked out from a
 // project file alone (like the nets), so the build guide (the editor's build mode, the view page and
@@ -50,7 +51,9 @@ export type WireEnd =
   // Crimped into a plug pushed onto a header or into a female header (a dupont or JST housing).
   | "plug"
   // Pushed into a breadboard's contact.
-  | "breadboard";
+  | "breadboard"
+  // A via's wire piece through an unplated PCB, soldered to the pad on each side.
+  | "via";
 
 // How much wire each end takes beyond its hole's centre (mm), and how much of it is stripped bare.
 export const END_ALLOWANCES: Readonly<Record<WireEnd, {extra: number; strip?: number}>> = {
@@ -69,7 +72,12 @@ export const END_ALLOWANCES: Readonly<Record<WireEnd, {extra: number; strip?: nu
   plug: {extra: 2, strip: 2},
   // Down into the contact, gripped well clear of its top: the 6 to 8 mm breadboards ask for.
   breadboard: {extra: 7, strip: 7},
+  // Bare wire, a millimetre proud of the pad on each side to take its solder, trimmed flush after.
+  via: {extra: 1},
 };
+
+// How thick an etched board is (mm): a via's wire piece is cut to go through it.
+export const PCB_THICKNESS_MM = 1.6;
 
 export interface WireLength {
   // The wire's index in the project's wires.
@@ -93,6 +101,17 @@ export interface WireLength {
   // slack between two boards (`betweenBoards`).
   asDrawn?: true;
   betweenBoards?: true;
+  // A via's wire piece (viaLength()), bare wire through an unplated PCB: no wire of the project's has it, so its
+  // `index` is -1.
+  via?: true;
+}
+
+// The piece of bare wire for one via of an unplated PCB: the board's thickness and what each end takes. Every
+// via's is the same.
+export function viaLength(): WireLength {
+  const span = Math.round(PCB_THICKNESS_MM);
+  const {extra} = END_ALLOWANCES.via;
+  return {index: -1, kind: "bare", route: PCB_THICKNESS_MM, humps: 0, ends: ["via", "via"], span, cut: span + 2 * extra, via: true};
 }
 
 // A solder path of two holes: a blob of solder, no wire.
@@ -103,13 +122,14 @@ export function routeLength(wire: SavedWire): number {
   return wireLegs(wire).reduce((sum, leg) => sum + Math.hypot(leg.to[0] - leg.from[0], leg.to[1] - leg.from[1]), 0) * HOLE_PITCH_MM;
 }
 
-// Each wire's length, by its index in the project's wires: undefined for a solder bridge.
+// Each wire's length, by its index in the project's wires: undefined for a solder bridge, and for a trace,
+// which is etched, not cut.
 export function wireLengths(project: ProjectFile): (WireLength | undefined)[] {
   const {board} = project;
   const fittings = project.wires.some(wire => isLead(wire, board)) ? wireFittings(project) : [];
   const humps = humpCounts(project);
   return project.wires.map((wire, index): WireLength | undefined => {
-    if (isSolderBridge(wire)) return undefined;
+    if (isSolderBridge(wire) || isTrace(wire)) return undefined;
     const lead = isLead(wire, board);
     const kind: WireKind = isSolderPath(wire) ? "bare" : lead ? "lead" : isBottomWire(wire) ? "copper-link" : "link";
     const gauge = kind === "bare" ? undefined : wireGauge(wire.width);
@@ -117,7 +137,7 @@ export function wireLengths(project: ProjectFile): (WireLength | undefined)[] {
       if (kind === "bare") return "bare";
       if (fitting) return fitting.kind === "screw" ? "screw" : "plug";
       if (!isOnBoard(board, at)) return "pin";
-      if (board.type === "breadboard") return "breadboard";
+      if (isBreadboardBoard(board)) return "breadboard";
       return kind === "copper-link" ? "joint" : "hole";
     };
     const ends: [WireEnd, WireEnd] = [endAt(wire.from, fittings[index]?.from), endAt(wire.to, fittings[index]?.to)];
@@ -190,6 +210,7 @@ export function wireStripText([a, b]: [number, number], ends?: [string, string])
 // lead, "cut at least 46 mm, more to reach the case; strip ...". `ends` names its ends, as the build
 // guide does.
 export function wireLengthText(length: WireLength, ends?: [string, string]): string {
+  if (length.via) return `cut ${mm(length.cut)} of bare wire, solder both ends and trim flush`;
   const strip = length.strip ? wireStripText(length.strip, ends) : "";
   const piece = `${mm(length.cut)}${length.awg ? ` of ${length.awg} AWG wire` : ""}`;
   if (length.betweenBoards) return `cut at least ${piece}, allow slack between boards${strip ? `; ${strip}` : ""}`;
@@ -199,5 +220,6 @@ export function wireLengthText(length: WireLength, ends?: [string, string]): str
 
 // How long it is on the board, in words: "25 mm between its holes", or as drawn for a lead.
 export function wireSpanText(length: WireLength): string {
+  if (length.via) return `${mm(length.span)} through the board`;
   return length.asDrawn ? `${mm(length.span)} as drawn` : `${mm(length.span)} between its holes`;
 }

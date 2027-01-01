@@ -10,6 +10,7 @@ import {Point} from "../interfaces/point.interface";
 import {beginDrag} from "./component-drag";
 import {findPartAt, isWithinReach} from "./placed-parts";
 import {distanceToLine, linePoints} from "./line-path";
+import {isBottomWire, isTrace} from "../project-file/wire-path";
 
 // Selecting pads, wires and parts by clicking them, and several parts and wires at once
 // (Shift-click, a box, Select all). Nothing here redraws: callers do, once.
@@ -18,7 +19,8 @@ import {distanceToLine, linePoints} from "./line-path";
 // above a jumper lies over the solder paths; from the solder side the jumpers there do, and those on
 // top of the board are behind it.
 function wireRank(line: ILine): number {
-  if (!ViewState.solderSide) return line.kind === "solder" ? 0 : 1;
+  // A PCB's bottom trace is under the board, and its top trace over it.
+  if (!ViewState.solderSide) return line.kind === "solder" || (isTrace(line) && isBottomWire(line)) ? 0 : 1;
   if (line.kind === "solder") return 1;
   return line.side === "bottom" ? 2 : 0;
 }
@@ -27,6 +29,8 @@ function findLineAt(x: number, y: number): ILine | undefined {
   let closest: ILine | undefined;
   let closestDistance = GridConfig.lineSelectTolerance;
   for (const line of LineState.lines) {
+    // The 3D board shows one face of a PCB at a time: a trace on the other is behind the board, so a click is on what's seen.
+    if (ViewState.board3d && isTrace(line) && isBottomWire(line) !== ViewState.board3dFromBelow) continue;
     // How close, not just whether it's within tolerance, so the nearest wire wins: on a tie, the one
     // drawn over the other.
     const distance = distanceToLine(x, y, line);

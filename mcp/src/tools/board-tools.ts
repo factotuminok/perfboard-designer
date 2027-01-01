@@ -1,7 +1,7 @@
 import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod";
 import {
-  breadboardBlocks, breadboardShape, buildSteps, computeNets, describeBuildSteps, GridPos, hasLayoutItems, layoutProjectWires, offBoardSpace, partPins, ProjectFile,
+  breadboardBlocks, breadboardShape, buildSteps, computeNets, describeBuildSteps, GridPos, layoutProjectWires, offBoardSpace, partPins, ProjectFile,
 } from "../editor";
 import {holdProject, previewLink, saveHeldProject} from "../project-handles";
 import {OpError} from "../edit-error";
@@ -17,6 +17,7 @@ import {validateLayout} from "../validate";
 import {failure, pngReply, reply, textReply} from "../reply";
 import {errorMessage, offBoard, outsideSpace, placeOf, plural, showPlace} from "../text";
 import {drawnView, layoutFor, layoutInput, layoutSaid, layoutView, viewInput} from "../layout-source";
+import {isBreadboardBoard} from "../editor";
 
 // Looking at a board: validate_project, get_nets, get_pin_positions, get_build_steps and
 // render_board. Each takes a project kept here or a whole file.
@@ -103,21 +104,23 @@ export function registerBoardTools(server: McpServer) {
 
   server.registerTool("get_build_steps", {
     title: "Get build steps",
-    description: "The order to build the board in, a step at a time, as the editor's build mode, the shared board's page and the project PDF walk the builder through it: the board's own build order (edit_project's set_build_order), else the automatic one: strip cuts; the parts, lowest first so the board rests on them when it's turned over to solder (resistors and diodes, sockets and headers, small capacitors and transistors, LEDs, electrolytics and regulators, connectors and tall parts, modules); then the wire links and the copper side's solder bridges and wiring; and last a test before the chips go into their sockets and the parts plugged into female headers into theirs (soldered in with the sockets). A link on the component side that shares a hole with a part's pin goes in with that part, as the two go through the hole together and are soldered as one joint, and one a part sits over goes in just before that part; `tip` says how. Each thing comes with what it is, where it goes and `as`, how set_build_order names it; each wire to cut (not a solder bridge) with `length`: the piece to cut and the insulation to strip off each end, in mm (its run along the board, hole to hole, a little more where a link rises over what it crosses, and what each end takes: through the board to solder below, onto a joint on the copper side, into a terminal or a plug). A lead to a part off the board is measured as drawn, to be cut longer.",
-    inputSchema: {project: projectInput, projectId: projectIdInput},
+    description: "The order to build the board in, a step at a time, as the editor's build mode, the shared board's page and the project PDF walk the builder through it: the board's own build order (edit_project's set_build_order), else the automatic one: strip cuts; the parts, lowest first so the board rests on them when it's turned over to solder (resistors and diodes, sockets and headers, small capacitors and transistors, LEDs, electrolytics and regulators, connectors and tall parts, modules); then the wire links and the copper side's solder bridges and wiring; and last a test before the chips go into their sockets and the parts plugged into female headers into theirs (soldered in with the sockets). A link on the component side that shares a hole with a part's pin goes in with that part, as the two go through the hole together and are soldered as one joint, and one a part sits over goes in just before that part; `tip` says how. Each thing comes with what it is, where it goes and `as`, how set_build_order names it; each wire to cut (not a solder bridge) with `length`: the piece to cut and the insulation to strip off each end, in mm (its run along the board, hole to hole, a little more where a link rises over what it crosses, and what each end takes: through the board to solder below, onto a joint on the copper side, into a terminal or a plug). A lead to a part off the board is measured as drawn, to be cut longer. An unplated PCB (layout \"pcb\") starts with its etching and drilling (`as` {etch: true}) and a wire piece through each via (`as` {via: [col, row]}); its traces are etched with the board, so they're no step.",
+    inputSchema: {project: projectInput, projectId: projectIdInput, layout: layoutInput},
     annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: false},
-  }, async ({project, projectId}) => {
+  }, async ({project, projectId, layout}) => {
     const from = await projectSource({project, projectId});
     if ("error" in from) return failure(from.error);
     const read = readSource(from.raw);
     if ("error" in read) return failure(read.error);
-    const board = read.project;
-    if (!hasLayoutItems(board) && board.breadboard && hasLayoutItems(board.breadboard)) {
-      return failure("The build steps are for soldering the project's board, which has nothing on it: this circuit is only on breadboards, where parts and jumpers just plug in. render_board shows where each goes.");
+    const shown = layoutFor(read.project, layout);
+    if (shown === "breadboard") {
+      return failure("The build steps are for soldering a board, and this is the breadboard, where parts and jumpers just plug in. render_board shows where each goes.");
     }
+    const board = layoutView(read.project, shown);
     const steps = buildSteps(board);
     const texts = describeBuildSteps(steps, board);
     return reply({
+      ...layoutSaid(read.project, shown),
       order: board.build ? "the board's own (set_build_order), with anything it doesn't name where the automatic order puts it" : "automatic",
       steps: steps.map((step, i) => ({
         step: i + 1, title: step.title, ...(step.note ? {note: step.note} : {}), ...(step.copperSide ? {side: "copper side up"} : {}),
@@ -125,7 +128,8 @@ export function registerBoardTools(server: McpServer) {
           const text = texts.get(item.key);
           const as = item.kind === "part" ? item.ref : item.kind === "chip" ? {chip: item.ref}
             : item.kind === "wire" ? {wire: [board.wires[item.index].from, board.wires[item.index].to]}
-            : item.kind === "cut" ? {cut: item.at} : "test";
+            : item.kind === "cut" ? {cut: item.at} : item.kind === "etch" ? {etch: true}
+            : item.kind === "via" ? {via: item.at} : "test";
           return {
             name: text?.name, what: text?.what, ...(text?.where ? {where: text.where} : {}), ...(text?.length ? {length: text.length} : {}),
             ...(text?.tip ? {tip: text.tip} : {}), as,
@@ -145,7 +149,7 @@ export function registerBoardTools(server: McpServer) {
         .describe('Only this part of the board: two opposite corner holes, or a soldered board or breadboard by its letter, "B". The whole board when left out.'),
       format: z.enum(["text", "png"]).optional()
         .describe('"text" (default): the board as text. "png": a picture of it, 50 px per hole, scaled down to fit 1000 px.'),
-      view: viewInput.describe('What to draw: "board" or "breadboard", as `layout` says too, or "schematic": the project\'s schematic as a PNG picture, as the editor draws it on paper (`area` and `format` don\'t apply).'),
+      view: viewInput.describe('What to draw: "board", "breadboard" or "pcb", as `layout` says too, or "schematic": the project\'s schematic as a PNG picture, as the editor draws it on paper (`area` and `format` don\'t apply).'),
       layout: layoutInput,
     },
     annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: false},
@@ -189,9 +193,9 @@ function areaGiven(project: ProjectFile, area: string | {from: readonly number[]
     if (!p) throw new OpError("Choose a board letter from " + board.panels.map(p => p.id).join(", "));
     return {from: [p.x, p.y], to: [p.x + p.cols - 1, p.y + p.rows - 1]};
   }
-  const blocks = board.type === "breadboard" ? breadboardBlocks(board) : [];
+  const blocks = isBreadboardBoard(board) ? breadboardBlocks(board) : [];
   const block = blocks.find(({label}) => (label || "A") === area.trim().toUpperCase());
-  if (board.type !== "breadboard" || !block) {
+  if (!isBreadboardBoard(board) || !block) {
     const has = blocks.map(({label}) => `"${label}"`).join(", ");
     throw new OpError(`\`area\` "${area}" isn't a breadboard here${blocks.length > 1 ? ` (they're ${has})` : ""}: give two corner holes, {"from": …, "to": …}.`);
   }
@@ -230,7 +234,7 @@ async function pngBoard(project: ProjectFile, area?: Area) {
     const board = boardSummary(project.board);
     const part = area && (area.breadboard ? `breadboard ${area.breadboard}` : `${showPlace(project.board, shown.from)} to ${showPlace(project.board, shown.to)}`);
     const what = part ? `${part} of the ${board}` : `the ${board}`;
-    const several = project.board.type === "breadboard" && project.board.arrangement && !area;
+    const several = isBreadboardBoard(project.board) && project.board.arrangement && !area;
     const small = holePx < MIN_READABLE_HOLE_PX ? ` Too small to read: give \`area\` to zoom in${several ? ', one breadboard at a time ("A")' : ""}.` : "";
     return pngReply(png, `${width}×${height} px picture of ${what}, holes ${Math.round(holePx * 10) / 10} px apart.${small}`);
   } catch (err) {

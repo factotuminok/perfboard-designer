@@ -1,11 +1,22 @@
 import type {SavedBuildPlan} from "../project-file/project-file";
+import type {LayoutKind} from "../project-file/layouts";
+import {LayoutState} from "./LayoutState";
 
 // The open project's build guide (src/features/build-mode.ts): the order its maker set, saved with
 // the board (absent: the automatic order), and build mode, the board shown a step at a time while
 // it's built, with what's been ticked off so far (kept in this browser, beside the project).
 export class BuildState {
-  // The project file's `build`: the steps its maker set.
-  static plan?: SavedBuildPlan;
+  // Each build's own order, by kind, saved with it: the board's is the project file's `build`, the PCB's its
+  // layout's. A build without one is built in the automatic order.
+  static plans = new Map<LayoutKind, SavedBuildPlan>();
+  // The order the layout being edited has, if its maker set one.
+  static get plan(): SavedBuildPlan | undefined {
+    return BuildState.plans.get(LayoutState.active);
+  }
+  static set plan(plan: SavedBuildPlan | undefined) {
+    if (plan) BuildState.plans.set(LayoutState.active, plan);
+    else BuildState.plans.delete(LayoutState.active);
+  }
   // Build mode is on: the board shows the step being built, read-only but for ticking things off.
   static on = false;
   // The step showing, an index into the build guide's steps.

@@ -121,7 +121,7 @@ function ContextMenu({pick}: {pick: ContextPick}) {
     : item?.kind === "label" && n.labels.includes(item.index));
   const key = net && netKey(net);
   // The build a part's placed on or shown on: the one open.
-  const onBuild = LayoutState.active === "breadboard" ? "breadboard" : "board";
+  const onBuild = LayoutState.active;
   const action = (label: string, run: () => void) => <button type="button" onClick={() => {close(); run();}}>{label}</button>;
   return (
     <>

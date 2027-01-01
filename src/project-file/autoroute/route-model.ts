@@ -7,12 +7,16 @@ import {partPins} from "../pin-positions";
 import {isOnBoard} from "../off-board";
 import {connectorPins, isLead, wireFittings} from "../wire-fittings";
 import {pluggedParts} from "../plugged-parts";
-import {holesAlong, isBottomWire, isSolderPath, legsMeet, solderPathHoles, WireLeg, wireLegs} from "../wire-path";
+import {holesAlong, isBottomWire, isSolderPath, isTrace, legsMeet, solderPathHoles, WireLeg, wireLegs} from "../wire-path";
 import {alignedRequirements, requiredPinKey} from "../requirements";
 import {getComponentBodyAcross, getComponentBodySize, getComponentDefinition} from "../../parts/component-definitions";
 import {AutorouteOptions} from "./options";
 import {type BreadboardBlock, breadboardBlocks, breadboardHole, breadboardShape, breadboardStrips, MAX_BREADBOARDS} from "../breadboard";
 import {supplyRails} from "../rails";
+import {isBreadboardBoard, isPcbBoard} from "../board-kinds";
+import {pcbCopper} from "../pcb/pcb-copper";
+import {topBlockedBy} from "../pcb/top-reach";
+import {FixedCopper, fencesOf, PcbRoute} from "./pcb-model";
 
 // The board as the autorouter sees it: a grid of holes, what's in each already (pins, wire ends,
 // solder, strips' copper, cuts, parts' bodies), whose each hole is (which net it's joined to), and
@@ -25,7 +29,10 @@ export const TOP = 0;
 export const BOTTOM = 1;
 export const SOLDER = 2;
 export const COPPER = 3;
-export type Layer = typeof TOP | typeof BOTTOM | typeof SOLDER | typeof COPPER;
+// An etched PCB's copper on the component side (SOLDER is its solder-side copper: a trace like a solder
+// path, but joining only what it touches, and both sides meet at a pad or a via).
+export const FRONT = 4;
+export type Layer = typeof TOP | typeof BOTTOM | typeof SOLDER | typeof COPPER | typeof FRONT;
 
 // The eight ways out of a hole, clockwise from east: even ones straight, odd ones diagonal.
 export const DX = [1, 1, 0, -1, -1, -1, 0, 1];
@@ -49,9 +56,10 @@ export const NEUTRAL = -1;
 export const DIP_BODY = -3;
 
 export interface Island {
-  // Holes on the board it already holds: pins, wire ends, solder paths' holes and, on a stripboard,
-  // the copper between them. Any of them will do to connect it.
+  // Points on the board it already holds: pins, wire ends, solder paths, strip copper or PCB copper.
   holes: number[];
+  // A PCB contact can be reached only on the layers with copper there (or by a link at a drilled pad).
+  layers?: Map<number, number>;
   // Its pins off the board, reached only by a lead.
   offBoard: GridPos[];
   pins: number;
@@ -75,9 +83,17 @@ export interface RouteNet {
 }
 
 export interface RouteModel {
+  // The lattice the router works on: a point per hole, or on a PCB (`scale` 2) one per half hole too, so
+  // that a trace may run between two pads. cols, rows and n count lattice points; the holes are those
+  // whose column and row are both multiples of `scale`.
   cols: number;
   rows: number;
   n: number;
+  scale: number;
+  // A PCB's lattice points between holes.
+  half: Uint8Array;
+  // An etched PCB's copper: the rules, and where fixed copper keeps traces and pads off (pcb-model.ts).
+  pcb?: PcbRoute;
   panelRuns?: number[][];
   strips?: "horizontal" | "vertical";
   // A breadboard's strips: fixed, never cut, and only its terminal strips' holes carry copper a
@@ -213,11 +229,17 @@ class Groups {
 
 export function prepareRoute(project: ProjectFile, options: AutorouteOptions, netIds?: readonly string[]): RouteModel {
   const {board} = project;
-  const {cols, rows} = board;
+  const pcb = isPcbBoard(board);
+  // A PCB's lattice has a point every half hole (its traces may run between two pads), the others a point per hole.
+  const scale = pcb ? 2 : 1;
+  const cols = scale * (board.cols - 1) + 1, rows = scale * (board.rows - 1) + 1;
   const n = cols * rows;
-  const holeAt = ([c, r]: GridPos) => isOnBoard(board, [c, r]) ? r * cols + c : -1;
+  const latticeAt = (x: number, y: number) => x >= 0 && y >= 0 && x < cols && y < rows ? y * cols + x : -1;
+  const holeAt = ([c, r]: GridPos) => scale === 1 ? (isOnBoard(board, [c, r]) ? r * cols + c : -1) : Number.isInteger(c * scale) && Number.isInteger(r * scale) ? latticeAt(c * scale, r * scale) : -1;
+  const isHole = (h: number) => scale === 1 || ((h % cols) % scale === 0 && Math.floor(h / cols) % scale === 0);
+  const holePlace = (h: number): GridPos => [(h % cols) / scale, Math.floor(h / cols) / scale];
   const stripboard = board.type === "stripboard";
-  const breadboard = board.type === "breadboard";
+  const breadboard = isBreadboardBoard(board);
   const withCuts = stripboard && options.cuts;
 
   const nbr = new Int32Array(n * 8).fill(-1);
@@ -250,7 +272,7 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
   if (board.type === "stripboard") for (const at of board.cuts) if (holeAt(at) >= 0) cut[holeAt(at)] = 1;
   // A breadboard: where it has no hole nothing joins (as a cut hole); its terminal strips run down
   // its columns, five holes each.
-  if (board.type === "breadboard") {
+  if (isBreadboardBoard(board)) {
     for (let h = 0; h < n; h++) if (!breadboardHole(board, [h % cols, Math.floor(h / cols)])) cut[h] = 1;
     for (const strip of breadboardStrips(board)) {
       if (strip.length !== 5 || strip[0][0] !== strip[4][0]) continue;
@@ -297,8 +319,8 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
   const groupOfNet = new Map(netlist.nets.map((net, g) => [net, g]));
   const groupAt = new Int32Array(n).fill(-1);
   for (let h = 0; h < n; h++) {
-    if (cut[h]) continue;
-    const net = netlist.netAt([h % cols, Math.floor(h / cols)]);
+    if (cut[h] || !isHole(h)) continue;
+    const net = netlist.netAt(holePlace(h));
     if (net) groupAt[h] = groupOfNet.get(net) as number;
   }
   const groups = new Groups(netlist.nets.length);
@@ -391,8 +413,21 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     const root = groupAt[h] >= 0 ? groups.find(groupAt[h]) : copperOf[h];
     if (root < 0) continue;
     owner[h] = ownerOfRoot(root);
-    holesOfRoot.set(root, [...(holesOfRoot.get(root) ?? []), h]);
+    if (!pcb) holesOfRoot.set(root, [...(holesOfRoot.get(root) ?? []), h]);
   }
+  // A PCB's vias are copper of the net that joins them, or of nobody's the routes keep clear of.
+  const vias = isPcbBoard(board) ? board.vias : [];
+  const viaRoot = vias.map(() => -1);
+  if (pcb) netlist.nets.forEach((net, g) => net.vias?.forEach(i => viaRoot[i] = groups.find(g)));
+  vias.forEach((at, i) => {
+    const h = holeAt(at);
+    if (h < 0) return;
+    if (viaRoot[i] < 0) {
+      if (owner[h] < 0) owner[h] = obstacles++;
+      return;
+    }
+    owner[h] = ownerOfRoot(viaRoot[i]);
+  });
 
   const pins = boardPins(project);
   const parts = partPins(project);
@@ -417,6 +452,49 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     if (options.separateHoles || !thin) topBlocked[holeAt(at)] = 1;
   }
 
+  // A PCB's islands follow the physical nets, including the lattice points along their traces.
+  // The two sides of a padless point can belong to different islands, even of one required net.
+  const groupOfWire = new Int32Array(project.wires.length).fill(-1);
+  netlist.nets.forEach((net, g) => net.wires.forEach(i => groupOfWire[i] = g));
+  const copperItems = pcb ? pcbCopper(project) : [];
+  const contactsOfRoot = new Map<number, Map<number, number>>();
+  const throughPad = pcb ? new Uint8Array(n) : undefined;
+  const fixedCopper: FixedCopper[] = copperItems.map(({side, shape, place}) => {
+    const layer = side === "top" ? FRONT : SOLDER;
+    const h = "at" in place ? holeAt(place.at) : -1;
+    let root: number;
+    if ("wire" in place) {
+      const group = groupOfWire[place.wire];
+      root = group < 0 ? -1 : groups.find(group);
+    } else {
+      const group = groupAt[h];
+      root = "via" in place ? viaRoot[place.via] : group >= 0 ? groups.find(group) : -1;
+      if (throughPad && h >= 0 && layer === FRONT) throughPad[h] = 1;
+    }
+    const who = root < 0 ? -1 : ownerOfRoot(root);
+    if (isRouted(who)) {
+      let contacts = contactsOfRoot.get(root);
+      if (!contacts) contactsOfRoot.set(root, contacts = new Map());
+      const add = (h: number, layers: number) => {
+        if (h >= 0) contacts.set(h, (contacts.get(h) ?? 0) | layers);
+      };
+      if ("wire" in place) {
+        for (const {from, to} of wireLegs(project.wires[place.wire])) {
+          const x = from[0] * scale, y = from[1] * scale;
+          const dx = to[0] * scale - x, dy = to[1] * scale - y;
+          if (![x, y, dx, dy].every(Number.isInteger)) continue;
+          const steps = gcd(Math.abs(dx), Math.abs(dy));
+          const sx = dx / (steps || 1), sy = dy / (steps || 1);
+          for (let k = 0; k <= steps; k++) add(latticeAt(x + k * sx, y + k * sy), 1 << layer);
+        }
+      } else {
+        const link = h >= 0 && isHole(h) && ("via" in place || !pin[h] || throughPin[h]);
+        add(h, (1 << layer) | (link ? 1 << TOP : 0));
+      }
+    }
+    return {side: side === "top" ? 0 : 1, shape, owner: who >= 0 ? who : owner[h] >= 0 ? owner[h] : obstacles++};
+  });
+
   // The nets to route, each as its islands.
   const pinsOfRoot = new Map<number, NetPin[]>();
   netlist.nets.forEach((net, g) => {
@@ -429,8 +507,10 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     const islands: Island[] = [];
     for (const [root, rootPins] of pinsOfRoot) {
       if (ownerOfRoot(root) !== index) continue;
+      const layers = contactsOfRoot.get(root);
       islands.push({
-        holes: holesOfRoot.get(root) ?? [],
+        holes: layers ? [...layers.keys()] : holesOfRoot.get(root) ?? [],
+        ...(layers ? {layers} : {}),
         offBoard: rootPins.filter(p => !isOnBoard(board, p.at)).map(p => p.at),
         pins: rootPins.filter(p => pinOwner(p) === index).length,
       });
@@ -453,10 +533,10 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
   const cross: [Uint8Array, Uint8Array] = [new Uint8Array(n * 4), new Uint8Array(n * 4)];
   const solderEdge = new Int32Array(n * 4).fill(-1);
   const solderCorner = new Int32Array(n).fill(-1);
-  const groupOfWire = new Int32Array(project.wires.length).fill(-1);
-  netlist.nets.forEach((net, g) => net.wires.forEach(i => groupOfWire[i] = g));
   const model = {nbr};
-  const markLeg = (leg: WireLeg, face: typeof TOP | typeof BOTTOM | typeof SOLDER, wireOwner: number) => {
+  const markLeg = (wireLeg: WireLeg, face: typeof TOP | typeof BOTTOM | typeof SOLDER, wireOwner: number) => {
+    // In lattice points (holes, on a board whose lattice has a point a hole).
+    const leg: WireLeg = scale === 1 ? wireLeg : {from: [wireLeg.from[0] * scale, wireLeg.from[1] * scale], to: [wireLeg.to[0] * scale, wireLeg.to[1] * scale]};
     const [x1, y1] = leg.from;
     const dx = leg.to[0] - x1, dy = leg.to[1] - y1;
     const steps = gcd(Math.abs(dx), Math.abs(dy));
@@ -466,7 +546,7 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     const dir = leg.from.every(Number.isInteger) && leg.to.every(Number.isInteger) ? dirOf(sx, sy) : -1;
     if (dir >= 0) {
       for (let k = 0; k < steps; k++) {
-        const a = holeAt([x1 + k * sx, y1 + k * sy]);
+        const a = latticeAt(x1 + k * sx, y1 + k * sy);
         if (a < 0 || nbr[a * 8 + dir] < 0) continue;
         const e = edgeIndex(model, a, dir);
         if (face === SOLDER) {
@@ -494,6 +574,8 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     }
   };
   project.wires.forEach((wire, i) => {
+    // A PCB's traces are copper, kept clear of by what fencesOf() works out below.
+    if (isTrace(wire)) return;
     const g = groupOfWire[i];
     const wireOwner = g >= 0 ? ownerOfRoot(groups.find(g)) : obstacles++;
     if (isSolderPath(wire)) {
@@ -537,12 +619,12 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     for (const at of part.coveredHoles) if (holeAt(at) >= 0) coverHole(holeAt(at));
     // Steps whose middle is inside `inside` (and holes, but its pins), in a box round the part.
     const mark = (box: {left: number; top: number; right: number; bottom: number}, inside: (x: number, y: number) => boolean) => {
-      for (let r = Math.max(0, Math.floor(box.top) - 1); r <= Math.min(rows - 1, Math.ceil(box.bottom) + 1); r++) {
-        for (let c = Math.max(0, Math.floor(box.left) - 1); c <= Math.min(cols - 1, Math.ceil(box.right) + 1); c++) {
+      for (let r = Math.max(0, Math.floor(box.top * scale) - 1); r <= Math.min(rows - 1, Math.ceil(box.bottom * scale) + 1); r++) {
+        for (let c = Math.max(0, Math.floor(box.left * scale) - 1); c <= Math.min(cols - 1, Math.ceil(box.right * scale) + 1); c++) {
           const h = r * cols + c;
-          if (!pinHoles.has(h) && inside(c, r)) coverHole(h);
+          if (!pinHoles.has(h) && inside(c / scale, r / scale)) coverHole(h);
           for (let d = 0; d < 4; d++) {
-            if (nbr[h * 8 + d] >= 0 && inside(c + DX[d] / 2, r + DY[d] / 2)) cover(under, h * 4 + d, index);
+            if (nbr[h * 8 + d] >= 0 && inside((c + DX[d] / 2) / scale, (r + DY[d] / 2) / scale)) cover(under, h * 4 + d, index);
           }
         }
       }
@@ -558,6 +640,8 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     // a box round their middle, as long as its icon and as thick as its artwork) over them.
     const lead: WireLeg = {from: part.pins[0].at, to: part.pins[1].at};
     const [x1, y1] = lead.from, [x2, y2] = lead.to;
+    // Its line in lattice points, for the steps beside it.
+    const leadLine: WireLeg = scale === 1 ? lead : {from: [x1 * scale, y1 * scale], to: [x2 * scale, y2 * scale]};
     const length = Math.hypot(x2 - x1, y2 - y1);
     if (!length) return;
     const ux = (x2 - x1) / length, uy = (y2 - y1) / length;
@@ -571,15 +655,15 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
       return Math.abs(a) < along - 1e-6 && Math.abs(b) < across - 1e-6;
     });
     for (const {at} of holesAlong(lead)) if (holeAt(at) >= 0) cover(covered, holeAt(at), index);
-    for (let r = Math.max(0, Math.min(y1, y2) - 1); r <= Math.min(rows - 1, Math.max(y1, y2) + 1); r++) {
-      for (let c = Math.max(0, Math.min(x1, x2) - 1); c <= Math.min(cols - 1, Math.max(x1, x2) + 1); c++) {
+    for (let r = Math.max(0, Math.min(y1, y2) * scale - 1); r <= Math.min(rows - 1, Math.max(y1, y2) * scale + 1); r++) {
+      for (let c = Math.max(0, Math.min(x1, x2) * scale - 1); c <= Math.min(cols - 1, Math.max(x1, x2) * scale + 1); c++) {
         for (let d = 0; d < 4; d++) {
           const b = nbr[(r * cols + c) * 8 + d];
           if (b < 0) continue;
           const step: WireLeg = {from: [c, r], to: [b % cols, Math.floor(b / cols)]};
-          const meet = legsMeet(step, lead);
+          const meet = legsMeet(step, leadLine);
           const crosses = !!meet && meet.t > 0 && meet.t < 1 && meet.u > 0 && meet.u < 1;
-          if (crosses || alongLead(step, lead)) cover(under, (r * cols + c) * 4 + d, index);
+          if (crosses || alongLead(step, leadLine)) cover(under, (r * cols + c) * 4 + d, index);
         }
       }
     }
@@ -635,7 +719,44 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
     net.parts = parts.flatMap((part, index) => part.pins.some(p => holeAt(p.at) >= 0 && owner[holeAt(p.at)] === net.owner) ? [index] : []);
   }
 
-  const layers: Layer[] = stripboard || breadboard
+  // An etched PCB: what fixed copper keeps clear, the pins nobody can solder on top, where a via may stand,
+  // and where a route may turn.
+  let pcbRoute: PcbRoute | undefined;
+  if (throughPad && isPcbBoard(board)) {
+    const {rules} = board;
+    const widths: [number, number] = [rules.trace, Math.min(rules.narrowTrace, rules.trace)];
+    const {fence, padFence} = fencesOf(fixedCopper, {cols, rows, nbr}, rules, widths);
+    const noTop = new Uint8Array(n), viaHole = new Uint8Array(n);
+    parts.forEach((part, index) => {
+      const bottomOnly = part.side === "bottom";
+      if (!bottomOnly && board.plated) return;
+      const blocked = bottomOnly || topBlockedBy(project, part);
+      for (const {at} of part.pins) {
+        const h = holeAt(at);
+        if (h >= 0 && (blocked || (covered[h] !== -1 && covered[h] !== index))) noTop[h] = 1;
+      }
+    });
+    for (let h = 0; h < n; h++) {
+      viaHole[h] = isHole(h) && !pin[h] && !ends[h] && !cut[h] && !hardware[h] && !topBlocked[h] && owner[h] === -1 && covered[h] === -1 ? 1 : 0;
+    }
+    // A trace turns at a hole; with half-grid routing also at a half-grid point within a pitch of a pin.
+    const turnCoarse = Uint8Array.from({length: n}, (_, h) => isHole(h) ? 1 : 0);
+    const turnFine = turnCoarse.slice();
+    if (options.halfGrid) {
+      for (let h = 0; h < n; h++) {
+        if (!pin[h]) continue;
+        const x = h % cols, y = Math.floor(h / cols);
+        for (let ny = Math.max(0, y - 2); ny <= Math.min(rows - 1, y + 2); ny++) {
+          for (let nx = Math.max(0, x - 2); nx <= Math.min(cols - 1, x + 2); nx++) turnFine[ny * cols + nx] = 1;
+        }
+      }
+    }
+    pcbRoute = {rules, sides: board.layers, widths, fence, padFence, noTop, throughPad, viaHole, turnCoarse, turnFine};
+  }
+
+  const layers: Layer[] = pcbRoute
+    ? [SOLDER, ...(pcbRoute.sides === 2 ? [FRONT] : []), ...(options.links ? [TOP] : [])] as Layer[]
+    : stripboard || breadboard
     ? [COPPER, TOP]
     : [
       ...(options.wires !== "solder" ? [TOP] : []),
@@ -645,9 +766,10 @@ export function prepareRoute(project: ProjectFile, options: AutorouteOptions, ne
 
   return {
     ...(grid ? {panelRuns: grid.runs} : {}),
-    cols, rows, n, ...(board.type === "stripboard" ? {strips: board.strips} : breadboard ? {strips: "vertical" as const, fixedStrips: true, oneEach: true} : {}),
-    ...(board.type === "breadboard" && board.arrangement ? {block: blockNumbers(board)} : {}),
-    topBlocked, bottomBlocked, hardware, bridgesOnly: options.wires === "jumpers" && !stripboard && !breadboard,
+    cols, rows, n, scale, half: Uint8Array.from({length: n}, (_, h) => isHole(h) ? 0 : 1), ...(pcbRoute ? {pcb: pcbRoute} : {}),
+    ...(board.type === "stripboard" ? {strips: board.strips} : breadboard ? {strips: "vertical" as const, fixedStrips: true, oneEach: true} : {}),
+    ...(isBreadboardBoard(board) && board.arrangement ? {block: blockNumbers(board)} : {}),
+    topBlocked, bottomBlocked, hardware, bridgesOnly: options.wires === "jumpers" && !stripboard && !breadboard && !pcbRoute,
     copper, layers, nbr, stripNbr, cut, pin, throughPin, owner, ends, solder, pass, covered, under, hidden, plugRoom, connector, run, cross, solderEdge, solderCorner, nets,
   };
 }

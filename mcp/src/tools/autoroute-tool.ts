@@ -13,6 +13,7 @@ import {checkedProject} from "../checked-project";
 import {layoutFor, layoutInput, layoutToBuild, withLayoutView} from "../layout-source";
 import {failure, reply} from "../reply";
 import {joinList, plural} from "../text";
+import {isBreadboardBoard, isPcbBoard} from "../editor";
 
 // autoroute: the editor's own autorouter (src/project-file/autoroute/, behind its Autoroute button)
 // wiring a project kept here, from scratch if asked (from-scratch.ts, as the editor's All does).
@@ -36,12 +37,15 @@ const settingsInput = z.object({
   color: z.string().regex(ROUTE_COLOR).optional().describe(`With colors "single", the jumpers' colour, "#rrggbb".${byDefault(d.color)}`),
   width: z.number().min(MIN_ROUTE_WIDTH).max(MAX_ROUTE_WIDTH).optional().describe("Drawing width in px, as for add_wire. Defaults to 5 (22 AWG) on breadboards and 4 (24 AWG) elsewhere."),
   effort: z.enum(ROUTE_EFFORTS).optional().describe(`"thorough": tries the nets in several orders and keeps the neatest layout; "fast": one try, for a quick look.${byDefault(d.effort)}`),
+  links: z.boolean().optional().describe(`PCB: jumper links on the component side may cross traces where none can (a one-sided board's only way across). false: traces and vias only.${byDefault(d.links)}`),
+  halfGrid: z.boolean().optional().describe(`PCB: traces may run between the holes, on the half grid, as the narrow trace, for instance between a chip's pins.${byDefault(d.halfGrid)}`),
+  vias: z.boolean().optional().describe(`PCB of two sides: a net may change side at a via.${byDefault(d.vias)}`),
 }).optional().describe("How it wires: the editor's Autoroute settings. Each one left out is its default; the reply gives them all as used.");
 
 export function registerAutorouteTool(server: McpServer) {
   server.registerTool("autoroute", {
     title: "Autoroute",
-    description: "Wires the board for you with the editor's own autorouter (its Autoroute button). It wires the nets in expectNets (given here, or remembered for the projectId), which it saves in the project as its required connections, so the editor shows the user them, ticks each off once it's wired and can autoroute them again; else the project's saved required connections. It adds the jumpers, solder paths, leads to parts off the board and, on a stripboard, the strip cuts they take; on breadboards, jumpers from strip to strip (and from one breadboard to another), each in an empty hole, and the supply along the rails. Place every part first: it never moves one. It keeps the wires already there and wires only the connections still missing, never joins a net to another or to a pin no net lists, never runs a wire over a pin or another wire's end, and checks what it lays with the board's own checks, leaving a net unwired rather than wiring it wrong. The reply says what it added, each net it couldn't wire and why, and checks the board as edit_project does. To try other settings: fromScratch takes every wire off first (on a stripboard, its cuts too) and wires every net again; dryRun only reports what it would do, so you can compare settings first; `only` wires just the nets holding some pins, to retry one. Then look at it (render_board with format \"png\") and tidy with edit_project what you'd lay differently.",
+    description: "Wires the board for you with the editor's own autorouter (its Autoroute button). It wires the nets in expectNets (given here, or remembered for the projectId), which it saves in the project as its required connections, so the editor shows the user them, ticks each off once it's wired and can autoroute them again; else the project's saved required connections. It adds the jumpers, solder paths, leads to parts off the board and, on a stripboard, the strip cuts they take; on breadboards, jumpers from strip to strip (and from one breadboard to another), each in an empty hole, and the supply along the rails; on a PCB (layout \"pcb\"), copper traces on the side that suits (and on a two-sided board vias between the sides, each an entry in board.vias, a wire to solder through on an unplated board), never a solder path. Place every part first: it never moves one. It keeps the wires already there and wires only the connections still missing, never joins a net to another or to a pin no net lists, never runs a wire over a pin or another wire's end, and checks what it lays with the board's own checks, leaving a net unwired rather than wiring it wrong. The reply says what it added, each net it couldn't wire and why, and checks the board as edit_project does. To try other settings: fromScratch takes every wire off first (on a stripboard, its cuts too) and wires every net again; dryRun only reports what it would do, so you can compare settings first; `only` wires just the nets holding some pins, to retry one. Then look at it (render_board with format \"png\") and tidy with edit_project what you'd lay differently.",
     inputSchema: {
       projectId: projectIdInput,
       project: projectInput.describe("A whole project file to start from instead of a projectId: it's kept here and the reply gives its new projectId."),
@@ -79,7 +83,7 @@ export function registerAutorouteTool(server: McpServer) {
     const routing: ProjectFile = {...current, requirements: wanted.requirements};
     const start = fromScratch ? withoutWiring(routing, options) : routing;
     const result = autoroute(start, options, chosen ? {nets: chosen.nets} : {});
-    const removed = fromScratch ? {wires: current.wires.length, cuts: removedCuts(current, options)} : undefined;
+    const removed = fromScratch ? {wires: current.wires.length, cuts: removedCuts(current, options), vias: isPcbBoard(current.board) ? current.board.vias.length : 0} : undefined;
     const report = {
       layout,
       ...(circuit && wanted.from !== "expectNets" ? {circuit} : {}),
@@ -99,13 +103,13 @@ export function registerAutorouteTool(server: McpServer) {
       }
       return reply({projectId: held.id, ...preview, dryRun: "Nothing was changed: call autoroute again without dryRun to wire it so.", ...report});
     }
-    const wired = result.wires.length > 0 || result.cuts.length > 0 || (removed && (removed.wires > 0 || removed.cuts > 0));
+    const wired = result.wires.length > 0 || result.cuts.length > 0 || result.vias.length > 0 || (removed && (removed.wires > 0 || removed.cuts > 0 || removed.vias > 0));
     // A project with a schematic keeps the schematic's connections as its required ones: expectNets
     // only say what this run wires.
     const saves = !current.schematic && JSON.stringify(routing.requirements) !== JSON.stringify(current.requirements);
     if (wired || saves) {
       const base = fromScratch ? withoutWiring(routing, options) : routing;
-      const added = withAdditions(base, result.wires, result.cuts);
+      const added = withAdditions(base, result.wires, result.cuts, result.vias);
       const kept = current.schematic ? {...added, requirements: current.requirements} : added;
       const read = readBack(withLayoutView(held.project, layout, kept), "The autorouter's wires would leave entries the editor can't read, so no change was made:");
       if ("error" in read) return failure(read.error, read.details);
@@ -175,24 +179,27 @@ const removedCuts = (project: ProjectFile, options: AutorouteOptions) =>
 
 // What the router did, worded for an agent.
 function routeReport(
-  result: AutorouteResult, routing: ProjectFile, options: AutorouteOptions, labels: Map<string, string>, removed?: {wires: number; cuts: number},
+  result: AutorouteResult, routing: ProjectFile, options: AutorouteOptions, labels: Map<string, string>, removed?: {wires: number; cuts: number; vias: number},
 ) {
   const {stats, nets, over} = result;
-  const stripboard = routing.board.type === "stripboard";
+  // A stripboard's and a PCB's jumpers are links between copper.
+  const links = routing.board.type === "stripboard" || isPcbBoard(routing.board);
   const isWired = (net: NetRouteReport) => net.status === "routed" || net.status === "already";
   const notWired = nets.filter(net => !isWired(net));
   const added = [
+    stats.traces && plural(stats.traces, "trace"),
+    stats.vias && plural(stats.vias, "via"),
     stats.solderPaths && plural(stats.solderPaths, "solder path"),
-    stats.jumpers && plural(stats.jumpers, stripboard ? "link" : "jumper"),
+    stats.jumpers && plural(stats.jumpers, links ? "link" : "jumper"),
     stats.leads && plural(stats.leads, "lead to a part off the board", "leads to parts off the board"),
     stats.cuts && plural(stats.cuts, "strip cut"),
   ].filter((item): item is string => !!item);
-  const taken = removed ? [removed.wires && plural(removed.wires, "wire"), removed.cuts && plural(removed.cuts, "strip cut")].filter((item): item is string => !!item) : [];
+  const taken = removed ? [removed.wires && plural(removed.wires, "wire"), removed.cuts && plural(removed.cuts, "strip cut"), removed.vias && plural(removed.vias, "via")].filter((item): item is string => !!item) : [];
   return {
     result: `${nets.length - notWired.length} of ${plural(nets.length, "net")} wired${notWired.length ? ` (${notWired.length} not: see notWired)` : ""}.`,
     ...(taken.length ? {removed: joinList(taken)} : {}),
     added: added.length ? joinList(added) : "nothing",
-    ...(stats.wires ? {routeStats: {bends: stats.bends, crossings: stats.crossings, wireLength: `${stats.length} holes`}} : {}),
+    ...(stats.wires ? {routeStats: {bends: stats.bends, crossings: stats.crossings, wireLength: `${stats.length} holes`, ...(stats.traces !== undefined ? {traces: stats.traces, vias: stats.vias ?? 0} : {})}} : {}),
     ...(over.length ? {underParts: goesUnder(stats.hidden, over, couldGoAcross(routing, over))} : {}),
     ...(notWired.length ? {notWired: notWired.map(net => notWiredNet(net, routing, options, labels))} : {}),
   };
@@ -219,7 +226,8 @@ function notWiredNet(net: NetRouteReport, routing: ProjectFile, options: Autorou
 // Why the router left a net unwired, and what may help.
 function whyNot(net: NetRouteReport, routing: ProjectFile, options: AutorouteOptions): string {
   const stripboard = routing.board.type === "stripboard";
-  const breadboard = routing.board.type === "breadboard";
+  const breadboard = isBreadboardBoard(routing.board);
+  const {board} = routing;
   switch (net.reason) {
     case "shorted": return "the board already joins it to another net, or to a pin in no net: find that extra connection (validate_project) and take it out first";
     case "strip": return options.cuts
@@ -229,6 +237,13 @@ function whyNot(net: NetRouteReport, routing: ProjectFile, options: AutorouteOpt
     case "cut": return "one of its pins is in a cut hole: remove_cuts there";
     case "checks": return "the wires found for it would fail the board's checks, so they were left out: give it more room";
     default: {
+      if (isPcbBoard(board)) {
+        const more = [
+          !options.halfGrid && "halfGrid", !options.diagonals && "diagonals",
+          board.layers === 2 && !options.vias && "vias", !options.links && "links",
+        ].filter((item): item is string => !!item);
+        return `no way through at the board's clearance (${board.rules.clearance} mm): move parts to give it room (edit_project), or set_pcb a bigger board${board.layers === 1 ? ", layers 2 (a one-sided board has only its solder side for traces)" : ""}, a narrower trace or a smaller clearance${more.length ? `, or allow more in settings: ${joinList(more)}` : ""}`;
+      }
       // No way through: whatever the settings don't allow yet may help (only where it applies, as
       // in the editor's Autoroute settings), and room always does.
       const topJumpers = stripboard || options.wires !== "solder";

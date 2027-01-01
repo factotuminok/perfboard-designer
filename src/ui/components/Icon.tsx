@@ -87,6 +87,9 @@ const ICONS = {
   "schematic": <path d="M2 12h3.5l1.5-4 3 8 3-8 3 8 1.5-4H22"/>,
   // A breadboard: its strips' holes above and below the channel down its middle.
   "breadboard": <><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 12h20"/><circle cx="6" cy="8.5" r="1"/><circle cx="10" cy="8.5" r="1"/><circle cx="14" cy="8.5" r="1"/><circle cx="18" cy="8.5" r="1"/><circle cx="6" cy="15.5" r="1"/><circle cx="10" cy="15.5" r="1"/><circle cx="14" cy="15.5" r="1"/><circle cx="18" cy="15.5" r="1"/></>,
+  // An etched board: copper traces between pads, one bending round a corner.
+  "pcb": <><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="6.5" cy="8.5" r="1.5"/><circle cx="17.5" cy="15.5" r="1.5"/><path d="M8 8.5h5.5a2 2 0 0 1 2 2v3.5"/><path d="M6.5 10v5.5H14"/><circle cx="17.5" cy="8.5" r="1"/></>,
+  "via": <><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></>,
   // Two panes side by side: the schematic and the board both showing.
   "split": <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></>,
   // A net label's tag on the end of a wire.

@@ -14,9 +14,12 @@ export {
 } from "../../src/project-file/project-file";
 export {DEFAULT_PERFBOARD_GRID} from "../../src/project-file/board-size";
 export {BOARD_COLORS, BOARD_PRESETS, DEFAULT_APPEARANCES, readAppearance, type BoardAppearance} from "../../src/project-file/board-appearance";
-export {holesAlong, isSolderPath, solderPathHoles, wireLegs, wirePoints} from "../../src/project-file/wire-path";
+export {holesAlong, isSolderPath, isTrace, solderPathHoles, wireLegs, wirePoints} from "../../src/project-file/wire-path";
+export {copperOnBoard} from "../../src/project-file/pcb/pcb-board";
+export {hasVia, toggledVia, topCopperLost, withPcbSetup} from "../../src/project-file/pcb/pcb-setup";
+export {mmToMil, readTraceWidth, type PcbRules} from "../../src/project-file/pcb/rules";
 export {NEW_WIRE_WIDTH, WIRE_GAUGES} from "../../src/project-file/wire-gauge";
-export {ProjectFileError, readCustomPart, readProjectFile} from "../../src/project-file/read-project-file";
+export {MAX_BOARD_SIDE, ProjectFileError, readCustomPart, readProjectFile} from "../../src/project-file/read-project-file";
 export {BoardRefs, isValidRef, type PartKind} from "../../src/project-file/part-refs";
 export {isModuleCategory, isModulePart} from "../../src/parts/ic-package";
 export {type Box, partPins, type PartPins, type PlacedPin} from "../../src/project-file/pin-positions";
@@ -33,7 +36,8 @@ export {
 } from "../../src/project-file/share-link";
 
 // The board renderer, for pictures of a board.
-export {boardOverhang, NO_OVERHANG, renderBoardSvg} from "../../src/board-render";
+export {boardOverhang, fabricationFiles, NO_OVERHANG, renderBoardSvg} from "../../src/board-render";
+export {zipped} from "../../src/project-file/zip";
 
 // The parts catalog, as the editor's Components panel lists it.
 export {COMPONENT_DEFINITIONS, type ComponentDefinition, getComponentDefinition} from "../../src/parts/component-definitions";
@@ -107,10 +111,14 @@ export {onOwnStrips} from "../../src/project-file/breadboard-landing";
 export {resizedBreadboard} from "../../src/project-file/breadboard-size";
 export {breadboardsToTry, couldGoAcross, freeOnOneBoard, headerPitch, inches, partsAcross, suitedGap, widthAcross} from "../../src/project-file/breadboard-modules";
 export {
-  breadboardProject, emptyBreadboard, hasLayoutItems, initialLayout, LAYOUT_KINDS, type LayoutKind, layoutEntries, layoutProject, projectParts,
-  withLayout, withTwinsInStep,
+  breadboardProject, circuitSources, emptyBreadboard, emptyPcb, hasLayout, hasLayoutItems, initialLayout, LAYOUT_KINDS, type LayoutKind, layoutEntries, layoutNameFor,
+  layoutProject, layoutsOf, projectParts, withLayout, withTwinsInStep,
 } from "../../src/project-file/layouts";
 export {hasHole} from "../../src/project-file/board-holes";
+// What a board is: the one place a board's `type` is compared with "breadboard" or "pcb" (ESLint holds the editor to it).
+export {
+  isBreadboardBoard, isBreadboardType, isDrilledBoard, isDrilledType, isPcbBoard, isPcbType, isSolderedBoard, isSolderedType,
+} from "../../src/project-file/board-kinds";
 export {placedEntries, type PlacedEntry} from "../../src/project-file/part-plans";
 
 // The circuit simulator (src/simulation/): it runs the circuit, tests it, works its controls, compares

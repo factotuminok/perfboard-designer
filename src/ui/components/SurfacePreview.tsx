@@ -5,6 +5,7 @@ import {emptyProjectOn, NewBoard} from "../../features/project/new-board";
 import type {BoardAppearance} from "../../project-file/board-appearance";
 import {boardMarginPx} from "../../project-file/board-size";
 import type {SavedHoleNames} from "../../project-file/project-file";
+import {isDrilledBoard} from "../../project-file/board-kinds";
 
 // Render the actual bare board, including its margins and printed coordinates.
 // The little samples show the metal side so single-sided stock is identifiable.
@@ -21,7 +22,7 @@ export function SurfacePreview({board, surface, below, small, holeNames}: {
       type, strips, cols: small ? 9 : cols, rows: small ? 3 : rows,
       appearances: {...appearances, [type]: small ? {...surface, mounting: false, edgePads: false} : surface},
     });
-    if (file.board.type !== "breadboard") file.board.holeNames = holeNames;
+    if (isDrilledBoard(file.board)) file.board.holeNames = holeNames;
     const size = boardSizePx(file.board);
     const margin = boardMarginPx(file.board);
     const width = size.width + 2 * margin.x, height = size.height + 2 * margin.y;

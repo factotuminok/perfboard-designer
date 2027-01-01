@@ -11,6 +11,8 @@ export interface ILine {
   kind?: WireKind;
   color?: string;
   width?: number;
-  // A jumper's face (SavedWire.side): absent, the top.
+  // A trace's width in mm (SavedWire.widthMm), only a trace has one.
+  widthMm?: number;
+  // A jumper's or a trace's face (SavedWire.side): absent, the top.
   side?: WireSide;
 }

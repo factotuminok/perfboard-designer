@@ -20,7 +20,7 @@ import {putSchematic} from "../schematic/schematic-document";
 import {applyPartFacts} from "../part-facts";
 import {LayoutState} from "../../state/LayoutState";
 import {fitToScreen} from "../zoom";
-import {replaceLayout, switchLayout, twinOf} from "../layouts";
+import {replaceLayout, switchLayout, twinsOf} from "../layouts";
 
 // Where `line` is on the board: that very wire, else one running the same way between the same
 // holes (the objects history holds are the ones it put on the board, so this is a fallback).
@@ -70,9 +70,8 @@ function applyChange(change: IChange, direction: "apply" | "revert") {
   if (change.kind === "part-facts") {
     const facts = direction === "apply" ? change.to : change.from;
     applyPartFacts(change.part, facts);
-    // The same part on the other layout, so both stay one part whichever is open.
-    const twin = twinOf(change.part);
-    if (twin) applyPartFacts(twin, facts);
+    // The same part on the other layouts, so all stay one part whichever is open.
+    for (const twin of twinsOf(change.part)) applyPartFacts(twin, facts);
     return;
   }
   if (change.kind === "description") {
@@ -99,8 +98,7 @@ function applyChange(change: IChange, direction: "apply" | "revert") {
   if (change.kind === "pin-names") {
     const names = direction === "apply" ? change.to : change.from;
     applyPinNames(change.part, names);
-    const twin = twinOf(change.part);
-    if (twin?.kind === "advanced-component") applyPinNames(twin, names);
+    for (const twin of twinsOf(change.part)) if (twin.kind === "advanced-component") applyPinNames(twin, names);
     return;
   }
   if (change.kind === "board") {

@@ -104,7 +104,7 @@ function boardPart(project: ProjectFile, ref: string): BoardPart | undefined {
 function markOf(item: BuildItem): BuildMark | undefined {
   if (item.kind === "part" || item.kind === "chip") return {kind: "part", ref: item.ref};
   if (item.kind === "wire") return {kind: "wire", index: item.index};
-  return item.kind === "cut" ? {kind: "hole", at: item.at} : undefined;
+  return item.kind === "cut" || item.kind === "via" ? {kind: "hole", at: item.at} : undefined;
 }
 
 // The thing pointed at (BuildState.hovered: on the board, or by its line in the guide) as marked on
@@ -144,7 +144,13 @@ export function buildModeDrawing(project: ProjectFile): BuildDrawing | undefined
   if (!guide.steps.length) return {project, build: {todo: []}};
   const view = buildStepView(project, guide.steps, guide.step, guide.isDone);
   const focus = focusOf(guide, view.project);
-  const drawing: BuildDrawing = {project: view.project, build: {todo: view.todo, sockets: view.sockets, ...(focus ? {focus} : {})}};
+  const drawing: BuildDrawing = {
+    project: view.project,
+    build: {
+      todo: view.todo, sockets: view.sockets, ...(focus ? {focus} : {}),
+      ...(view.design ? {pcb: view.design, fittedVias: view.fittedVias} : {}),
+    },
+  };
   if (BuildState.showNext) {
     const later = guide.steps.slice(guide.step + 1).flatMap(step => step.items);
     // A chip's socket shows already; a part plugged into female headers isn't on the board till then.

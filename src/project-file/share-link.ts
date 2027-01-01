@@ -12,7 +12,8 @@ import {ProjectFileError} from "./read-project-file";
 //   live=<key>                                                    a live link: a project shared
 //                                                                 from an account, as it's saved now
 // Any version of the project file is accepted: the decoded value still goes through
-// readProjectFile. Pure, like the rest of this folder: browsers and Node 18+ both have the
+// readProjectFile, so whatever it reads (a version 22 `pcb` with its traces on the half grid, a version 21
+// jumper bend) arrives as the reader keeps it. Pure, like the rest of this folder: browsers and Node 18+ both have the
 // compression streams, TextEncoder and atob/btoa it uses.
 
 export type ShareLink =

@@ -42,11 +42,11 @@ export const THROUGH_HOLE_PARTS: Part[] = [
   },
   {
     id: "a3144", name: "Hall Effect Sensor (A3144, formed)", category: "sensors", refPrefix: "U", fallbackLabel: "A3144",
-    keywords: ["magnetic", "hall switch", "proximity", "3144"], pinLabels: ["VCC", "GND", "OUT"], buildStage: "small", ...row(3, 5.8, 1.7),
+    keywords: ["magnetic", "hall switch", "proximity", "3144"], pinLabels: ["VCC", "GND", "OUT"], buildStage: "small", topSolder: true, ...row(3, 5.8, 1.7),
   },
   {
     id: "phototransistor", name: "Phototransistor (NPN, 5 mm)", category: "sensors", refPrefix: "Q", fallbackLabel: "PHOTO",
-    keywords: ["infrared", "optical", "light sensor", "photo transistor"], pinLabels: ["E", "C"], buildStage: "medium", ...row(2, 5.8, 5.8),
+    keywords: ["infrared", "optical", "light sensor", "photo transistor"], pinLabels: ["E", "C"], buildStage: "medium", topSolder: true, ...row(2, 5.8, 5.8),
   },
   {
     id: "limit-switch", name: "Microswitch (SPDT limit switch, lever, formed)", category: "switches", refPrefix: "SW", fallbackLabel: "LIMIT",
@@ -65,7 +65,7 @@ export const THROUGH_HOLE_PARTS: Part[] = [
   {
     id: "tl431", name: "TL431 Adjustable Voltage Reference (TO-92, formed)", category: "ics.power", refPrefix: "U", fallbackLabel: "TL431",
     // TI LP pin 1 (K) is on the right with the flat face toward the viewer.
-    keywords: ["shunt", "programmable", "regulator"], pinLabels: ["K", "A", "REF"], buildStage: "small",
+    keywords: ["shunt", "programmable", "regulator"], pinLabels: ["K", "A", "REF"], buildStage: "small", topSolder: true,
     pinOffsets: [{dx: 0, dy: 0}, {dx: -1, dy: 0}, {dx: -2, dy: 0}], ...body(5.8, 3.8, -pitch, -0.5),
   },
   {

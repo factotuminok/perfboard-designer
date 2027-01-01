@@ -11,15 +11,16 @@ export const instructions = (simulation: boolean) => `Perfboard Designer (https:
 5. Use edit_project with set_board. For more boards use set_panel action "add" and holes like "B:A1". Use autoplace or add_part by ref (group related parts, connectors at edges), then autoroute. Without a schematic or saved nets, supply expectNets (e.g. [["U1.8","R1.1"],...]). Inspect errors, warnings and render_board format "png". Move parts and autoroute fromScratch, or add_wire from/to with via for bends. Check again.
 6. Share make_share_link's result. store: true adds a public snapshot where offered. show_board displays it in chat.
 
-Breadboards: autoplace with layout "breadboard" (adds up to 4 boards as needed), then autoroute. Use printed hole names: "a12", "top +3", with several "B:a12".
+Breadboards: autoplace with layout "breadboard" (adds up to 4 boards), then autoroute. Use printed hole names: "a12", "top +3", with several "B:a12".
+PCBs: use layout "pcb", then validate and export_gerber.
 
-Holes are [column,row] from 0 at top left, 2.54 mm apart. Give each top wire end its own hole. Connect to pins with short solder bridges, uncut strips or solder-side wires. Jumpers connect only their ends. Solder paths join every hole they touch. A strip joins its holes up to a cut (add_cuts).
+Holes are [column,row] from 0 at top left, 2.54 mm apart. Give each top wire end its own hole. Connect to pins with short solder bridges, uncut strips or solder-side wires. Jumpers connect at their ends. Solder paths join holes they touch. A strip joins holes up to a cut (add_cuts).
 
 Details: perfboard://docs/guide. Existing work: read_share_link.`;
 
 export const guide = (simulation: boolean) => `# Designing a board with Perfboard Designer
 
-Perfboard Designer (https://perfboarddesigner.com) edits schematics and physical breadboard, perfboard and stripboard layouts. A link opens the project file in the user's browser. Preserve the existing parts, IDs, circuit and drawing when editing. The reader accepts JSON through version 21. Jumper bends at half-grid positions require version 21. Projects with microcontroller sketches require version 20. Keep their programs and part identities intact. Optional fields such as the schematic can appear with an earlier version number so older editors can still load the physical layout.
+Perfboard Designer (https://perfboarddesigner.com) edits schematics and physical breadboard, perfboard, stripboard and PCB layouts. A link opens the project file in the user's browser. Preserve the existing parts, IDs, circuit and drawing when editing. The reader accepts JSON through version 22. An embedded PCB lives in the project's optional \`pcb\` layout; a project file whose own board is a PCB requires version 22. Jumper bends at half-grid positions require version 21. Projects with microcontroller sketches require version 20. Keep their programs and part identities intact. Optional fields such as the schematic can appear with an earlier version number so older editors can still load the physical layout.
 
 A project with a schematic uses its connections as the intended circuit. On a project without one, expectNets replaces the saved required connections and treats every other pin as intentionally unused. A part whose two leads are alike (a resistor, a ceramic capacitor) may be in either way round, whichever lead expectNets names. An empty list clears expectNets. With no expectNets, the board check compares the wiring against saved requirements if requirements.validate is true. It reports missing components and pins, missing or unexpected connections and incomplete pin coverage. Pins absent from saved requirements remain unchecked. Board edits never redefine the intended circuit from the wiring alone.
 
@@ -62,6 +63,14 @@ get_part returns a fixed \`datasheet.url\` when available. Ask with {"id":"trans
 Positions are [column, row] holes counted from the top-left hole, both from 0. Neighbouring holes are 2.54 mm (0.1") apart. A breadboard's holes also go by the names printed on it, "a12" or "top +3" (see The breadboard).
 
 Choose the board's appearance with new_project, create_circuit or set_board. For example, \`{"op":"set_board","appearance":{"preset":"Black & gold","pads":"locator"}}\` on perfboard. A preset replaces the current look. Without one, only the supplied settings change. Use appearance null to restore the default for this board type. Appearance has no effect on connections.
+
+## Etched PCBs
+
+Use new_project with type "pcb" or edit_project with \`set_pcb\` to create the build. Pass \`layout: "pcb"\` to layout tools while working on it. It shares the project's schematic and part identities but has its own placement and wiring. Set one or two copper sides, plated through-holes for a board house or unplated holes for home etching, and the PCB design rules. Run autoplace and autoroute on this layout, then inspect validate_project and render_board with format "png". Autoroute can use narrow traces between pads, vias on a two-layer board, and optional insulated jumper links.
+
+A trace is bare copper: any contact with copper on the same side joins it. Crossing traces on opposite sides do not join unless a pad or via connects the sides there. Trace points may sit halfway between holes. An unplated via needs a wire soldered on both faces; a top trace cannot rely on solder reaching the top pad from below. Check clearance and fix unintended joins before sending the board out.
+
+export_gerber returns Gerber X2 copper, solder mask, legend and board outline plus Excellon drills in a base64 ZIP; it does not change the board. Use \`plated: false\` only when you want unplated drills. Inspect the ZIP in Fabrication Preview or a Gerber viewer, and give the user the editable project link. For home etching, use File › Print Etch Pattern in the editor and print at actual size.
 
 ## Mounting
 

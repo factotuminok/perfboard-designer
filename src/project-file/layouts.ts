@@ -1,59 +1,52 @@
-import {breadboardBoard, type BreadboardSetup, BreadboardSize, DEFAULT_BREADBOARD_SIZE} from "./breadboard";
-import {fileVersionFor, ProjectFile, SavedBreadboardLayout} from "./project-file";
+import {fileVersionFor, ProjectFile} from "./project-file";
 import {placedEntries, type PlacedEntry} from "./part-plans";
+import {
+  hasLayout, hasLayoutItems, LAYOUT_KINDS, type LayoutEntries, layoutBoardType, layoutBuildPlan, layoutEntries, layoutField, layoutFields, layoutHasBuildPlan,
+  type LayoutKind, layoutNameFor,
+} from "./layout-list";
 
-// A project's circuit is built two ways: soldered on its board (a perfboard or a stripboard, the
-// file's own `board`, `wires` and parts) and plugged into a breadboard (the file's `breadboard`).
-// Each is a layout: a board, its wires and its parts, the same parts in both (by `instanceId`). The
-// circuit they build is the project's: its schematic, its requirements, its description.
+// A project's circuit is built in several ways, its builds: soldered on its board (a perfboard or a
+// stripboard, the file's own `board`, `wires` and parts), plugged into a breadboard (the file's
+// `breadboard`) and etched as a PCB (the file's `pcb`). Each is a layout: a board, its wires and its parts, the same parts in every build (by
+// `instanceId`). The circuit they build is the project's: its schematic, its requirements, its description.
 //
-// Everything that reads a board reads one project file, so the breadboard is handed to it as one
-// (breadboardProject()): its board, wires and parts in the file's places, the project's circuit as
-// it is. A change made to that is put back with withLayout(). Pure, like the rest of
+// The builds are a list (layout-list.ts), each naming the project field that holds its layout (the
+// board's is the file itself). Whatever works through every build (layoutEntries(), withLayout(),
+// projectParts(), withTwinsInStep(), initialLayout(), the editor's held layouts) loops over that list, so
+// a new build is a line in it and not a branch in each of them.
+//
+// Everything that reads a board reads one project file, so a build is handed to it as one
+// (layoutProject(), breadboardProject()): its board, wires and parts in the file's places, the
+// project's circuit as it is. A change made to that is put back with withLayout(). Pure, like the rest of
 // src/project-file/.
 
-export type LayoutKind = "board" | "breadboard";
-export const LAYOUT_KINDS: readonly LayoutKind[] = ["board", "breadboard"];
+export {
+  emptyBreadboard, emptyLayoutEntries, emptyPcb, hasLayout, hasLayoutItems, keepsLayout, LAYOUT_KINDS, type LayoutDefinition, type LayoutEntries, layoutEntries, layoutField,
+  layoutBuildPlan, layoutHasBuildPlan, layoutLabel, type LayoutKind, layoutNameFor, layoutsOf, registerLayoutKindForTests, unregisterLayoutKindForTests,
+} from "./layout-list";
 
-// What a layout holds: its board, the notes on its holes, its wires and its parts.
-export type LayoutEntries = Pick<ProjectFile, "board" | "pads" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents">;
-
-// A breadboard with nothing on it, of a size, or several side by side.
-export function emptyBreadboard(setup: BreadboardSetup | BreadboardSize = DEFAULT_BREADBOARD_SIZE): SavedBreadboardLayout {
-  return {board: breadboardBoard(setup), pads: [], wires: [], placedIcs: [], placedStandardComponents: [], placedAdvancedComponents: []};
-}
-
-// Whether a layout has anything on it: a part, a wire, a note.
-export function hasLayoutItems(layout: Omit<LayoutEntries, "board">): boolean {
-  return !!(layout.pads.length || layout.wires.length || layout.placedIcs.length
-    || layout.placedStandardComponents.length || layout.placedAdvancedComponents.length);
-}
-
-// Prefer the populated layout. For two builds the editor can restore its last view.
+// Prefer the populated build. With several the editor can restore the last one looked at (`preferred`),
+// else the first of them in the list.
 export function initialLayout(project: ProjectFile, preferred: LayoutKind = "board"): LayoutKind {
-  const board = !!project.board.panels || hasLayoutItems(project) || (project.board.type === "stripboard" && project.board.cuts.length > 0);
-  const breadboard = project.breadboard && hasLayoutItems(project.breadboard);
-  if (board && breadboard) return preferred;
-  if (breadboard || (!board && project.breadboard)) return "breadboard";
-  return "board";
-}
-
-// A layout's entries in a project: its board's, or its breadboard's (an empty one when it has none).
-export function layoutEntries(project: ProjectFile, kind: LayoutKind): LayoutEntries {
-  if (kind === "breadboard") return project.breadboard ?? emptyBreadboard();
-  const {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents} = project;
-  return {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents};
+  const populated = LAYOUT_KINDS.filter(kind => kind === "board"
+    ? !!project.board.panels || hasLayoutItems(project) || (project.board.type === "stripboard" && project.board.cuts.length > 0)
+    : hasLayout(project, kind) && hasLayoutItems(layoutEntries(project, kind)));
+  if (populated.length) return populated.length > 1 && populated.includes(preferred) ? preferred : populated[0];
+  // Nothing built yet: a build that was opened (a breadboard's size set) over the board.
+  return LAYOUT_KINDS.find(kind => kind !== "board" && hasLayout(project, kind)) ?? "board";
 }
 
 // A layout as a project file of its own: its board, notes, wires and parts in the file's places,
 // and the project's circuit (requirements, schematic, description) and custom chips as they are. The
-// board's build order is the board's alone, so the breadboard's has none; nor does a breadboard
-// hold a breadboard.
+// file's build order is the board's; a build with an order of its own (the PCB) has that one instead, and any
+// other has none; nor does a build hold another.
 export function layoutProject(project: ProjectFile, kind: LayoutKind): ProjectFile {
-  if (kind === "board") return project;
+  if (!layoutField(kind)) return project;
   const view: ProjectFile = {...project, ...layoutEntries(project, kind)};
   delete view.build;
-  delete view.breadboard;
+  const build = layoutBuildPlan(project, kind);
+  if (build) view.build = build;
+  for (const field of layoutFields()) delete (view as unknown as Record<string, unknown>)[field];
   return {...view, version: fileVersionFor(view)};
 }
 
@@ -64,33 +57,45 @@ export function breadboardProject(project: ProjectFile): ProjectFile {
 // The project with `kind`'s layout replaced by `entries` (a layout's project file, as
 // layoutProject() gave it and a change left it): for programs that change a layout as a file.
 export function withLayout(project: ProjectFile, kind: LayoutKind, entries: LayoutEntries): ProjectFile {
-  const {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents} = entries;
-  if (kind === "board") {
+  const field = layoutField(kind), boardType = layoutBoardType(kind);
+  const {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents, build} = entries;
+  if (!field) {
     const next = {...project, board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents};
     return {...next, version: fileVersionFor(next)};
   }
-  if (board.type !== "breadboard") throw new Error("A breadboard's layout must be on a breadboard.");
-  const next = {...project, breadboard: {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents}};
+  if (boardType && board.type !== boardType) throw new Error(`A ${layoutNameFor(kind, board)}'s layout must be on a ${boardType}.`);
+  // A build with an order of its own keeps it with the layout.
+  const own = layoutHasBuildPlan(kind) && build ? {build} : {};
+  const next = {...project, [field]: {board, pads, wires, placedIcs, placedStandardComponents, placedAdvancedComponents, ...own}};
   return {...next, version: fileVersionFor(next)};
 }
 
-// Every part of the project by identity, on either layout: the board's first, then those only on
-// the breadboard. What the schematic and the refs follow.
+// Every part of the project by identity, on any build: the board's first, then those only on the
+// later builds, in the list's order. What the schematic and the refs follow.
 export function projectParts(project: ProjectFile): Map<string, PlacedEntry> {
   const parts = placedEntries(project);
-  if (project.breadboard) {
-    for (const [id, entry] of placedEntries(project.breadboard)) if (!parts.has(id)) parts.set(id, entry);
+  for (const kind of LAYOUT_KINDS) {
+    if (kind === "board" || !hasLayout(project, kind)) continue;
+    for (const [id, entry] of placedEntries(layoutEntries(project, kind))) if (!parts.has(id)) parts.set(id, entry);
   }
   return parts;
 }
 
-// The parts on the other layout take the facts (ref, value, colour, pin names) the same parts have
-// on layout `from`: after a change made there, so a part is one part on both. For programs that
-// change a layout as a file (the editor keeps its two in step as it goes).
-export function withTwinsInStep(project: ProjectFile, from: LayoutKind): ProjectFile {
-  if (!project.breadboard) return project;
-  const source = placedEntries(layoutEntries(project, from));
-  const target = structuredClone(layoutEntries(project, from === "board" ? "breadboard" : "board"));
+// The builds a circuit can be brought from onto the build being edited: every other build in the list,
+// the most populated first (`parts`: how many parts each has), ties in the list's order. The first is the
+// one to offer; with a single other build that is the only one.
+export interface CircuitSource {
+  kind: LayoutKind;
+  parts: number;
+}
+
+export function circuitSources(active: LayoutKind, parts: (kind: LayoutKind) => number): CircuitSource[] {
+  return LAYOUT_KINDS.filter(kind => kind !== active).map(kind => ({kind, parts: parts(kind)})).sort((a, b) => b.parts - a.parts);
+}
+
+// Gives `target`'s parts the facts (ref, value, colour, pin names) their twins have in `source`: true
+// when any changed.
+function takeFacts(target: LayoutEntries, source: Map<string, PlacedEntry>): boolean {
   let changed = false;
   const follow = (id: string | undefined, apply: (twin: PlacedEntry) => boolean) => {
     const twin = id === undefined ? undefined : source.get(id);
@@ -121,5 +126,20 @@ export function withTwinsInStep(project: ProjectFile, from: LayoutKind): Project
       return true;
     });
   }
-  return changed ? withLayout(project, from === "board" ? "breadboard" : "board", target) : project;
+  return changed;
+}
+
+// The parts on the other builds take the facts (ref, value, colour, pin names) the same parts have
+// on build `from`: after a change made there, so a part is one part on all of them. For programs that
+// change a layout as a file (the editor keeps its builds in step as it goes).
+export function withTwinsInStep(project: ProjectFile, from: LayoutKind): ProjectFile {
+  if (!hasLayout(project, from)) return project;
+  const source = placedEntries(layoutEntries(project, from));
+  let result = project;
+  for (const kind of LAYOUT_KINDS) {
+    if (kind === from || !hasLayout(project, kind)) continue;
+    const target = structuredClone(layoutEntries(project, kind));
+    if (takeFacts(target, source)) result = withLayout(result, kind, target);
+  }
+  return result;
 }

@@ -12,6 +12,7 @@ import {CameraRig, CameraView} from "./camera-rig";
 import {BOARD_BOTTOM_Y, PITCH} from "./scene-kit";
 import {LiveCircuitLayer} from "./live-circuit";
 import {exportGlb} from "./export-model";
+import {isDrilledBoard} from "../project-file/board-kinds";
 
 // The 3D board the editor edits on (src/features/board-3d/): the board model kept up to date with
 // each change (board-model.ts), the editor's marks over it (board-marks.ts), a camera the editor
@@ -134,11 +135,11 @@ export class BoardEditor3d {
   /** Shows `project` with the editor's `marks` over it, `labels` over its parts and `pins`' names
    *  by them. */
   show(project: ProjectFile, marks: BoardMarks, labels: BoardLabel[] = [], pins: PinLabel[] = []) {
-    const changed = this.model.update(project, marks.seeThrough);
+    const changed = this.model.update(project, marks.seeThrough, marks.pcbBuild?.design, marks.pcbBuild?.fittedVias);
     const board = project.board;
     // Boards with margins carry their own printed labels, and so do breadboards. Bare grids use
     // the external guides.
-    const external = board.type !== "breadboard" && boardAppearance(board).silk !== "none" && !boardSizeMm(board).bordered;
+    const external = isDrilledBoard(board) && boardAppearance(board).silk !== "none" && !boardSizeMm(board).bordered;
     this.marks.setHoleLabels(external ? board : undefined);
     const sizeKey = this.model.frame.sizeKey;
     if (sizeKey !== this.sizeKey) {
@@ -202,7 +203,7 @@ export class BoardEditor3d {
     // surface-mount parts are hidden under it.
     const fromBelow = this.fromBelow;
     for (const target of this.model.pickTargets()) {
-      if (target.item.kind === "part" && fromBelow !== !!target.bottom) continue;
+      if (target.bottom !== undefined && fromBelow !== target.bottom) continue;
       if (!ray.intersectsBox(target.bounds)) continue;
       const hits = this.raycaster.intersectObject(target.object, true).filter(hit => !hit.object.userData.mark);
       const first = target.glass ? hits.find(hit => this.catchesClick(hit, target.bounds)) : hits[0];
@@ -354,7 +355,7 @@ export class BoardEditor3d {
 
   /** A part's or wire's model (for a test or a look). */
   objectOf(item: ModelItem): Object3D | undefined {
-    return item.kind === "part" ? this.model.partObject(item.ref) : this.model.wireObject(item.index);
+    return item.kind === "part" ? this.model.partObject(item.ref) : this.model.routeObject(item.index);
   }
 
   dispose() {

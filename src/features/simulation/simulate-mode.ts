@@ -1,5 +1,7 @@
 import {confirmSimulation} from "../../simulation-notice";
 import {BuildState} from "../../state/BuildState";
+import {LayoutState} from "../../state/LayoutState";
+import {WorkspaceState} from "../../state/WorkspaceState";
 import {ProjectState} from "../../state/ProjectState";
 import {reportUsage} from "../analytics";
 import {tell} from "../ask-dialog";
@@ -26,7 +28,14 @@ const load = () => loading ??= import("./simulation-run").catch((err: unknown) =
   throw err;
 });
 
+// Whether there's a circuit to run on the side in front: the schematic's, or a build's that's simulated. A PCB's
+// copper isn't yet (simulationSourceFor() in src/simulation/), so with it in front Simulate is off.
+export function canSimulateHere(front: string = WorkspaceState.focus, build: string = LayoutState.active): boolean {
+  return front === "schematic" || build !== "pcb";
+}
+
 export function setSimulating(on: boolean) {
+  if (on && !canSimulateHere()) return;
   if (SimulationState.on === on) return;
   if (on && BuildState.on) setBuildMode(false);
   SimulationState.on = on;
@@ -55,6 +64,7 @@ export function simulationFailed(error: unknown) {
 }
 
 export async function toggleSimulation() {
+  if (!SimulationState.on && !canSimulateHere()) return;
   if (SimulationState.on) setSimulating(false);
   else if (await confirmSimulation()) setSimulating(true);
 }
@@ -120,7 +130,7 @@ export function trackSimulation() {
   }
   // Building it, the board's shown at one step after another: there's no circuit to run on it.
   subscribeEditor(() => {
-    if (SimulationState.on && BuildState.on) setSimulating(false);
+    if (SimulationState.on && (BuildState.on || !canSimulateHere())) setSimulating(false);
   });
   onProjectChange(() => {
     if (!SimulationState.on || settingsOf === ProjectState.current?.id) return;

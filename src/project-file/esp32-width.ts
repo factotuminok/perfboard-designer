@@ -3,7 +3,7 @@ import {getIcDefinition} from "../parts/ic-definitions";
 import {icPins} from "../parts/part-geometry";
 import {checkBoard} from "./board-checks";
 import type {GridPos} from "./grid";
-import {layoutProject, LAYOUT_KINDS, withLayout} from "./layouts";
+import {hasLayout, layoutProject, LAYOUT_KINDS, withLayout} from "./layouts";
 import {computeNets, Netlist} from "./nets";
 import {partPins} from "./pin-positions";
 import {pluggedParts} from "./plugged-parts";
@@ -67,7 +67,7 @@ export function resolveEsp32Width(project: ProjectFile, id: string, columns: 10 
   if (!def) return undefined;
   let result = project;
   for (const kind of LAYOUT_KINDS) {
-    if (kind === "breadboard" && !project.breadboard) continue;
+    if (!hasLayout(project, kind)) continue;
     const layout = layoutProject(result, kind);
     const ic = layout.placedIcs.find(part => part.instanceId === id);
     if (!ic) continue;

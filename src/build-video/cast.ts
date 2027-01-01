@@ -87,6 +87,8 @@ export class Cast {
       const {item} = arrival;
       if (item.kind === "part") parts.set(item.ref, this.dropIn(arrival, model.partObject(item.ref), model.partIsUnder(item.ref) || item.mounting === "bottom"));
       else if (item.kind === "chip") parts.set(`chip:${item.ref}`, this.dropIn(arrival, this.pluggedBody(item.ref, !!item.into), false));
+      else if (item.kind === "etch") this.players.push(this.etch(arrival));
+      else if (item.kind === "via") parts.set(item.key, this.dropIn(arrival, model.viaObject(item.at), false));
       else if (item.kind === "wire") {
         const wire = project.wires[item.index], jumper = wires.get(item.index);
         if (isSolderPath(wire)) {
@@ -175,6 +177,30 @@ export class Cast {
       if (!run.visible) return;
       run.geometry.dispose();
       run.geometry = tubeGeometry([startOf(line, so)], radius, 12).scale(1, flat, 1);
+    });
+  }
+
+  // A PCB's copper comes up on the blank as it's etched: all of it together, from nothing to solid.
+  private etch({from, lands}: Arrival): Player {
+    const copper = this.model.copperObject();
+    if (!copper) return () => undefined;
+    const materials = new Set<MeshStandardMaterial>();
+    copper.traverse(child => {
+      const {material} = child as Mesh;
+      if (material instanceof MeshStandardMaterial) materials.add(material);
+    });
+    copper.visible = false;
+    return this.until(lands, t => {
+      copper.visible = t >= from;
+      const so = smooth(share(t, from, lands));
+      for (const material of materials) {
+        const fading = so < 1;
+        if (material.transparent !== fading) {
+          material.transparent = fading;
+          material.needsUpdate = true;
+        }
+        material.opacity = so;
+      }
     });
   }
 

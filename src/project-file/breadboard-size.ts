@@ -6,6 +6,7 @@ import {
 } from "./breadboard";
 import {isInWorkspace, isOnBoard, offBoardSpace} from "./off-board";
 import {partPins} from "./pin-positions";
+import {isBreadboardBoard} from "./board-kinds";
 
 // A breadboard's circuit moved onto breadboards of another size, arrangement or gap, as the editor's
 // Breadboard section and the MCP server do it: each hole to the hole of the same name on the same
@@ -34,7 +35,7 @@ const lettersIn = (arrangement?: readonly string[]) => boardsIn(arrangement).map
 // a board whose letter isn't in it goes, with everything on it. With no arrangement, the first stays.
 export function resizedBreadboard(entries: LayoutEntries, setup: BreadboardSize | BreadboardSetup): ResizedBreadboard {
   const old = entries.board;
-  if (old.type !== "breadboard") throw new Error("Only a breadboard changes size this way.");
+  if (!isBreadboardBoard(old)) throw new Error("Only a breadboard changes size this way.");
   const asked = typeof setup === "string" ? {...old, size: setup} : setup;
   const board = breadboardBoard(asked, offBoardSpace(old));
   const were = lettersIn(old.arrangement);

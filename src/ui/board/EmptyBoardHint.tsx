@@ -20,6 +20,7 @@ import {dismissStartCard, layoutStore, setSheet} from "../layout/layout-store";
 import {SchematicState} from "../../state/SchematicState";
 import {showWorkspace} from "../../features/schematic/workspace";
 import {EmptyBreadboardHint} from "./EmptyBreadboardHint";
+import {EmptyPcbHint} from "../pcb/EmptyPcbHint";
 import {BuildOtherCircuitChoice, ShowConnections} from "./BuildOtherCircuitChoice";
 import {canBuildOtherCircuit} from "../../features/breadboard";
 import {isBoardEmpty} from "../../features/layouts";
@@ -32,7 +33,7 @@ import {isBoardEmpty} from "../../features/layouts";
 // them instead, all at once laid out for you (Auto-place) or by hand, and steps aside while they're placed. It goes once the board has anything on it (a part, a wire or a note),
 // or when put away, until another project is opened.
 
-// The breadboard's card, or the board's.
+// The breadboard's card, the PCB's, or the board's.
 export function EmptyBoardHint() {
   const layout = useEditor(() => LayoutState.active);
   const project = useEditor(() => ProjectState.current?.id);
@@ -42,6 +43,7 @@ export function EmptyBoardHint() {
   if (assembly) return null;
   if (dismissed?.project === project && dismissed?.layouts[layout] === choice) return null;
   const dismiss = () => dismissStartCard(choice);
+  if (layout === "pcb") return <EmptyPcbHint dismiss={dismiss}/>;
   return layout === "breadboard" ? <EmptyBreadboardHint dismiss={dismiss}/> : <EmptySolderedBoardHint dismiss={dismiss}/>;
 }
 

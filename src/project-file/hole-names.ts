@@ -2,6 +2,7 @@ import {GridPos} from "./grid";
 import {panelAt, localHole} from "./panels";
 import type {Panel, BoardType, SavedBoard, SavedHoleNames} from "./project-file";
 import {breadboardColumnLabel, breadboardHoleName, breadboardRowLabel, BreadboardSetup} from "./breadboard";
+import {isBreadboardType} from "./board-kinds";
 
 // A hole's name as printed round a real board's edge, for people: "A1" for the top-left hole of a
 // board named the usual way (rows lettered from A at the top, columns numbered from 1 at the left),
@@ -17,7 +18,7 @@ import {breadboardColumnLabel, breadboardHoleName, breadboardRowLabel, Breadboar
 export type NamedBoard = Pick<SavedBoard, "cols" | "rows" | "holeNames"> & {type?: BoardType; panels?: Panel[]} & Partial<BreadboardSetup>;
 
 const breadboardOf = ({type, size, arrangement, gap}: NamedBoard): BreadboardSetup | undefined =>
-  type === "breadboard" && size ? {size, arrangement, gap} : undefined;
+  isBreadboardType(type) && size ? {size, arrangement, gap} : undefined;
 
 // The highest first label a board may give (9999, or "NTP" lettered): far past any real board's.
 export const MAX_FIRST_LABEL = 9999;

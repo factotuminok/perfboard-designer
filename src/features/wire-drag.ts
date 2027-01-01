@@ -1,4 +1,5 @@
 import {IDot} from "../interfaces/dot.interface";
+import {BoardState} from "../state/BoardState";
 import {DotState} from "../state/DotState";
 import {GridConfig} from "../state/GridConfig";
 import {PartState} from "../state/PartState";
@@ -41,8 +42,9 @@ export function wireDragStartDot(x: number, y: number, finger: boolean): IDot | 
   const dot = DotState.hoverDot;
   if (!dot) return undefined;
   if (!finger && Math.hypot(x - dot.x, y - dot.y) > MOUSE_GRAB_RADIUS) return undefined;
-  // A solder path stays on the board; a breadboard's wire starts in a hole (where there's room).
-  if (tool === "solder" && dot.offBoard) return undefined;
+  // A solder path stays on the board, and a trace starts on a hole (its ends may lie between holes, but a drag
+  // is from one hole to another); a breadboard's wire starts in a hole (where there's room).
+  if (tool === "solder" && (dot.offBoard || (BoardState.isPcb && dot.noHole))) return undefined;
   if (wireEndRefusal(dot)) return undefined;
   // In Select mode a part's body is picked up to move it; its pins are wired from.
   if (tool === "select" && findPartAt(x, y) && !isPinHole(dot)) return undefined;
@@ -79,9 +81,11 @@ export function setWireDragStraight(on: boolean) {
   straight = on;
 }
 
-// What the drag draws: a solder path with the solder path tool armed, else a jumper wire.
+// What the drag draws: a solder path with the solder path tool armed, else a jumper wire. On a PCB the
+// solder path tool is the trace tool, and Select mode draws traces too (links are the wire tool's).
 export function wireDragKind(): RouteTool["kind"] {
-  return ToolState.active.kind === "solder" ? "solder" : "wire";
+  const {kind} = ToolState.active;
+  return kind === "solder" || (BoardState.isPcb && kind === "select") ? "solder" : "wire";
 }
 
 // The holes the dragged wire would run through to `to`: its start, its bend (if it needs one) and

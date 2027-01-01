@@ -1,4 +1,4 @@
-import {comparePins, GridPos, Netlist, NetPin, pinName, ProjectFile, WireLayout} from "./editor";
+import {comparePins, GridPos, isPcbBoard, Netlist, NetPin, pinName, ProjectFile, WireLayout} from "./editor";
 import {holeKey, placeOf, wireName} from "./text";
 
 // The board's nets and wire crossings as get_nets reports them: pins by the names agents write
@@ -25,7 +25,7 @@ export function holeContents(project: ProjectFile, netlist: Netlist): (at: reado
 
 export interface NetsReport {
   // Nets joining two or more pins.
-  nets: {name?: string; pins: string[]; wires: number[]}[];
+  nets: {name?: string; pins: string[]; wires: number[]; vias?: GridPos[]}[];
   // Pins on no net with another pin.
   unconnected: string[];
   // Wires on no net of two or more pins: they connect nothing.
@@ -39,6 +39,7 @@ export interface NetsReport {
 
 export function netsReport(project: ProjectFile, netlist: Netlist, layout: WireLayout, wireIndex: WireIndex): NetsReport {
   const inHole = holeContents(project, netlist);
+  const {board} = project;
   // A hop on one of the wire's own bends (its via) rather than along a straight stretch.
   const bendsAt = (hop: {wire: number; at: readonly number[]}) =>
     (project.wires[hop.wire].via ?? []).some(corner => holeKey(corner) === holeKey(hop.at));
@@ -49,7 +50,11 @@ export function netsReport(project: ProjectFile, netlist: Netlist, layout: WireL
   const connected = netlist.nets.filter(net => net.pins.length > 1);
   const stray = netlist.nets.filter(net => net.pins.length < 2).flatMap(net => net.wires).map(wireIndex).sort((a, b) => a - b);
   return {
-    nets: connected.map(net => ({...(net.name ? {name: net.name} : {}), pins: net.pins.map(pinName), wires: net.wires.map(wireIndex)})),
+    nets: connected.map(net => ({
+      ...(net.name ? {name: net.name} : {}), pins: net.pins.map(pinName), wires: net.wires.map(wireIndex),
+      // A PCB's vias that join this net's copper, by their place.
+      ...(net.vias?.length && isPcbBoard(board) ? {vias: net.vias.map(i => board.vias[i])} : {}),
+    })),
     unconnected: netlist.nets.filter(net => net.pins.length === 1).map(net => net.pins[0]).sort(comparePins).map(pinName),
     ...(stray.length ? {strayWires: stray} : {}),
     junctions: layout.junctions.map(at => ({at: placeOf(project.board, at), joins: names(at)})),

@@ -18,10 +18,11 @@ import {AutorouteState} from "../state/AutorouteState";
 import {AutoplaceState} from "../state/AutoplaceState";
 import {GridConfig} from "../state/GridConfig";
 import {HeldLayout, LayoutContents, LayoutState} from "../state/LayoutState";
-import type {LayoutEntries, LayoutKind} from "../project-file/layouts";
+import {emptyLayoutEntries, hasLayout, LAYOUT_KINDS, type LayoutEntries, type LayoutKind, layoutEntries, layoutNameFor} from "../project-file/layouts";
+import type {ProjectFile} from "../project-file/project-file";
 import {GridPos, gridToPx, toGridPos} from "../project-file/grid";
 import {offBoardSpace} from "../project-file/off-board";
-import {breadboardBoard, BreadboardSize, DEFAULT_BREADBOARD_SIZE} from "../project-file/breadboard";
+import {DEFAULT_BREADBOARD_SIZE} from "../project-file/breadboard";
 import {makeDotGrid} from "./project/resize-grid";
 import {dotPositionKey} from "./dot-lookup";
 import {lineFromWire, partFromEntry} from "./project/board-entries";
@@ -33,28 +34,31 @@ import {requestRedraw} from "./redraw-request";
 import {applyPartFacts, factsFor, partFacts, sameFacts} from "./part-facts";
 import {reportUsage} from "./analytics";
 import {onRedraw} from "./draw-canvas";
+import {isBreadboardBoard, isDrilledBoard, isPcbBoard} from "../project-file/board-kinds";
 
-// The project's two layouts in the editor: its board (a perfboard or stripboard) and its breadboard
-// (src/project-file/layouts.ts), the same circuit built two ways. One is edited at a time: its
-// board, holes, wires and parts are spread over the editor's state (BoardState, Canvas, DotState,
-// LineState, PartState) as they've always been, so every tool, the drawing, the nets and the checks
-// work on whichever it is without knowing there's another; the other waits in LayoutState.held, as
-// the same live objects, so the undo history still holds when it's back. Switching keeps the
-// selected parts selected (the same parts, by identity) and each layout's own zoom and scroll.
+// The project's layouts in the editor: its board (a perfboard or stripboard), its breadboard and
+// any other build in src/project-file/layouts.ts's list, the same circuit built several ways. One is
+// edited at a time: its board, holes, wires and parts are spread over the editor's state (BoardState,
+// Canvas, DotState, LineState, PartState) as they've always been, so every tool, the drawing, the nets
+// and the checks work on whichever it is without knowing there are others; the others wait in
+// LayoutState.held, as the same live objects, so the undo history still holds when one is back.
+// Switching keeps the selected parts selected (the same parts, by identity) and each layout's own zoom
+// and scroll.
 //
-// A part on both is one part: its ref, value, colour and pin names, changed on the layout being
-// edited, follow on the other (syncHeldParts()), and a part placed on either gets a ref no part on
-// the other has (projectRefsBesides()).
+// A part on several is one part: its ref, value, colour and pin names, changed on the layout being
+// edited, follow on the others (syncHeldParts()), and a part placed on any gets a ref no part on
+// the others has (projectRefsBesides()).
 
 const STORAGE_KEY = "layout";
 
 // Whether the layout open has nothing on it: no part, wire or note.
 export const isBoardEmpty = () => !PartState.parts.length && !LineState.lines.length && !DotState.dots.some(dot => dot.description);
 
-// The layout to open projects on: the one shown last.
+// The layout to open projects on: the one shown last, if it's still a build there is.
 export function rememberedLayout(): LayoutKind {
   try {
-    return localStorage.getItem(STORAGE_KEY) === "breadboard" ? "breadboard" : "board";
+    const kind = localStorage.getItem(STORAGE_KEY);
+    return LAYOUT_KINDS.find(known => known === kind) ?? "board";
   } catch {
     return "board";
   }
@@ -73,8 +77,8 @@ function rememberLayout(kind: LayoutKind) {
 export function layoutFromEntries(entries: LayoutEntries): LayoutContents {
   const {board} = entries;
   const space = offBoardSpace(board);
-  const breadboard = board.type === "breadboard" ? board : {size: DEFAULT_BREADBOARD_SIZE};
-  const dots = makeDotGrid(board.cols, board.rows, undefined, space, board.type === "breadboard" ? board : undefined);
+  const breadboard = isBreadboardBoard(board) ? board : {size: DEFAULT_BREADBOARD_SIZE};
+  const dots = makeDotGrid(board.cols, board.rows, undefined, space, isBreadboardBoard(board) ? board : undefined);
   const index = new Map<string, IDot>();
   for (const dot of dots) index.set(dotPositionKey(dot.x, dot.y), dot);
   const dotAt = ([col, row]: GridPos): IDot => index.get(dotPositionKey(gridToPx(col), gridToPx(row))) as IDot;
@@ -93,12 +97,13 @@ export function layoutFromEntries(entries: LayoutEntries): LayoutContents {
     setup: {
       ...(board.panels ? {panels: board.panels} : {}),
       type: board.type, strips: board.type === "stripboard" ? board.strips : "horizontal",
-      appearances: board.type !== "breadboard" && board.appearance
+      appearances: isDrilledBoard(board) && board.appearance
         ? {...DEFAULT_APPEARANCES, [board.type]: board.appearance} : DEFAULT_APPEARANCES,
+      ...(isPcbBoard(board) ? {pcb: {layers: board.layers, rules: {...board.rules}, plated: board.plated, vias: board.vias.map((via): GridPos => [...via])}} : {}),
     },
     breadboard,
     offBoardSpace: space,
-    ...(board.type !== "breadboard" && board.holeNames ? {holeNames: board.holeNames} : {}),
+    ...(isDrilledBoard(board) && board.holeNames ? {holeNames: board.holeNames} : {}),
     gridWidth: board.cols * GridConfig.dotSpace,
     gridHeight: board.rows * GridConfig.dotSpace,
     dots,
@@ -107,9 +112,16 @@ export function layoutFromEntries(entries: LayoutEntries): LayoutContents {
   };
 }
 
-// An empty breadboard, for a project that's never had one.
-export function emptyBreadboardLayout(size: BreadboardSize = DEFAULT_BREADBOARD_SIZE): LayoutContents {
-  return layoutFromEntries({board: breadboardBoard(size), pads: [], wires: [], placedIcs: [], placedStandardComponents: [], placedAdvancedComponents: []});
+// An empty layout of a build, for a project that's never had one (a breadboard, the first time).
+export function emptyLayout(kind: LayoutKind): LayoutContents {
+  return layoutFromEntries(emptyLayoutEntries(kind));
+}
+
+// The live layouts of the builds a project file holds, for openLayouts().
+export function layoutsFromProject(project: ProjectFile): Partial<Record<LayoutKind, LayoutContents>> {
+  const layouts: Partial<Record<LayoutKind, LayoutContents>> = {};
+  for (const kind of LAYOUT_KINDS) if (hasLayout(project, kind)) layouts[kind] = layoutFromEntries(layoutEntries(project, kind));
+  return layouts;
 }
 
 // Makes `layout` the one being edited, as it is: no history recorded or cleared, nothing redrawn.
@@ -136,7 +148,7 @@ export function replaceLayout(layout: LayoutContents, record = true) {
   const change = {type: "set", kind: "layout", from: activeLayout(), to: layout} as const;
   if (record) HistoryState.record(change);
   putLayout(layout);
-  if (layout.setup.type !== "breadboard" && AutoplaceState.destinations.size) {
+  if (isDrilledBoard(layout.setup) && AutoplaceState.destinations.size) {
     const letters = new Set(layout.setup.panels?.map(p => p.id));
     AutoplaceState.destinations = new Map([...AutoplaceState.destinations].filter(([, id]) => letters.has(id)));
   }
@@ -146,20 +158,20 @@ export function replaceLayout(layout: LayoutContents, record = true) {
   return change;
 }
 
-// Opening a project also resets any view specific to the previous layout.
-export function openLayouts(board: LayoutContents, breadboard: LayoutContents | undefined, kind: LayoutKind) {
+// Opening a project also resets any view specific to the previous layouts: `kind` is opened, the rest
+// (those the project has) wait.
+export function openLayouts(layouts: Partial<Record<LayoutKind, LayoutContents>>, kind: LayoutKind) {
   LayoutState.active = kind;
-  if (kind === "breadboard") {
-    putLayout(breadboard ?? emptyBreadboardLayout());
-    LayoutState.held = board;
-  } else {
-    putLayout(board);
-    LayoutState.held = breadboard;
+  putLayout(layouts[kind] ?? emptyLayout(kind));
+  LayoutState.held = new Map();
+  for (const other of LAYOUT_KINDS) {
+    const layout = layouts[other];
+    if (other !== kind && layout) LayoutState.held.set(other, layout);
   }
   for (const listener of switchListeners) listener(kind);
 }
 
-// The layout waiting while the other one is edited, captured with where it was looked at.
+// The layout being edited, to wait while another is edited, captured with where it was looked at.
 function heldFromActive(): HeldLayout {
   const viewport = Canvas.isAttached ? Canvas.viewport : undefined;
   return {
@@ -176,7 +188,7 @@ export function onLayoutSwitch(listener: (kind: LayoutKind) => void) {
   switchListeners.push(listener);
 }
 
-// Edits the other layout: the board or the breadboard (an empty one, the first time). The selected
+// Edits another layout: the board, the breadboard, ... (an empty one, the first time). The selected
 // parts stay selected where they're on it too; placing a part or drawing a wire is put down, the
 // pointer's marks cleared. Each layout keeps its own zoom and scroll; one never seen before is
 // fitted to the screen.
@@ -185,8 +197,9 @@ export function switchLayout(kind: LayoutKind) {
   const selected = new Set(SelectionState.parts.map(part => part.instanceId));
   resetInteraction();
   const leaving = heldFromActive();
-  const coming: HeldLayout = LayoutState.held ?? emptyBreadboardLayout();
-  LayoutState.held = leaving;
+  const coming: HeldLayout = LayoutState.held.get(kind) ?? emptyLayout(kind);
+  LayoutState.held.delete(kind);
+  LayoutState.held.set(LayoutState.active, leaving);
   LayoutState.active = kind;
   putLayout(coming);
   NetHighlightState.current = undefined;
@@ -220,9 +233,20 @@ function restoreView(view: HeldLayout["view"]) {
   });
 }
 
-// The parts on the layout not being edited.
+// The layouts not being edited, in the list's order (not the order they were switched away from).
+function heldLayouts(): HeldLayout[] {
+  return LAYOUT_KINDS.flatMap(kind => LayoutState.held.get(kind) ?? []);
+}
+
+// The parts on the layouts not being edited, in the list's order. With one other layout, its own list.
 export function heldParts(): Part[] {
-  return LayoutState.held?.parts ?? [];
+  const layouts = heldLayouts();
+  return layouts.length === 1 ? layouts[0].parts : layouts.flatMap(layout => layout.parts);
+}
+
+// How many parts a build has, open or not.
+export function layoutPartCount(kind: LayoutKind): number {
+  return (kind === LayoutState.active ? PartState.parts : LayoutState.held.get(kind)?.parts)?.length ?? 0;
 }
 
 // Prefer the active instance when a part is mounted on both layouts.
@@ -230,48 +254,49 @@ export function mountedPart(id: string): Part | undefined {
   return PartState.parts.find(part => part.instanceId === id) ?? heldParts().find(part => part.instanceId === id);
 }
 
-// A part's twin: the same part (its identity) on the other layout, if it's there too.
-export function twinOf(part: Part): Part | undefined {
+// A part's twins: the same part (its identity) on the other layouts, where it's there too.
+export function twinsOf(part: Part): Part[] {
   const active = PartState.parts.includes(part);
-  const others = active ? heldParts() : PartState.parts;
-  return others.find(other => other.instanceId === part.instanceId && other.kind === part.kind);
+  const others = active ? heldParts() : [...PartState.parts, ...heldParts().filter(other => other !== part)];
+  return others.filter(other => other.instanceId === part.instanceId && other.kind === part.kind);
 }
 
-// The refs taken anywhere in the project but by part `id` itself: the parts on both layouts.
+// The refs taken anywhere in the project but by part `id` itself: the parts on every layout.
 export function projectRefsBesides(id?: string): string[] {
   return [...PartState.parts, ...heldParts()].filter(part => part.instanceId !== id).map(part => part.ref);
 }
 
-// The parts on the layout waiting take the facts their twins have on the one being edited: a ref,
+// The parts on the layouts waiting take the facts their twins have on the one being edited: a ref,
 // value, colour or pin names changed here. Nothing recorded: the change made here was (or isn't
 // undone), and undoing it puts both back (undo-redo.ts). Returns whether anything changed.
 export function syncHeldParts(): boolean {
-  const held = heldParts();
-  if (!held.length) return false;
-  const here = new Map(PartState.parts.map(part => [part.instanceId, part]));
+  if (!LayoutState.held.size) return false;
+  let here: Map<string | undefined, Part> | undefined;
   let changed = false;
-  for (const twin of held) {
-    const part = here.get(twin.instanceId);
-    if (!part || part.kind !== twin.kind) continue;
-    // As the twin takes them: its own package where they're the same part.
-    const facts = factsFor(twin, partFacts(part));
-    if (sameFacts(partFacts(twin), facts)) continue;
-    applyPartFacts(twin, facts);
-    changed = true;
+  for (const kind of LAYOUT_KINDS) {
+    for (const twin of LayoutState.held.get(kind)?.parts ?? []) {
+      here ??= new Map(PartState.parts.map(part => [part.instanceId, part]));
+      const part = here.get(twin.instanceId);
+      if (!part || part.kind !== twin.kind) continue;
+      // As the twin takes them: its own package where they're the same part.
+      const facts = factsFor(twin, partFacts(part));
+      if (sameFacts(partFacts(twin), facts)) continue;
+      applyPartFacts(twin, facts);
+      changed = true;
+    }
   }
   return changed;
 }
 
-// What a layout is called: "breadboard", or the board's kind, "perfboard" or "stripboard".
+// What a layout is called, as its entry in the list says: "breadboard", or the board's own, "perfboard" or "stripboard".
 export function layoutName(kind: LayoutKind): string {
-  if (kind === "breadboard") return "breadboard";
-  return projectBoardLayout().setup.type === "stripboard" ? "stripboard" : "perfboard";
+  return layoutNameFor(kind, projectBoardLayout().setup);
 }
 
 // The layout being edited's name ("breadboard", "perfboard"), for words that say where things are.
 export const activeLayoutName = () => layoutName(LayoutState.active);
 
-// From the editor's start: after every change (each ends in a redraw), the other layout's parts
+// From the editor's start: after every change (each ends in a redraw), the other layouts' parts
 // in step with this one's.
 export function trackLayouts() {
   onRedraw(() => {
@@ -281,5 +306,5 @@ export function trackLayouts() {
 
 // The project's own board (its perfboard or stripboard), whichever layout is being edited.
 export function projectBoardLayout(): LayoutContents {
-  return LayoutState.active === "board" || !LayoutState.held ? activeLayout() : LayoutState.held;
+  return LayoutState.active === "board" ? activeLayout() : LayoutState.held.get("board") ?? activeLayout();
 }

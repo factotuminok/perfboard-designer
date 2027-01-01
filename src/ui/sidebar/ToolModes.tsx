@@ -5,6 +5,7 @@ import {SeeThroughState} from "../../state/SeeThroughState";
 import {ViewState} from "../../state/ViewState";
 import {toggleSeeThroughAll} from "../../features/see-through";
 import {setActiveTool} from "../../features/active-tool";
+import {toggleViaTool} from "../../features/pcb";
 import {Icon, IconName} from "../components/Icon";
 import {useEditor} from "../hooks/use-editor";
 import {cx} from "../lib/class-names";
@@ -25,6 +26,8 @@ export function ToolModes() {
   const stripboard = useEditor(() => BoardState.hasStrips);
   const seeThrough = useEditor(() => SeeThroughState.all);
   const locked = useEditor(() => ViewState.solderSide || BuildState.on);
+  const twoSided = useEditor(() => BoardState.isPcb && BoardState.setup.pcb?.layers === 2);
+  const viaArmed = useEditor(() => ToolState.active.kind === "via");
   return (
     <div className="tool-modes" id="toolModeSelector">
       {MODES.map(({mode, icon, label, title}) => (
@@ -34,6 +37,11 @@ export function ToolModes() {
           <span>{label}</span>
         </button>
       ))}
+      <button className={cx("tool-mode-btn", viaArmed && "active-mode")} hidden={!twoSided} onClick={toggleViaTool}
+        title="Via: a hole that joins the top and bottom copper">
+        <Icon name="via" className="tool-icon"/>
+        <span>Via</span>
+      </button>
       <button className={cx("tool-mode-btn", seeThrough && "active-mode")} aria-pressed={seeThrough} hidden={locked} onClick={toggleSeeThroughAll}
         title="See through chips and modules, to work on what's under them">
         <Icon name="see-through" className="tool-icon"/>

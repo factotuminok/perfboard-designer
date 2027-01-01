@@ -1,4 +1,4 @@
-import {toggleSimulation} from "../../features/simulation/simulate-mode";
+import {canSimulateHere, toggleSimulation} from "../../features/simulation/simulate-mode";
 import {SimulationState} from "../../features/simulation/simulation-state";
 import {Icon} from "../components/Icon";
 import {useEditor} from "../hooks/use-editor";
@@ -9,6 +9,8 @@ import "./simulate-button.css";
 // whichever shows, and stops it again.
 export function SimulateButton() {
   const on = useEditor(() => SimulationState.on);
+  const possible = useEditor(() => canSimulateHere());
+  if (!possible) return null;
   return (
     <button type="button" id="simulateBtn" className={cx("simulate-btn", on && "is-on")} aria-pressed={on}
       title={on ? "Stop the circuit (O)" : "Simulate: run the circuit here, as it's drawn or wired (O)"} onClick={toggleSimulation}>

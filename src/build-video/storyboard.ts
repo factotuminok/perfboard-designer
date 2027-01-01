@@ -10,7 +10,7 @@ import {DEFAULT_VIDEO_OPTIONS, type VideoLength, type VideoOptions} from "./opti
 // coming on, and the card at the end. Times are in seconds from the start. How any of it looks is the
 // film's (film.ts) and the titles' (titles.ts).
 
-/** One thing going on the board: a part, a chip into its socket, a wire run, a strip cut. */
+/** One thing going on the board: a part, a chip into its socket, a wire run, a strip cut, a PCB etched, a via's wire. */
 export interface Arrival {
   item: Exclude<BuildItem, {kind: "test"}>;
   // From when it's seen, and when it's in place.
@@ -86,11 +86,11 @@ const PACES: Record<VideoLength, Pace> = {
 const MOST_DIVES = 2;
 
 // How much of the building's time each thing takes, beside a part.
-const SHARES: Record<Arrival["item"]["kind"], number> = {part: 1, chip: 1.6, wire: 0.85, cut: 0.6};
+const SHARES: Record<Arrival["item"]["kind"], number> = {part: 1, chip: 1.6, wire: 0.85, cut: 0.6, etch: 1.4, via: 0.5};
 // What a step takes beside its things.
 const STEP_SHARE = 0.8;
 // How long each is on its way.
-const TRAVELS: Record<Arrival["item"]["kind"], number> = {part: 0.62, chip: 0.8, wire: 0.75, cut: 0.42};
+const TRAVELS: Record<Arrival["item"]["kind"], number> = {part: 0.62, chip: 0.8, wire: 0.75, cut: 0.42, etch: 1.1, via: 0.5};
 
 /** Whether there's anything on the board to film. */
 export const canFilm = (project: ProjectFile) => hasLayoutItems({...project, pads: []}) || panelCuts(project.board).length > 0;

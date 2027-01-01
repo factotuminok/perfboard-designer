@@ -8,7 +8,7 @@ export type {NoFirmware, SimulationPrograms} from "./models/programs";
 export type {SerialOutput} from "./models/serial-text";
 export {quantity} from "./models/values";
 export type {SimNet, SimNetlist, SimPart, SimPin, SimPlace, SimulationSource} from "./netlist/netlist";
-export {simulationNetlist, simulationSources} from "./netlist/netlist";
+export {simulationNetlist, simulationSourceFor, simulationSources} from "./netlist/netlist";
 export {type Behaviour, isAlike} from "./run/behaviour";
 export type {RunNotice, Stop} from "./run/bench-run";
 export {compareSources, type Comparison, type Done, type Effect, isWiredAlike} from "./run/compare";

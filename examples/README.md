@@ -23,6 +23,7 @@ The red LED flashes about once a second on a 9 V supply.
 | --- | --- |
 | [Perfboard and breadboard](perfboard-555-blinker.json) | Open **Side by side** and select the TIMING net. Follow the connection from pins 2 and 6 on the schematic to the board. Switch to **Breadboard** to see how the jumpers make the same connection. |
 | [Stripboard](stripboard-555-blinker.json) | Switch to **Solder side** to locate the six cuts. Four of them separate the two rows of timer pins. |
+| [PCB](pcb-555-blinker.json) | The perfboard example with an etched PCB as well, one-sided for a home etch (16 mil traces, bare holes). Switch to **PCB**, open **File → Print Etch Pattern…** or **File → Export Fabrication Files (Gerber)…**, and look at the result in **File → Fabrication Preview…**. |
 | [KiCad project](kicad/555-blinker) | Open the schematic in KiCad or import the [netlist](kicad/555-blinker/555-blinker.net) to try your own layout. |
 
 The [build guide](https://perfboarddesigner.com/learn/555-led-blinker/) covers the parts list, assembly and testing.

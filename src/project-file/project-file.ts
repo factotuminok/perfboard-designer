@@ -7,11 +7,16 @@ import type {SavedProgram} from "./programs";
 import type {CircuitRequirements} from "./requirements";
 import type {SavedSchematic} from "./schematic/schematic-file";
 import {hasOffBoardItems} from "./off-board";
+import {layoutsOf} from "./layout-list";
 import type {BreadboardSetup} from "./breadboard";
+import {isBreadboardBoard, isPcbBoard} from "./board-kinds";
+import type {PcbRules} from "./pcb/rules";
 
-// The project file format, version 21. Positions are grid [column, row] pairs counted from the
+// The project file format, version 22. Positions are grid [column, row] pairs counted from the
 // top-left hole (column = left to right, row = top to bottom), not pixels, and only holes with a
 // note are listed. Older files are still read, see read-project-file.ts:
+// - version 21: no PCB as a file of its own. Version 22 allows a file whose own board is a PCB (`type:
+//   "pcb"`: a layout's file, layouts.ts), and every PCB field below.
 // - version 20: whole-hole bends only. Version 21 allows half steps on jumpers.
 // - version 19: the same as 20, without microcontroller sketches.
 // - version 18: one soldered board.
@@ -35,9 +40,26 @@ import type {BreadboardSetup} from "./breadboard";
 // - version 3: the same as 4, minus bent wires (a wire's `via`).
 // - version 2: the same as 3, minus the board type (always a perfboard) and part refs.
 // - version 1 (no `version` field): pixel coordinates, every hole listed, the whole IC catalog.
-export const PROJECT_FILE_VERSION = 21;
+//
+// The PCB (version 22, the etched circuit board: SavedPcb, SavedPcbLayout). Everything it adds:
+// - the project's optional `pcb` entry, a layout like the breadboard's (`board`, `pads`, `wires`,
+//   `placedIcs`, `placedStandardComponents`, `placedAdvancedComponents`), whose board is a PCB;
+// - a PCB board entry: `type: "pcb"`, `cols`, `rows`, `layers` (1: copper on the solder side only; 2:
+//   both sides), `rules` (mm: `trace`, `narrowTrace`, `clearance`, `padDiameter`, `drill`; the reader
+//   raises a trace or clearance under 8 mil, 0.2032 mm, to it and gives a rule out of range or not a
+//   number its default: pcb/rules.ts), `plated` (true: the holes are plated through, as a board
+//   house makes them; false, or absent: a home etch's bare holes), `vias` (places, on the half grid, where a
+//   top and a bottom trace are joined through the board) and the board's `appearance` (whose `mounting`
+//   drills its mounting holes, never plated), `offBoardSpace` and `holeNames` as a perfboard's;
+// - a wire with `kind: "trace"` (copper: a trace), with its `widthMm` (millimetres, never drawing px), its
+//   `side` (absent: "top"; a "bottom" trace always says so) and its `from`, `to` and `via` on the half
+//   grid (1.27 mm steps), as a jumper's may be from version 21. A solder path still lies on whole holes.
+// A project holding a `pcb` keeps the version its other contents need: older readers skip the field (so
+// `fileVersionFor()` leaves the PCB out of its loops, as layout-list.ts says). Only a file whose own board is a PCB,
+// a layout's file as layoutProject(project, "pcb") makes it, is 22.
+export const PROJECT_FILE_VERSION = 22;
 
-// A file says the oldest version that holds everything in it: 21 with half-grid bends, 20 with sketches, 19 with several soldered boards,
+// A file says the oldest version that holds everything in it: 22 with a PCB as the file's own board, else 21 with half-grid bends, 20 with sketches, 19 with several soldered boards,
 // else 18 with a part whose corrected footprint
 // has its pins in other holes than before (`footprint`), else 17 with several breadboards, else 13
 // with a part or wire off the board, else 9 with a wire on the solder side, else 8 with requirements, else 6 with a
@@ -59,17 +81,22 @@ export const PROJECT_FILE_VERSION = 21;
 // (version 17) do raise it: an older reader would keep only the first one's circuit. A corrected footprint
 // (version 18) raises it only when its pins moved: an older reader would connect the wrong holes. One
 // whose body alone changed connects the same there, so it doesn't.
-export type FileVersion = 3 | 4 | 5 | 6 | 8 | 9 | 13 | 16 | 17 | 18 | 19 | 20 | 21;
+export type FileVersion = 3 | 4 | 5 | 6 | 8 | 9 | 13 | 16 | 17 | 18 | 19 | 20 | 21 | 22;
 
 export function fileVersionFor(
   project: Pick<ProjectFile, "board" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents" | "requirements" | "breadboard" | "programs">,
 ): FileVersion {
+  // The loops below stay over the board and the breadboard only, though the builds are a list
+  // (layouts.ts). A later build, a `pcb`, is left out on purpose: older readers skip its entry, so a
+  // project holding one keeps its version. tests/layouts-list.test.mjs and tests/pcb-format.test.mjs pin it.
+  // A file whose own board is a PCB (a layout's file) is another matter: no older reader knows that board.
+  if (isPcbBoard(project.board)) return 22;
   if ([project, project.breadboard].some(layout => layout?.wires.some(w => w.via?.some(at => !at.every(Number.isInteger))))) return 21;
   if (project.programs?.length) return 20;
   if (project.board.panels) return 19;
   if ([project, project.breadboard].some(layout => layout?.placedAdvancedComponents.some(hasMovedPins))) return 18;
-  if (project.breadboard?.board.arrangement || (project.board.type === "breadboard" && project.board.arrangement)) return 17;
-  if (project.board.type === "breadboard") return 16;
+  if (project.breadboard?.board.arrangement || (isBreadboardBoard(project.board) && project.board.arrangement)) return 17;
+  if (isBreadboardBoard(project.board)) return 16;
   if (hasOffBoardItems(project)) return 13;
   if (project.wires.some(wire => wire.side === "bottom")) return 9;
   if (project.requirements) return 8;
@@ -88,11 +115,14 @@ export type Rotation = 0 | 90 | 180 | 270;
 // A perfboard has a separate copper pad around every hole: nothing is connected until it's wired.
 // A stripboard has long copper strips instead, each connecting a whole line of holes. A breadboard
 // (version 16) is solderless: spring contacts join its holes in fixed strips of five and along its
-// power rails (breadboard.ts). A project's own board is a perfboard or a stripboard; its breadboard
-// is the project's `breadboard`.
-export type BoardType = "perfboard" | "stripboard" | "breadboard";
-// A board parts are soldered on: what a project's own board is.
-export type SolderedBoardType = Exclude<BoardType, "breadboard">;
+// power rails (breadboard.ts). A PCB (version 22) is an etched board: copper traces on one or both sides
+// joining the pads round its holes. A project's own board is a perfboard or a stripboard; its breadboard
+// is the project's `breadboard`, its PCB the project's `pcb`. Only a layout's file (layouts.ts) has a
+// breadboard or a PCB as its own board.
+export type BoardType = "perfboard" | "stripboard" | "breadboard" | "pcb";
+// A board parts are soldered on by hand, a perfboard or a stripboard: what a project's own board is. Not
+// a PCB, which has no strips, cuts or panels and is never a project's own board.
+export type SolderedBoardType = Exclude<BoardType, "breadboard" | "pcb">;
 
 // Which way a stripboard's strips run. "horizontal": every hole in the same row is on one strip.
 // "vertical": every hole in the same column is.
@@ -150,6 +180,32 @@ export interface SavedBreadboard extends BreadboardSetup {
   holeNames?: undefined;
 }
 
+// An etched PCB (version 22), as the project's `pcb` has it: a grid of `cols` by `rows` holes 2.54 mm apart
+// like a perfboard's, with pads only where a pin or a via is, and traces between them. Its holes are named, its
+// size changed and its mounting holes (`appearance.mounting`, always unplated) drilled as a perfboard's are,
+// but it has no strips, cuts or panels. A trace may lie on the half grid (1.27 mm), a via too.
+export interface SavedPcb {
+  panels?: never;
+  type: "pcb";
+  cols: number;
+  rows: number;
+  offBoardSpace?: number;
+  holeNames?: SavedHoleNames;
+  appearance?: BoardAppearance;
+  // The copper sides: 1, the solder side only (so no top trace and no via), or 2. Absent: 2.
+  layers: 1 | 2;
+  // The design rules, in mm, as PcbRules says. Absent: PCB_DEFAULTS.
+  rules: PcbRules;
+  // Whether the holes are plated through (a board house's), so a top trace may reach a pin by its hole
+  // and the pin needs no solder on top. Absent or anything but true: false, a home etch.
+  plated: boolean;
+  // Each place a via joins the two sides: a [col, row] on the board's half grid. Each listed once.
+  vias: GridPos[];
+}
+
+// What a PCB has that a perfboard doesn't: its sides, rules, plating and vias (SavedPcb), as the editor holds them.
+export type PcbSetup = Pick<SavedPcb, "layers" | "rules" | "plated" | "vias">;
+
 // `offBoardSpace` (version 13): how many holes of space the board keeps round it, on every side,
 // for parts that aren't on it (a pot, jack or switch on the case, a battery holder), wired to it.
 // Absent: none. Places there are columns from -offBoardSpace to cols + offBoardSpace - 1 (rows
@@ -157,7 +213,7 @@ export interface SavedBreadboard extends BreadboardSetup {
 // cuts and solder paths stay on the board. Off the board there are no holes and no copper: what's
 // in one place there (a part's pin and the wire ends soldered to it) is joined, and nothing else.
 // A part goes all on the board or all off it. See off-board.ts.
-export type SavedBoard = SavedPerfboard | SavedStripboard | SavedBreadboard;
+export type SavedBoard = SavedPerfboard | SavedStripboard | SavedBreadboard | SavedPcb;
 
 // `holeNames` (version 15): how the board's own printing names its holes, where that isn't the
 // usual way (a piece cut from a bigger board, a board lettered along the top), so the names the
@@ -195,7 +251,10 @@ export interface SavedPad {
 //   so it joins every hole it runs over: its ends, its corners and each hole along the way
 //   (solderPathHoles() in wire-path.ts), and any solder path it touches. A cut hole on a
 //   stripboard has no copper for it to join, so whatever is in one stays unconnected.
-export type WireKind = "jumper" | "solder";
+// - "trace" (version 22, on a PCB only): a copper trace, `widthMm` wide, on `side` of the board. Copper,
+//   so it joins whatever copper it touches on its own side (a pad, a via, another trace), not only the
+//   holes at its ends.
+export type WireKind = "jumper" | "solder" | "trace";
 
 // A wire: a jumper unless `kind` says otherwise.
 export interface SavedWire {
@@ -207,13 +266,17 @@ export interface SavedWire {
   via?: GridPos[];
   // Absent: "jumper". Only solder paths say it.
   kind?: WireKind;
-  // A jumper's insulation colour and thickness (drawing px). A solder path has neither.
+  // A jumper's insulation colour and thickness (drawing px). A solder path has neither, and a trace's
+  // copper is measured in mm (`widthMm`).
   color?: string;
   width?: number;
+  // A trace's width in millimetres (version 22), never less than 8 mil (0.2032 mm). Only traces have it.
+  widthMm?: number;
   // Which face of the board a jumper lies on (version 9). Absent: "top", the component side.
   // A "bottom" jumper is on the solder side: it joins the holes at its ends like any jumper (so a
   // wire or a pin in the same hole is on its net), but never goes over or under a top wire, since
-  // they're on different faces. Only jumpers have it; a solder path is always on the copper side.
+  // they're on different faces. A trace has it too: absent is "top" as for a jumper, and a trace on the
+  // bottom always writes it. A solder path is always on the copper side.
   side?: WireSide;
 }
 
@@ -337,12 +400,17 @@ export interface SavedBuildStep {
 // - {wire}: a wire or solder path, by the holes at its two ends (either way round).
 // - {cut}: a stripboard's cut, by its hole.
 // - {test}: looking the board over and testing it before the chips go in.
+// - {etch} and {via} (a PCB's build order only, version 22): etching and drilling a home-etched board, and a wire
+//   piece through one of its vias, by the via's place (on the half grid). Neither is to do on a board whose
+//   holes are plated (a board house's), so an entry naming them there names nothing.
 export type SavedBuildItem =
   | {part: string; ref?: string}
   | {chip: string; ref?: string}
   | {wire: [GridPos, GridPos]}
   | {cut: GridPos}
-  | {test: true};
+  | {test: true}
+  | {etch: true}
+  | {via: GridPos};
 
 // The circuit built on a solderless breadboard (version 16): its own board, wires and parts, beside
 // the project's board (the perfboard or stripboard it's soldered on) and its schematic. The same
@@ -363,6 +431,24 @@ export interface SavedBreadboardLayout {
   placedAdvancedComponents: SavedAdvancedComponent[];
 }
 
+// The circuit etched on a PCB (version 22): its own board, wires (traces and jumper links) and parts, beside the
+// project's board and its breadboard, as SavedBreadboardLayout is, with the same parts: a part on
+// more than one build has the same `instanceId` and ref, value, colour and pin names on each. Older
+// readers skip it, so it doesn't raise a file's version. layouts.ts gives it as a project file of its own
+// (layoutProject(project, "pcb")) for everything that reads boards.
+export interface SavedPcbLayout {
+  board: SavedPcb;
+  // The order to build this board in, when its maker set one: the PCB's own, as the board's is the file's
+  // `build` (SavedBuildPlan). Older readers skip it.
+  build?: SavedBuildPlan;
+  // Holes with a note.
+  pads: SavedPad[];
+  wires: SavedWire[];
+  placedIcs: SavedIc[];
+  placedStandardComponents: SavedStandardComponent[];
+  placedAdvancedComponents: SavedAdvancedComponent[];
+}
+
 export interface ProjectFile {
   requirements?: CircuitRequirements;
   // The circuit drawn as a schematic, when its maker drew one (version 15): symbols, wires, net
@@ -373,6 +459,8 @@ export interface ProjectFile {
   build?: SavedBuildPlan;
   // The circuit on a breadboard too, when it's built on one (version 16).
   breadboard?: SavedBreadboardLayout;
+  // The circuit etched on a PCB too, when it's built as one (version 22).
+  pcb?: SavedPcbLayout;
   // What's in its microcontrollers (version 20): a program for each part that has one (programs.ts), on whichever of
   // the board, the breadboard and the schematic that part is.
   programs?: SavedProgram[];
@@ -394,14 +482,16 @@ export interface ProjectFile {
 
 // Project files carry the browser's custom IC catalog. Only repeat a catalog link if the same
 // name and URL are already in the project itself. Unrelated chips can share a name.
-export function projectIcEntries(catalog: SavedCustomIc[], project: Pick<ProjectFile, "placedIcs" | "breadboard" | "schematic" | "requirements">): SavedCustomIc[] {
+export function projectIcEntries(
+  catalog: SavedCustomIc[],
+  project: Pick<ProjectFile, "board" | "pads" | "wires" | "placedIcs" | "placedStandardComponents" | "placedAdvancedComponents" | "schematic" | "requirements">,
+): SavedCustomIc[] {
   if (!catalog.some(ic => ic.datasheet)) return catalog;
   const links = new Set<string>();
   const remember = ({name, datasheet}: Pick<SavedCustomIc, "name" | "datasheet">) => {
     if (datasheet) links.add(JSON.stringify([name, datasheet]));
   };
-  project.placedIcs.forEach(remember);
-  project.breadboard?.placedIcs.forEach(remember);
+  for (const layout of layoutsOf(project)) layout.placedIcs.forEach(remember);
   for (const {part} of project.schematic?.symbols ?? []) if (part.kind === "ic") remember(part);
   for (const {part} of project.requirements?.components ?? []) if (part?.kind === "ic") remember(part);
   return catalog.map(ic => {
