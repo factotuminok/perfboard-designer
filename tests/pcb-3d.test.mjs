@@ -9,7 +9,7 @@ const vite = await createServer({configFile: false, server: {middlewareMode: tru
 after(() => vite.close());
 const load = name => vite.ssrLoadModule(`/src/${name}.ts`);
 const {BoardModel} = await load("viewer-3d/board-model");
-const {buildPcbCopper, pcbCopperGeometry, pcbDrillContours, pcbFace} = await load("viewer-3d/pcb-copper");
+const {buildPcbCopper, copperToScene, pcbCopperGeometry, pcbDrillContours, pcbFace} = await load("viewer-3d/pcb-copper");
 const {BoardFrame, SceneKit, BOARD_BOTTOM_Y} = await load("viewer-3d/scene-kit");
 const {SURFACE_LIFT} = await load("viewer-3d/board-geometry");
 const {gridToPx} = await load("project-file/grid");
@@ -75,7 +75,7 @@ test("copper is cut by the drills that are etched: a pad is a ring, a trace ends
   // Exactly the pad's polygon less the bore's, and nothing left inside it.
   const sides = 20;
   assert.ok(Math.abs(areaOf(ring) - (polygonArea(pad.shape.radius, sides) - polygonArea(drill.radius, sides))) < 1e-4);
-  const [cx, cz] = [drill.x - frame.gridWidth / 2, drill.z - frame.gridDepth / 2];
+  const [cx, cz] = copperToScene(frame, [drill.x, drill.z]);
   for (const {at} of triangles(ring)) assert.ok(Math.hypot(at[0] - cx, at[1] - cz) > drill.radius * 0.99, "a hole where the lead goes");
   // A trace that starts at the bore loses its end inside it and keeps the rest, cut cleanly at the hole.
   const stroke = pcbCopper(project).find(({place, side}) => "wire" in place && place.wire === 0 && side === "top").shape;
@@ -186,4 +186,21 @@ test("a home-etched board's video etches the copper first, then fits each via, t
   // A board house's plated one comes made: nothing to etch, and no via piece.
   const made = storyboard({...project, board: {...project.board, plated: true}}).arrivals.map(({item}) => item.kind);
   assert.ok(!made.includes("etch") && !made.includes("via"));
+});
+
+test("a pad, a via and its bore stand where the hole's lead and solder joint do, half a pitch in from the grid's corner", () => {
+  const board = bare({cols: 12, rows: 8});
+  const project = file(board, [trace([3, 2], [7, 2]), {from: [3, 2], to: [3, 5]}]);
+  const frame = new BoardFrame(board);
+  const pad = pcbCopper(project).find(({side, shape}) => side === "top" && shape.kind === "round" && shape.x === 3 * 2.54 && shape.y === 2 * 2.54);
+  assert.ok(pad, "the link's end has a pad on its hole");
+  const points = positionsOf(pcbCopperGeometry(frame, pad.shape, "top"));
+  let x = 0, z = 0;
+  for (let i = 0; i < points.count; i++) { x += points.getX(i); z += points.getZ(i); }
+  // Where the scene puts that hole for a lead or a solder joint: frame.x/z of the hole's pixel centre.
+  assert.ok(Math.abs(x / points.count - frame.x(gridToPx(3))) < 1e-6);
+  assert.ok(Math.abs(z / points.count - frame.z(gridToPx(2))) < 1e-6);
+  const [bore] = pcbDrillContours(project).filter(({at}) => at[0] === 3 && at[1] === 2);
+  const [bx, bz] = copperToScene(frame, [bore.x, bore.z]);
+  assert.ok(Math.abs(bx - frame.x(gridToPx(3))) < 1e-6 && Math.abs(bz - frame.z(gridToPx(2))) < 1e-6);
 });
