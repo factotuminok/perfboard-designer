@@ -50,6 +50,7 @@ import type {LayoutKind} from "../../project-file/layouts";
 import {PCB_MENU_LABELS, type PcbMenuKind, pcbMenuHandlers} from "./pcb-menu";
 import {useFabMenu} from "../dialogs/use-fab-menu";
 import {useEtchMenu} from "../dialogs/use-etch-menu";
+import {usePlacementMenu} from "../dialogs/use-placement-menu";
 
 // Picks a project file and opens it as a new project, named after the file.
 export async function importProjectFromFile() {
@@ -192,12 +193,13 @@ function SchematicDownloads() {
 }
 
 // Etch and export need a PCB. The preview can also open an unrelated set of files.
-const PCB_MENU_KINDS: PcbMenuKind[] = ["etch", "fab"];
+const PCB_MENU_KINDS: PcbMenuKind[] = ["etch", "placement", "fab"];
 
 function PcbMenuItems() {
   const handlers = useStore(pcbMenuHandlers, state => state.handlers);
   useFabMenu();
   useEtchMenu();
+  usePlacementMenu();
   return (
     <>
       {PCB_MENU_KINDS.map(kind => {

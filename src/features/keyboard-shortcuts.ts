@@ -8,6 +8,7 @@ import {addDescriptionToDot, moveNoteToHoveredHole, removeNoteFromSelectedHole} 
 import {toggleSolderSide} from "./solder-view";
 import {toggleCircuitView} from "./board-style";
 import {toggleSeeThroughAll} from "./see-through";
+import {toggleHideParts} from "./hide-parts";
 import {toggleBoard3d} from "./board-3d/board-3d";
 import {toggleRatsnest} from "./ratsnest-view";
 import {finishActiveTool, stepBack} from "./select";
@@ -77,6 +78,7 @@ export function registerEditorShortcuts() {
   add("v", "Show the circuit view: every net in its own colour.", toggleCircuitView);
   add("3", "Show the board in 3D, to edit it there.", toggleBoard3d);
   add("x", "See through chips and modules, to work on what's under them.", toggleSeeThroughAll, {when: fromAbove});
+  add("h", "Hide the parts of a PCB, to see only its etching.", toggleHideParts, {when: () => BoardState.isPcb && editing()});
   add("l", "Show or hide the ratsnest: lines for the required connections not wired yet.", toggleRatsnest);
   add("g", "Build mode: the board a step at a time as you build it, ticking off each part.", toggleBuildMode, {when: soldered});
   add("o", "Simulate: run the circuit, or stop it.", toggleSimulation, {global: true});

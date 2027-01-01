@@ -14,6 +14,7 @@ import {DescriptionDialog} from "./DescriptionDialog";
 import {PartListDialog} from "./PartListDialog";
 import {ExportPdfDialog} from "./ExportPdfDialog";
 import {EtchPrintDialog} from "./EtchPrintDialog";
+import {PlacementPrintDialog} from "./PlacementPrintDialog";
 import {FabExportDialog} from "./FabExportDialog";
 import {VideoDialog} from "./VideoDialog";
 import {AutorouteDialog} from "./AutorouteDialog";
@@ -59,6 +60,7 @@ export function Dialogs() {
       {open?.kind === "part-list" && <PartListDialog onClose={closeDialog}/>}
       {open?.kind === "export-pdf" && <ExportPdfDialog onClose={closeDialog}/>}
       {open?.kind === "etch-print" && <EtchPrintDialog onClose={closeDialog}/>}
+      {open?.kind === "placement-print" && <PlacementPrintDialog onClose={closeDialog}/>}
       {open?.kind === "fab-export" && <FabExportDialog onClose={closeDialog}/>}
       {open?.kind === "fab-preview" && (
         <Suspense fallback={null}>

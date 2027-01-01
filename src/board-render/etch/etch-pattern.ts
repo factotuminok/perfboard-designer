@@ -68,7 +68,7 @@ export const MARK_PEN_MM = 0.25;
 export const MARK_OFFSET_MM = 5;
 export const CELL_MARGIN_MM = 8;
 const FIELD_INSET_MM = 0.5;
-const MARK_REACH_MM = MARK_RADIUS_MM + 0.7;
+export const MARK_REACH_MM = MARK_RADIUS_MM + 0.7;
 const MARK_EXTENT_MM = MARK_REACH_MM + MARK_PEN_MM / 2;
 const LABEL_CLEARANCE_MM = 0.5;
 const LABEL_MAX_SCALE = 2;
@@ -115,7 +115,12 @@ function labelInsets(size: EtchPaper, pen: number) {
 // the bottom registration mark, 2 (a 3 mm capital) at most and 1 at least; on a board too narrow for that it
 // reads up the left margin (the right margin on the top's mirrored page), where no mark is.
 export function etchLabel(side: EtchSide, board: SavedPcb, size = boardSizeMm(board)): EtchLabel {
-  const text = side === "top" ? "TOP" : "BOTTOM";
+  return lettering(side === "top" ? "TOP" : "BOTTOM", side === "top", board, size);
+}
+
+// The same lettering for any words, placed as the label above is (the placement print's label is another text):
+// mirrored for a sheet that is printed face down, and turned up the margin when it doesn't fit under the board.
+export function lettering(text: string, mirrored: boolean, board: SavedPcb, size = boardSizeMm(board)): EtchLabel {
   const unit = textWidth(text, 1);
   const left = 1;
   const pen = etchPen(board);
@@ -125,19 +130,19 @@ export function etchLabel(side: EtchSide, board: SavedPcb, size = boardSizeMm(bo
   if (scale >= 1) {
     const width = textWidth(text, scale);
     const strokes = textStrokes(text, scale);
-    const x = side === "top" ? size.width - left - width : left;
+    const x = mirrored ? size.width - left - width : left;
     const y = size.height + below;
-    const placed = (side === "top" ? mirrorStrokes(strokes, width) : strokes)
+    const placed = (mirrored ? mirrorStrokes(strokes, width) : strokes)
       .map(stroke => stroke.map(([px, py]): [number, number] => [x + px, y + py]));
     return {text, strokes: placed, pen, box: {x, y, width, height: GLYPH_HEIGHT_MM * scale}, turned: false};
   }
-  // Read upward in the left margin; reflect the strokes and their position on the top mask.
+  // Read upward in the left margin; reflect the strokes and their position on a mirrored sheet.
   const turnedScale = Math.max(0.6, Math.min(LABEL_MAX_SCALE, (size.height - 1) / unit));
   const length = textWidth(text, turnedScale), thick = GLYPH_HEIGHT_MM * turnedScale;
   const x0 = -beside - thick, y0 = size.height - 0.5;
-  const mirror = (x: number) => side === "top" ? size.width - x : x;
+  const mirror = (x: number) => mirrored ? size.width - x : x;
   const placed = textStrokes(text, turnedScale).map(stroke => stroke.map(([px, py]): [number, number] => [mirror(x0 + py), y0 - px]));
-  const boxX = side === "top" ? size.width - x0 - thick : x0;
+  const boxX = mirrored ? size.width - x0 - thick : x0;
   return {text, strokes: placed, pen, box: {x: boxX, y: y0 - length, width: thick, height: length}, turned: true};
 }
 
@@ -167,7 +172,8 @@ export interface EtchSheet {
   fits: boolean;
 }
 
-const n = (value: number) => String(Math.round(value * 1e4) / 1e4);
+// A number as the sheets' SVG writes it: to a ten-thousandth of a mm.
+export const n = (value: number) => String(Math.round(value * 1e4) / 1e4);
 
 function loopData(loop: readonly Pt[]): string {
   return `M${loop.map(([x, y]) => `${n(x)} ${n(y)}`).join("L")}Z`;
@@ -245,7 +251,7 @@ function layOut(paper: EtchPaper, cell: EtchPaper, kind: EtchSheetKind, copies: 
 // What a sheet is laid out as: the paper turned whichever way holds more boards (upright when it's the same),
 // the boards' cells on it, and the sheet drawn in units that calibration makes the paper's size: the paper
 // over the scales, so no bar or board ends up past the paper's edge.
-function planSheet(project: ProjectFile, kind: EtchSheetKind, options: EtchOptions) {
+export function planSheet(project: ProjectFile, kind: EtchSheetKind, options: EtchOptions) {
   const {board} = project;
   if (!isPcbBoard(board)) throw new Error("An etch pattern needs a PCB.");
   const scales = options.scales ?? {x: 1, y: 1};
@@ -336,7 +342,7 @@ export function etchSheet(project: ProjectFile, kind: EtchSheetKind, options: Et
   return {...sheet, svg: sheetSvg(paper, drawing, body.join(""))};
 }
 
-function sheetSvg(paper: EtchPaper, drawing: EtchPaper, artwork = ""): string {
+export function sheetSvg(paper: EtchPaper, drawing: EtchPaper, artwork = ""): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(paper.width)}mm" height="${n(paper.height)}mm" viewBox="0 0 ${n(drawing.width)} ${n(drawing.height)}" preserveAspectRatio="none">${artwork}${calibrationBars(drawing).join("")}</svg>`;
 }
 
@@ -356,7 +362,7 @@ export function etchSheets(project: ProjectFile, sides: EtchSheetKind, oneSheet:
 
 // The two bars, 100 mm from end to end as drawn (before calibration): along the bottom of the sheet and down
 // its right edge, each with a tick every 10 mm and "100 MM" beside it.
-function calibrationBars(paper: EtchPaper): string[] {
+export function calibrationBars(paper: EtchPaper): string[] {
   const y = paper.height - SHEET_MARGIN_MM - 3;
   const x = paper.width - SHEET_MARGIN_MM - 3;
   const x0 = paper.width / 2 - ETCH_BAR_MM / 2, y0 = paper.height / 2 - ETCH_BAR_MM / 2;

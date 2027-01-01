@@ -8,7 +8,7 @@ import {ILine} from "../interfaces/line.interface";
 import type {Part} from "../interfaces/placed-part.interface";
 import {Point} from "../interfaces/point.interface";
 import {beginDrag} from "./component-drag";
-import {findPartAt, isWithinReach} from "./placed-parts";
+import {findPartAt, isPickable} from "./placed-parts";
 import {distanceToLine, linePoints} from "./line-path";
 import {isBottomWire, isTrace} from "../project-file/wire-path";
 
@@ -134,7 +134,7 @@ export interface Box {
 // holes it covers, a wire's ends and corners. From the solder side, not the parts behind the board.
 export function selectInBox(box: Box, base: {parts: Part[]; lines: ILine[]}) {
   const inside = ({x, y}: Point) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
-  const boxed = PartState.parts.filter(part => isWithinReach(part) && [...part.getOccupiedPositions(), ...part.getPinPositions()].every(inside));
+  const boxed = PartState.parts.filter(part => isPickable(part) && [...part.getOccupiedPositions(), ...part.getPinPositions()].every(inside));
   const lines = LineState.lines.filter(line => linePoints(line).every(inside));
   SelectionState.select(
     [...base.parts, ...boxed.filter(part => !base.parts.includes(part))],
@@ -144,5 +144,5 @@ export function selectInBox(box: Box, base: {parts: Part[]; lines: ILine[]}) {
 
 // Every part and wire on the board; from the solder side, not the parts behind it.
 export function selectEverything() {
-  SelectionState.select(PartState.parts.filter(isWithinReach), LineState.lines);
+  SelectionState.select(PartState.parts.filter(isPickable), LineState.lines);
 }

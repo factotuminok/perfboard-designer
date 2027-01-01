@@ -46,6 +46,8 @@ export type OpenDialog =
   | {kind: "fab-preview"}
   // The PCB's etch pattern, to print for a home etch (EtchPrintDialog.tsx).
   | {kind: "etch-print"}
+  // The PCB's component placement, to print (PlacementPrintDialog.tsx).
+  | {kind: "placement-print"}
   // The project as a short video (VideoDialog.tsx, opened by openVideoDialog()).
   | {kind: "video"}
   // The autorouter's settings (AutorouteDialog.tsx).

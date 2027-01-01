@@ -49,7 +49,8 @@ export interface BoardMarks {
   // The handles of the one selected wire: its ends and bends.
   handles?: GridPos[];
   // A PCB in build mode: the board's full etched design under the staged parts (its copper is etched
-  // before anything goes on it), and the vias that have had their wire put through by this step.
+  // before anything goes on it), and the vias that have had their wire put through by this step. With its parts
+  // hidden, the whole design too: the project shown has none, but the pads are theirs.
   pcbBuild?: {design: ProjectFile; fittedVias?: GridPos[]};
 }
 

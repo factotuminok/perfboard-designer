@@ -69,9 +69,12 @@ export function drawHoles(painter: Painter, project: ProjectFile, look: BoardLoo
   }
   // During a build guide's step, the holes it's still to solder have none yet.
   const joints = view.build && buildJoints(project, view.build);
-  painter.stamp(SOLDER_FILL, solderJoints(project)
-    .filter(at => !hidden.has(key(at)) && !waitsForSolder(view.build, joints, at))
-    .map(([col, row]) => ({x: gridToPx(col), y: gridToPx(row)})));
+  // With the parts hidden, so is the solder on their leads.
+  if (!view.hideParts) {
+    painter.stamp(SOLDER_FILL, solderJoints(project)
+      .filter(at => !hidden.has(key(at)) && !waitsForSolder(view.build, joints, at))
+      .map(([col, row]) => ({x: gridToPx(col), y: gridToPx(row)})));
+  }
   drawHoleMarks(painter, project, view);
 }
 
