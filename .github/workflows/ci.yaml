@@ -1,0 +1,104 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, "feature/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - run: npm ci
+      # Some root tests load mcp/ source, so its dependencies go in first.
+      - name: Install MCP server dependencies
+        working-directory: mcp
+        run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: MCP server
+        working-directory: mcp
+        run: |
+          npm run typecheck
+          npm run build
+          node --test tests/
+
+  image:
+    # Builds the image from this checkout; only pushes it for branch pushes, never for pull requests.
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: echo "tag=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: ghcr.io/factotuminok/perfboard-designer-fork:${{ steps.tag.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Commits the new tag to the homelab repo's kustomization on main only; Argo CD then shows
+  # perfboard-designer as OutOfSync and a Sync rolls it out. Feature branches publish an image but never deploy.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-latest
+    # Serialize pins so two pushes never commit to the homelab repo at the same time.
+    concurrency:
+      group: homelab-pin
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: factotuminok/homelab
+          ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+          ref: main
+      - name: Commit the new image tag
+        env:
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            # Re-apply the edit on the latest main each attempt, so a concurrent change can't conflict.
+            git fetch origin main && git reset --hard origin/main
+            sed -i "s/newTag: .*/newTag: ${TAG}/" apps/perfboard-designer/kustomization.yaml
+            git diff --quiet && exit 0
+            git commit -am "perfboard-designer: image ${TAG}" && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
