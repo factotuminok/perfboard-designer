@@ -614,7 +614,7 @@ src/
   viewer-3d/           three.js views of a project file (lazy-loaded): the 3D board the editor edits on, and the read-only viewer
   build-video/         a project as a short video, made on the page (lazy-loaded): built in 3D, then run by the simulator
   landing/, contributors/, mcp-page/, view-page/, embed-page/, moderate-page/, sign-in-page/   the other pages' own code
-mcp/                   separate npm package: the MCP server (stdio and Cloudflare Worker), whose Worker also has
+mcp/                   separate npm package: the MCP server (stdio, Cloudflare Worker and a Node HTTP server), whose Worker also has
                        accounts (src/accounts/) and the builds site (src/build-posts/)
 docs/                  share-links.md (the link format for outside writers), accounts.md, build-posts.md,
                        testing-with-agents.md, component-footprints.md
@@ -2770,7 +2770,7 @@ card that takes minutes.
 ## 12. MCP server
 
 `mcp/` is a separate npm package (`perfboard-designer-mcp`, Node 22+) that lets AI agents design
-boards. It runs two ways:
+boards. It runs three ways:
 
 - `src/server.ts`: stdio, local;
 - `src/worker.ts`: a Cloudflare Worker with stateless Streamable HTTP at `/mcp`
@@ -2783,6 +2783,14 @@ boards. It runs two ways:
   IP addresses kept, as the privacy policy says), and `request-log.ts` adds a line naming the tools
   each `/mcp` request calls, never their arguments, to find what's slow.
 
+- `src/http.ts`: plain Node, the same stateless Streamable HTTP at `POST /mcp`, for a private deployment
+  (`mcp/Dockerfile`, `npm run start:http`, in CI as the `perfboard-designer-mcp` image). It takes one
+  pre-shared key, `MCP_API_KEY` (at least 32 characters, sent as `Authorization: Bearer` or `X-API-Key`,
+  compared in constant time), and `GET /healthz` answers without it. Projects live in memory, so they're
+  lost on restart; there are no CORS headers; bodies over 4 MiB get a 413; its log line per call names only
+  the tools. `PORT` (8090) and `HOST` (0.0.0.0) are its own; `PERFBOARD_IMAGE_URL` and
+  `PERFBOARD_PROJECTS_URL` stay off unless set, unlike the stdio server's public defaults.
+
 The stdio server works without the Worker. It points at it only for two extras, set in its
 environment: `PERFBOARD_IMAGE_URL` (`make_share_link`'s `image`) and `PERFBOARD_PROJECTS_URL`
 (`store`), each the public one unless set, `off` for none. `createServer()` takes both as optional,
@@ -2794,7 +2802,7 @@ dependency is listed in one place.
 
 | File | Role |
 | --- | --- |
-| `create-server.ts` | wires tools and resources together for either entry point |
+| `create-server.ts` | wires tools and resources together for every entry point |
 | `tools/catalog-tools.ts` | `list_parts`, `get_part` |
 | `tools/project-tools.ts` | `new_project` (a perfboard, a stripboard or breadboards), `edit_project`, `get_project` |
 | `layout-source.ts` | which build a tool works on, its board or its breadboard (The breadboard, above) |

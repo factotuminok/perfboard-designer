@@ -1,4 +1,4 @@
-// Bundles the server (stdio, and the Cloudflare Worker), the editor's shared project-file code and the MCP SDK into one file each with
+// Bundles the server (stdio, Streamable HTTP for a container, and the Cloudflare Worker), the editor's shared project-file code and the MCP SDK into one file each with
 // no runtime dependencies, so `npx perfboard-designer-mcp` starts fast. The docs and example
 // projects it serves as resources, and the part icons and fonts its board pictures embed, are read
 // from the repo now and baked in, as are the builds site's style, script and fonts. resvg's
@@ -113,6 +113,16 @@ await build({
   platform: "node",
   target: "node22",
   // Bundled CommonJS dependencies may still `require` Node built-ins.
+  banner: {js: '#!/usr/bin/env node\nimport {createRequire} from "node:module";\nconst require = createRequire(import.meta.url);'},
+});
+
+// The Streamable HTTP server for a container (Dockerfile), never published to npm: the same bundle as the stdio one.
+await build({
+  ...shared,
+  entryPoints: ["src/http.ts"],
+  outfile: join(output, "dist/http.js"),
+  platform: "node",
+  target: "node22",
   banner: {js: '#!/usr/bin/env node\nimport {createRequire} from "node:module";\nconst require = createRequire(import.meta.url);'},
 });
 

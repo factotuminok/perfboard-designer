@@ -1,0 +1,15 @@
+# Read by BuildKit for `docker build -f mcp/Dockerfile .` instead of the root .dockerignore, which leaves out
+# mcp/, docs/ and more that the bundle is built from. Everything is left out but what build.mjs reads.
+*
+!mcp
+mcp/node_modules
+mcp/dist
+mcp/.wrangler
+mcp/tests
+!src
+!assets/icons/components
+!assets/consent.js
+!assets/favicon.png
+!docs/share-links.md
+!examples
+**/node_modules

@@ -48,8 +48,8 @@ jobs:
           npm test
 
   image:
-    # Builds both images (the editor and the project storage server) from this checkout, build context the repo
-    # root; only pushes them for branch pushes, never for pull requests.
+    # Builds the three images (the editor, the project storage server and the MCP server) from this checkout, build
+    # context the repo root; only pushes them for branch pushes, never for pull requests.
     needs: check
     runs-on: ubuntu-latest
     permissions:
@@ -63,6 +63,8 @@ jobs:
             file: deploy/Dockerfile
           - image: perfboard-designer-server
             file: server/Dockerfile
+          - image: perfboard-designer-mcp
+            file: mcp/Dockerfile
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -83,8 +85,9 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
-  # Commits the new tags (both images) to the homelab repo's kustomization on main only; Argo CD then shows
-  # perfboard-designer as OutOfSync and a Sync rolls it out. Feature branches publish an image but never deploy.
+  # Commits the new tags (all three images) to the homelab repo's kustomizations on main only; Argo CD then
+  # shows perfboard-designer and perfboard-mcp as OutOfSync and a Sync rolls them out. Feature branches publish
+  # an image but never deploy.
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: image
@@ -103,24 +106,32 @@ jobs:
         env:
           TAG: sha-${{ github.sha }}
         run: |
-          # Sets newTag of the one kustomization image called $1 (the `- name:` line above it), nothing else, so
-          # each tag lands on its own image and a second run changes nothing.
+          # Sets newTag of the one image called $2 in kustomization $1 (the `- name:` line above it), nothing else,
+          # so each tag lands on its own image and a second run changes nothing.
           pin() {
-            awk -v name="$1" -v tag="$TAG" '
+            awk -v name="$2" -v tag="$TAG" '
               $1 == "-" && $2 == "name:" { current = $3 }
               $1 == "newTag:" && current == name { sub(/newTag:.*/, "newTag: " tag); found = 1 }
               { print }
               END { if (!found) { print "no newTag for image " name > "/dev/stderr"; exit 1 } }
-            ' "$KUSTOMIZATION" > "$KUSTOMIZATION.new" && mv "$KUSTOMIZATION.new" "$KUSTOMIZATION"
+            ' "$1" > "$1.new" && mv "$1.new" "$1"
           }
-          KUSTOMIZATION=apps/perfboard-designer/kustomization.yaml
+          APP=apps/perfboard-designer/kustomization.yaml
+          MCP=apps/perfboard-mcp/kustomization.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for i in 1 2 3; do
             # Re-apply the edit on the latest main each attempt, so a concurrent change can't conflict.
             git fetch origin main && git reset --hard origin/main
-            pin ghcr.io/factotuminok/perfboard-designer-fork
-            pin ghcr.io/factotuminok/perfboard-designer-server
+            pin "$APP" ghcr.io/factotuminok/perfboard-designer-fork
+            pin "$APP" ghcr.io/factotuminok/perfboard-designer-server
+            # Whichever of the two homelab changes merges first: until the MCP app is on main there is
+            # nothing to pin, and that alone is no failure (a kustomization without the image still is).
+            if [ -f "$MCP" ]; then
+              pin "$MCP" ghcr.io/factotuminok/perfboard-designer-mcp
+            else
+              echo "::warning::$MCP is not on homelab main yet: the MCP image ${TAG} is not pinned"
+            fi
             git diff --quiet && exit 0
             git commit -am "perfboard-designer: image ${TAG}" && git push origin HEAD:main && exit 0
             sleep 5
