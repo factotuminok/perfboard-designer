@@ -99,7 +99,7 @@ export function BoardToolbar() {
           <BarButton id="toggleValuesBtn" icon="tag" title="Show part names and values" label="Labels" on={labels} onClick={togglePartLabels}/>
           <BarButton id="seeThroughBtn" icon="see-through" title="See through chips and modules, to work on what's under them: click one by its pins or edge, drag it by its edge (X)"
             label="See through" on={seeThrough} hidden={solderSide || building} onClick={toggleSeeThroughAll}/>
-          <BarButton id="hidePartsBtn" icon="hide-parts" title="Hide the parts, to see only the etching: the copper and the drill holes, which Download Image and Download SVG then save (H)"
+          <BarButton id="hidePartsBtn" icon="hide-parts" title="Hide the parts, to see only the etching and the printed legend: the copper, the drill holes and each part's outline, which Download Image and Download SVG then save (H)"
             label="Hide parts" on={partsHidden} hidden={!pcb || building} onClick={toggleHideParts}/>
           <BarButton id="canvasFullscreenTrigger" icon="focus" title="Focus on the board (F)" label={focusMode ? "Exit Focus" : "Focus"}
             on={focusMode} onClick={toggleFocusMode}/>

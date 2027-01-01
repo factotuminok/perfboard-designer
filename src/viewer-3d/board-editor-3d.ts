@@ -135,7 +135,7 @@ export class BoardEditor3d {
   /** Shows `project` with the editor's `marks` over it, `labels` over its parts and `pins`' names
    *  by them. */
   show(project: ProjectFile, marks: BoardMarks, labels: BoardLabel[] = [], pins: PinLabel[] = []) {
-    const changed = this.model.update(project, marks.seeThrough, marks.pcbBuild?.design, marks.pcbBuild?.fittedVias);
+    const changed = this.model.update(project, marks.seeThrough, marks.pcbBuild?.design, marks.pcbBuild?.fittedVias, marks.pcbBuild?.legend);
     const board = project.board;
     // Boards with margins carry their own printed labels, and so do breadboards. Bare grids use
     // the external guides.

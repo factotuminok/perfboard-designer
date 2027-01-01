@@ -146,9 +146,10 @@ export function trackBoard3d() {
       return;
     }
     const marks = marks3d(project);
-    // Parts hidden: the board without them, its copper still the whole design's (their pads are in it).
+    // Parts hidden: the board without them, its copper still the whole design's (their pads are in it), and
+    // its component legend printed on it.
     if (HidePartsState.active) {
-      editor.show(withoutParts(project), {...marks, pcbBuild: {design: project}});
+      editor.show(withoutParts(project), {...marks, pcbBuild: {design: project, legend: true}});
       return;
     }
     const focus = pinFocus3d(project);
