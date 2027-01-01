@@ -2798,7 +2798,9 @@ and `make_share_link` offers agents only the ones there are.
 
 When `PERFBOARD_SERVER_URL` is set, the stdio and HTTP servers (never the Worker) also offer
 `save_to_server` (`mcp/src/tools/server-storage-tool.ts`): it saves a board to the project storage server
-that the editor syncs with. A held project keeps the server id it was saved under
+that the editor syncs with, and `list_server_projects`, `load_from_server` and `server_project_history`
+(`tools/server-projects-tools.ts`, over the same HTTP API, GET only; shared calls in `tools/server-storage-api.ts`)
+list the server's projects, open one (or an earlier revision) as a held project and list its revisions. A held project keeps the server id it was saved under
 (`HeldProject.serverId`, `mcp/src/project-handles.ts`), and an update goes over that project's revision.
 The rules are in [docs/server-storage.md](docs/server-storage.md#saving-from-the-mcp-server).
 

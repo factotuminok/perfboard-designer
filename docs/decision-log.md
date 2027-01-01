@@ -118,3 +118,13 @@ entry is not rewritten but linked from its successor.
   - `mcp/README.md`, `save_to_server` row: says only that the name "defaults to the project's name here". The code's order is the given name, the held project's name, the server's current name on an update, then `Untitled (from MCP)`. | owner: README owner, via Main.
   - The homelab's in-cluster `PERFBOARD_SERVER_URL` and the unauthenticated path are not verifiable from this repo. | unassigned.
   - Whether the storage server stays unauthenticated beyond the private network. | planner or user.
+
+## 2027-01-01 — MCP tools to list, open and read the history of the server's projects
+
+- **Change set:** branch `feature/mcp-server-projects`; no issue number.
+- **Decisions:**
+  - Three read-only tools, `list_server_projects`, `load_from_server`, `server_project_history`, reverse the earlier "no list or load tool". *Why:* the user wants agents to work on boards drawn in the editor. *Owner:* user.
+  - They go through the storage server's HTTP API, not its SQLite file. *Why:* the server owns the revision, tombstone, size and history rules, and the API is the only thing that enforces them; a sidecar or shared file would bypass them and tie both images to one schema. *Owner:* user, on Main's advice.
+  - A loaded project is bound to its `serverId`, and saving it writes a new head over whatever the server has, with no merge; earlier versions stay restorable. *Why:* same as `save_to_server`'s update rule. *Owner:* Main.
+- **Pages touched:** `CLAUDE.md`, `ARCHITECTURE.md` (section 12), `docs/server-storage.md` ("Reading back"), `mcp/README.md`.
+- **Open questions:** whether `save_to_server` should refuse when the head moved since a board was loaded (a conflict error instead of overwriting). | user.

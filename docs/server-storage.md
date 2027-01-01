@@ -148,6 +148,26 @@ tool is not registered.
 - **Board errors** do not stop a save. The reply's `check` says how many the board has.
 - **Earlier versions** are listed in File › Restore Earlier Version, subject to the retention rules in
   [Earlier versions](#earlier-versions).
+
+### Reading back: list, load, history
+
+Three more tools, offered under the same condition, only ever send `GET`s, so they cannot change the server:
+
+- **`list_server_projects`** lists every project the server holds, most recently changed first: the user's own
+  boards (`source: "editor"`) and agents' (`"agent"`, ids starting `mcp-`). `query` filters names (any case),
+  deleted ones are left out unless `includeDeleted`, `limit` (default 50, at most 200) cuts the list and the
+  reply says so (`total`, `shown`).
+- **`load_from_server`** opens a project (or, with `revision`, an earlier version) as a held project under a new
+  `projectId`, read as `read_share_link` reads a link, with `skipped` counting entries the reader dropped. The copy
+  is bound to its `serverId`, so `save_to_server` with that `projectId` saves as the newest version of the same
+  project; saving an earlier revision puts it back as newest and the versions in between stay in the history.
+  **A save goes over whatever head the server has** (it does not merge): what the user saved meanwhile stays
+  in File › Restore Earlier Version, and the editor's own sync keeps both if they also changed the board locally.
+  A deleted project cannot be opened at its head (410), but its earlier revisions can; such a copy is not bound
+  to the deleted id, so saving it makes a new project.
+- **`server_project_history`** lists a project's revisions, newest first, with `current` marking the head.
+  A deleted project's earlier versions are listed too (until its tombstone is purged, after 90 days), with no
+  `current`. The retention rules are those in [Earlier versions](#earlier-versions).
 - **Timing.** The editor picks up a server-only project on its next refresh (within a minute, or when the
   tab is next shown) and imports it as a project of its own. It is not opened.
 - **A project changed in both places** follows the reconcile table above: the server's copy becomes
