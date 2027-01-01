@@ -20,6 +20,7 @@
 // "current-project" holds the id of the project open last, to reopen on the next visit.
 // Storage only, no editor state. Writes throw when storage is turned off or full.
 
+import {writeDraft} from "../build-posts/draft-store";
 import {STORED_ID} from "../../project-file/share-link";
 import type {SimulationRecord} from "../simulation/simulation-state";
 
@@ -105,8 +106,13 @@ export function writeStoredProjectFile(id: string, json: string, name: string) {
   markChanged(id);
 }
 
-export function createStoredProject(name: string, json: string): StoredProject {
-  const project = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, updatedAt: Date.now()};
+export function createStoredProject(name: string, json: string, restoredId?: string): StoredProject {
+  // A restored build keeps its original ID so it stays linked across devices. Never replace a file or a pending sync.
+  if (restoredId && (!/^[a-z0-9]{4,40}$/.test(restoredId) ||
+    [DATA_PREFIX, META_PREFIX, SYNC_PREFIX, DELETED_PREFIX].some(prefix => localStorage.getItem(prefix + restoredId) !== null))) {
+    throw new Error("This project already exists or is still syncing. Try opening it again.");
+  }
+  const project = {id: restoredId || Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, updatedAt: Date.now()};
   try {
     localStorage.setItem(DATA_PREFIX + project.id, json);
     writeMeta(project);
@@ -140,7 +146,10 @@ export function deleteStoredProject(id: string, forAccount = true) {
   localStorage.removeItem(BUILD_PREFIX + id);
   localStorage.removeItem(SEE_THROUGH_PREFIX + id);
   localStorage.removeItem(SIMULATION_PREFIX + id);
-  localStorage.removeItem(POST_PREFIX + id);
+  if (localStorage.getItem(POST_PREFIX + id)) {
+    void writeDraft("project:" + id).catch(() => undefined);
+    localStorage.removeItem(POST_PREFIX + id);
+  }
   if (sync && forAccount && sync.revision > 0) {
     try {
       localStorage.setItem(DELETED_PREFIX + id, JSON.stringify({account: sync.account}));
@@ -437,13 +446,15 @@ export function writeSimulationRecord(id: string, {settings = {}, channels = []}
 // What this browser knows of the build published from a project (docs/build-posts.md). Kept beside the
 // project rather than in its file: a shared copy of the board isn't its author's post.
 export interface ProjectPost {
+  remixOf?: string;
   // The post's id, once it's published.
   id?: string;
-  // A fingerprint of the board it was published with (boardFingerprint), to say when the project has moved on.
+  // Fingerprint of the public snapshot and the revision it describes.
+  revision?: number;
   board?: string;
   // Where its 3D picture was taken from, to take it again from there once the board has changed.
   pose?: {polar: number; azimuth: number; zoom?: number};
-  // What's been written for it and not sent yet, by field (tidyPostText() reads it). Photos aren't kept.
+  // What's been written for it and not sent yet, by field (tidyPostText() reads it). Photos live in IndexedDB.
   draft?: Record<string, unknown>;
 }
 
@@ -451,6 +462,8 @@ export function readProjectPost(id: string): ProjectPost {
   try {
     const raw = JSON.parse(localStorage.getItem(POST_PREFIX + id) ?? "null") as ProjectPost | null;
     return {
+      ...(typeof raw?.revision === "number" ? {revision: raw.revision} : {}),
+      ...(typeof raw?.remixOf === "string" ? {remixOf: raw.remixOf} : {}),
       ...(typeof raw?.id === "string" ? {id: raw.id} : {}), ...(typeof raw?.board === "string" ? {board: raw.board} : {}),
       ...(Number.isFinite(raw?.pose?.polar) && Number.isFinite(raw?.pose?.azimuth) ? {pose: raw?.pose} : {}),
       ...(raw?.draft && typeof raw.draft === "object" ? {draft: raw.draft} : {}),
@@ -461,6 +474,6 @@ export function readProjectPost(id: string): ProjectPost {
 }
 
 export function writeProjectPost(id: string, post: ProjectPost) {
-  if (post.id || post.draft) localStorage.setItem(POST_PREFIX + id, JSON.stringify(post));
+  if (post.id || post.draft || post.remixOf) localStorage.setItem(POST_PREFIX + id, JSON.stringify(post));
   else localStorage.removeItem(POST_PREFIX + id);
 }

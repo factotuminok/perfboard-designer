@@ -250,9 +250,9 @@ one too: the same circuit and the same parts, checked against the same schematic
   A separate optional guide covers bare wire for solder paths.
 - ☁️ **Optional account**: sign in with Google to keep your projects on every device you use, and
   share one by a live link that always shows its latest version. You never need one.
-- 🏆 **Publish your build**: show it off on [Community builds](https://builds.perfboarddesigner.com/) with
-  your photos, its story and the board itself, which others can spin in 3D, react to, build step by step
-  or open a copy of. You choose the name on it, and can change or delete it at any time.
+- 🏆 **Publish your build** on [Community builds](https://builds.perfboarddesigner.com/).
+  Preview your page and gallery card, choose a project status and ask for feedback at any stage.
+  Readers can spin the board in 3D, build it step by step or open a copy.
 - 🤖 **Design with AI**: connect Claude, ChatGPT or another AI assistant to the
   [MCP server](#design-boards-with-ai-mcp-server), describe a circuit, and get back a link that
   opens the finished board in the editor.
@@ -278,15 +278,16 @@ one too: the same circuit and the same parts, checked against the same schematic
   LM741, TL072, TL074, NE5532 and MCP6002 op amps, LM393 and LM339 comparators; LM386, TDA2030A,
   TDA2050, LM1875, TDA2003 and TDA7297 audio amplifiers; 7805, 7809, 7812, 7815, 7905, 7912, 7915,
   78L05, LM317 and LM1117 regulators; L293D, ULN2003A and ULN2803A drivers; PC817, 4N35 and 6N137
-  optocouplers; MAX7219, MCP23017, PCF8574, MCP3008, 24LC256, DS1307 and MAX232.
+  optocouplers, MAX7219, MCP23017, PCF8574, MCP3008, 24LC256, DS1307, MAX232 and MAX485.
 - **Dev boards**: Arduino Nano, Nano 33 IoT, Micro, Pro Micro and Pro Mini; ESP32 DevKit (30 and 38
   pins), ESP32-S3 and ESP32-C3 DevKits, NodeMCU, Wemos D1 Mini and ESP-01; Raspberry Pi Pico; STM32
   Blue Pill and Black Pill; Teensy 4.0 and Seeed XIAO; Adafruit Feathers (RP2040, ESP32-S3, ESP32 V2,
   HUZZAH32, M0 and M4 Express, nRF52840 Express, 32u4 Basic Proto).
-- **Modules**: HC-SR04, HC-SR501 PIR, MPU6050, BME280, BMP280 and ADS1115 sensors; nRF24L01, HC-05, NEO-6M
-  and SIM800L GSM radios and a W5500 Lite Ethernet module; DS3231 clock and microSD card modules (full
-  size and mini); LM2596, MP1584, MT3608 and TP4056 power modules;
-  A4988 and DRV8825 stepper drivers and a relay module; a DFPlayer Mini and a PAM8403 amplifier.
+- **Modules** include HC-SR04, HC-SR501 PIR, MPU6050, BME280, BMP280 and ADS1115 sensors, nRF24L01,
+  HC-05, NEO-6M and SIM800L radios, RC522 (RFID) and PN532 V3 (NFC) card readers, W5500 Lite Ethernet,
+  MAX485 (RS-485) and MAX3232 (RS-232) serial adapters. The catalog also includes the DS3231 clock,
+  microSD card modules (full size and mini), LM2596, MP1584, MT3608 and TP4056 power modules,
+  A4988 and DRV8825 stepper drivers, a relay module, a DFPlayer Mini and a PAM8403 amplifier.
 - **Connectors**: header pins, female headers and jumper caps; 5.08 mm and 2.54 mm screw terminals,
   JST XH connectors, DC barrel jacks, a micro USB breakout and a USB-C power breakout; 3.5 mm audio
   jacks, RCA jacks, 6.35 mm guitar jacks and 4 mm banana jacks (binding posts).
@@ -548,10 +549,10 @@ schematic as you wire them.
 
 ### Can I show other people what I built?
 
-Yes. Send a share link, or sign in and choose **Share → Publish build** to give it a page of its own
-on [Community builds](https://builds.perfboarddesigner.com/): your photos, how you made it and the
-board, in 3D and to build step by step. Readers can react to it and open a copy of the board. You
-pick the name shown with it, and can change or delete it whenever you like.
+Yes. Send a share link, or choose **Share → Community → Preview my build** to preview a public page
+on [Community builds](https://builds.perfboarddesigner.com/). You can share a work in progress,
+a finished design or a board you’ve tested. Photos and a story are optional. Pick your public name
+and sign in to publish. You can edit or remove your post from **My Builds**.
 
 ### Is there a guide?
 

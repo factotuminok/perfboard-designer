@@ -214,7 +214,7 @@ module.exports = {
     {files: ["src/simulation-player/**"], rules: {"no-restricted-imports": imports({
       group: [...EDITOR.group, "**/view-page/**"], message: "The simulation player knows nothing of the editor or the page it's on: hand it what it needs.",
     })}},
-    {files: ["src/board-render/**"], rules: {"no-restricted-imports": imports(EDITOR), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
+    {files: ["src/board-render/**", "src/build-page/**"], rules: {"no-restricted-imports": imports(EDITOR), "no-restricted-globals": ["error", ...BROWSER_GLOBALS]}},
     // Its fabrication files come out the same every time (the time is a parameter), so no clock or random numbers.
     {files: ["src/board-render/fab/**"], rules: {
       "no-restricted-imports": imports(EDITOR),
