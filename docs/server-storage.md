@@ -146,9 +146,9 @@ SQLite's own backup, for example `sqlite3 data/projects.sqlite ".backup backup.s
 - Image job: three images are built. `perfboard-designer-fork` (`deploy/Dockerfile`), `perfboard-designer-server`
   (`server/Dockerfile`) and `perfboard-designer-mcp` (`mcp/Dockerfile`, the MCP server's Node HTTP entry, `mcp/src/http.ts`),
   tagged `ghcr.io/factotuminok/<image>:sha-<commit>`. They are pushed on branch pushes only.
-- Deploy job: on `main` only, it pins the new tags of the fork and server images in the homelab's
-  `apps/perfboard-designer/kustomization.yaml`. It pins the MCP image in `apps/perfboard-mcp/kustomization.yaml`
-  only when that file is on the homelab's `main`; until then it prints a warning and leaves the MCP image unpinned.
+- Nothing in CI deploys: this is a public repository and holds no credential for the homelab. The homelab repo
+  pins the tag of each image it runs (`newTag` in `apps/perfboard-designer/kustomization.yaml` and
+  `apps/perfboard-mcp/kustomization.yaml`), through a pull request there, and Argo CD rolls it out when synced.
 
 `deploy/Dockerfile` builds the editor with `PERFBOARD_SERVER_URL=/api`, with the project storage, Google sign-in
 and builds off (`PERFBOARD_PROJECTS_URL=off PERFBOARD_GOOGLE_CLIENT_ID=off PERFBOARD_BUILDS_URL=off`).

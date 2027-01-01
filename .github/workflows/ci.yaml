@@ -49,7 +49,8 @@ jobs:
 
   image:
     # Builds the three images (the editor, the project storage server and the MCP server) from this checkout, build
-    # context the repo root; only pushes them for branch pushes, never for pull requests.
+    # context the repo root; only pushes them for branch pushes, never for pull requests. Nothing here deploys: this
+    # repo holds no credential for the homelab. The homelab repo pins the tags it runs and Argo CD rolls them out.
     needs: check
     runs-on: ubuntu-latest
     permissions:
@@ -84,56 +85,3 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
-
-  # Commits the new tags (all three images) to the homelab repo's kustomizations on main only; Argo CD then
-  # shows perfboard-designer and perfboard-mcp as OutOfSync and a Sync rolls them out. Feature branches publish
-  # an image but never deploy.
-  deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: image
-    runs-on: ubuntu-latest
-    # Serialize pins so two pushes never commit to the homelab repo at the same time.
-    concurrency:
-      group: homelab-pin
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: factotuminok/homelab
-          ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
-          ref: main
-      - name: Commit the new image tag
-        env:
-          TAG: sha-${{ github.sha }}
-        run: |
-          # Sets newTag of the one image called $2 in kustomization $1 (the `- name:` line above it), nothing else,
-          # so each tag lands on its own image and a second run changes nothing.
-          pin() {
-            awk -v name="$2" -v tag="$TAG" '
-              $1 == "-" && $2 == "name:" { current = $3 }
-              $1 == "newTag:" && current == name { sub(/newTag:.*/, "newTag: " tag); found = 1 }
-              { print }
-              END { if (!found) { print "no newTag for image " name > "/dev/stderr"; exit 1 } }
-            ' "$1" > "$1.new" && mv "$1.new" "$1"
-          }
-          APP=apps/perfboard-designer/kustomization.yaml
-          MCP=apps/perfboard-mcp/kustomization.yaml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for i in 1 2 3; do
-            # Re-apply the edit on the latest main each attempt, so a concurrent change can't conflict.
-            git fetch origin main && git reset --hard origin/main
-            pin "$APP" ghcr.io/factotuminok/perfboard-designer-fork
-            pin "$APP" ghcr.io/factotuminok/perfboard-designer-server
-            # Whichever of the two homelab changes merges first: until the MCP app is on main there is
-            # nothing to pin, and that alone is no failure (a kustomization without the image still is).
-            if [ -f "$MCP" ]; then
-              pin "$MCP" ghcr.io/factotuminok/perfboard-designer-mcp
-            else
-              echo "::warning::$MCP is not on homelab main yet: the MCP image ${TAG} is not pinned"
-            fi
-            git diff --quiet && exit 0
-            git commit -am "perfboard-designer: image ${TAG}" && git push origin HEAD:main && exit 0
-            sleep 5
-          done
-          exit 1
