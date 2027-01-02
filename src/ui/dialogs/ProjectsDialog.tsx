@@ -12,6 +12,8 @@ import {ACCOUNTS} from "../../features/account/account-api";
 import {accountRoom} from "../../features/account/account-sync";
 import {readStored, writeStored} from "../lib/local-storage";
 import {AccountState} from "../../state/AccountState";
+import {ServerAccountState} from "../../state/ServerAccountState";
+import {ServerSyncState} from "../../state/ServerSyncState";
 
 // The Projects dialog: a card per project kept in this browser, with a picture of its board, to
 // open, rename, copy, download or delete. Setup opens on its own, preserving the search.
@@ -48,8 +50,11 @@ export function ProjectsDialog({startNew, onClose}: {startNew: boolean; onClose:
   const inAccount = useEditor(() => accountRoom()?.count ?? 0);
   const limit = useEditor(() => (AccountState.status === "signed-in" ? AccountState.projectLimit ?? 0 : 0));
   const full = limit > 0 && inAccount >= limit;
-  // Another project opened, the open one renamed, or projects came from the account.
-  useEffect(() => setProjects(listStoredProjects()), [openId, openName, syncedAt]);
+  const serverSyncedAt = useEditor(() => ServerSyncState.syncedAt);
+  const serverUser = useEditor(() => ServerAccountState.user?.id);
+  // Another project opened, the open one renamed, projects came from the account or the server, or
+  // somebody signed in or out.
+  useEffect(() => setProjects(listStoredProjects()), [openId, openName, syncedAt, serverSyncedAt, serverUser]);
 
   const searchable = projects.length >= SEARCH_FROM;
   const needle = searchable ? query.trim().toLowerCase() : "";
@@ -117,7 +122,7 @@ export function ProjectsDialog({startNew, onClose}: {startNew: boolean; onClose:
         </ul>
       </div>
       <div className="modal-footer projects-footer">
-        <span className="projects-footer-hint">{signedIn ? "Saved in this browser, and those in your account there too, as you edit" : "Saved in this browser as you edit"}</span>
+        <span className="projects-footer-hint">{signedIn || serverUser ? "Saved in this browser, and those in your account there too, as you edit" : "Saved in this browser as you edit"}</span>
         <button className="btn" onClick={() => {
           onClose();
           void importProjectFromFile();

@@ -15,6 +15,7 @@ import {Dialogs} from "./dialogs/Dialogs";
 import {showWelcome} from "./dialogs/SignInDialog";
 import {offerDiscordInvite} from "./dialogs/DiscordInviteDialog";
 import {openFromAddress} from "./posts/open-from-address";
+import {openServerDialogs} from "./dialogs/open-server-dialogs";
 import {layoutStore, setFocusMode, setSheet, toggleFocusMode} from "./layout/layout-store";
 import {ProjectFileDrop} from "./layout/ProjectFileDrop";
 import {useStore} from "./lib/store";
@@ -37,6 +38,8 @@ export function App() {
   useEffect(startEditor, []);
   // Before the welcome, which waits for another visit when a dialog is open.
   useEffect(openFromAddress, []);
+  // Before the welcome too: an invite link's dialog comes first.
+  useEffect(openServerDialogs, []);
   useEffect(showWelcome, []);
   useEffect(offerDiscordInvite, []);
   const focusMode = useStore(layoutStore, layout => layout.focusMode);

@@ -920,7 +920,34 @@ and change the articles with them (`npm run learn-links` updates the articles' l
 
 **Server storage** (optional; `docs/server-storage.md` has the build setting, the API and the sync rules). An editor built with `PERFBOARD_SERVER_URL` (unset, empty or `off` is the default: none) also saves each project to a self-hosted server: the zero-dependency Node service in `server/` (`node:sqlite`, one SQLite file; API in `server/README.md`). `src/features/server/` is the editor's side: `server-config.ts` (the build setting), `server-reconcile.ts` (`decide()`: one project's step from its local and server revisions; a project changed on both sides is kept twice, the server's copy as `<name> (server copy)`), `server-sync.ts` (the loop: a push 2 s after a change, a refresh every 60 s while visible, backoff to 5 min when unreachable, Web Lock `perfboard-server-sync`) and `server-restore.ts` (File › Restore Earlier Version... opens a server revision as a new project). `src/state/ServerSyncState.ts` holds the status `src/ui/header/ServerSyncChip.tsx` shows. The browser stays the working copy, so the editor works without the server; blank untitled projects are never sent. No application authentication yet: the server is for the LAN, and proxy auth comes later.
 
-**Saving from the MCP server** (`mcp/src/tools/server-storage-tool.ts`, `save_to_server`; its siblings `list_server_projects`, `load_from_server` and `server_project_history` in `server-projects-tools.ts`, sharing `server-storage-api.ts`): where `PERFBOARD_SERVER_URL` is set, the stdio and HTTP servers (never the Worker) save a board to the project storage server above, so it shows in the editor's project list within about a minute. Each save over a project the server already has goes over its revision; `HeldProject.serverId` (`mcp/src/project-handles.ts`) remembers the id a held project was saved under. The other three tools only read over the same HTTP API (never the database file): they list what the server holds (the user's own boards as well as agents'), open one, or an earlier revision, as a held project bound to its `serverId` (so `save_to_server` then updates it, as the newest version), and list a project's revisions. The editor's own sync (`decide()`) brings a server-only project in as a project of its own, like any other. Details in `docs/server-storage.md`.
+**Server accounts** (optional, the server's `AUTH=on`; `docs/server-storage.md`, Accounts, has the rules and
+the state table). Not the Google accounts below, which self-hosted builds leave off. `GET /me` says whether
+there are any, and nothing under `/projects` is asked before it has answered; `{"auth": false}` or a 404 is a
+server without, and the sync is as above. `server-session.ts` keeps who signed in last (every tab sees it),
+`server-account.ts` asks, signs in and reads the `#invite=` and `#auth=` addresses, `server-account-api.ts` is
+the HTTP API, `server-ownership.ts` says whose each project is and `server-sign-out.ts` signs out.
+`ServerAccountState` holds what the UI reads. Keep to these:
+- A local copy is only removed when the server has just confirmed it holds exactly that version for that person
+  (sign-out fetches each one and compares), or the user asked for that very project to be deleted. A record in
+  storage is a memory, not proof.
+- A `project-server:<id>` record and a deletion note carry the user's id (`createStoredProject()` stamps it).
+  Before `/me` has answered the record only says `maybe`, which only that answer settles (`settleMaybes()`). A
+  pass syncs only the signed-in user's, sends nothing signed out, and gives up once `sessionStamp()` changes:
+  call `pass.check()` after anything awaited, before writing.
+- Nothing is taken into an account without its person saying so, but a project unchanged on both sides that the
+  server already lists as theirs. That is marked `unasked`, is theirs only while they're here
+  (`releaseUnasked()`), and is never removed by a deletion or, unless ticked, by signing out.
+- Only an owner's deletion is noted for the server.
+- Don't leave the page, or drop a board, while it holds a change that isn't stored (`saveNow()` says).
+- An API key's secret (the Account dialog's `ServerKeys.tsx`) is only ever in that section's own state: never in
+  a state class, a dialog's entry or storage. A refused account request makes the editor ask `/me` again
+  (`onAccountRefusal()`).
+- A new key kept beside a project goes in `PROJECT_PREFIXES` (`project-store.ts`), or a project given a new id
+  (`403 id-taken`) leaves it behind.
+- Taking projects out of a browser (`deleteProjects(ids, false)`) must never note a deletion.
+- Sync and account changes come from outside, so they work in Preview: they don't ask `isReadOnly()`.
+
+**Saving from the MCP server** (`mcp/src/tools/server-storage-tool.ts`, `save_to_server`; its siblings `list_server_projects`, `load_from_server` and `server_project_history` in `server-projects-tools.ts`, sharing `server-storage-api.ts`): where `PERFBOARD_SERVER_URL` is set, the stdio and HTTP servers (never the Worker) save a board to the project storage server above, so it shows in the editor's project list within about a minute. **A save replaces only the revision the board was loaded from or last saved as** (`HeldProject.serverId` and `serverRevision`, `mcp/src/project-handles.ts`): changed on the server since, or a `serverId` the board never read, nothing is saved unless `overwrite: true` (identical content is `unchanged`; `asNew: true` saves a new project instead). Where the storage server has accounts, every request to it carries one person's API key and nothing else does, redirects aren't followed, and a read-only key isn't offered `save_to_server`. The other three tools only read over the same HTTP API (never the database file): they list what the server holds (the user's own boards as well as agents'), open one, or an earlier revision, as a held project bound to its `serverId` (so `save_to_server` then updates it, as the newest version), and list a project's revisions. The editor's own sync (`decide()`) brings a server-only project in as a project of its own, like any other. Details in `docs/server-storage.md`.
 
 **MCP server** (`mcp/`): a separate npm package (`perfboard-designer-mcp`, own `package.json`, Node
 22+, stdio) that lets AI agents design boards. **It depends on the editor, never the other way
@@ -933,7 +960,15 @@ listed in one place. Layout: `create-server.ts` only wires things up, for three 
 `mcp/wrangler.toml`; `npm run worker:dev` / `worker:deploy`) and `http.ts` (plain Node, the same
 stateless Streamable HTTP at `POST /mcp` for a private container, `mcp/Dockerfile`, `npm run start:http`:
 one pre-shared key in `MCP_API_KEY`, at least 32 characters, sent as `Authorization: Bearer` or
-`X-API-Key` and compared in constant time; `GET /healthz` answers without it; projects live in memory,
+`X-API-Key` and compared in constant time; or, with `MCP_API_KEY` unset and `PERFBOARD_SERVER_URL` set, each
+person's own API key from the storage server's accounts, checked with its `GET /key` on every request and failing
+closed. Those callers aren't trusted with the process: each one's requests are served in a child process of
+their own (`person-pool.ts`, `person-worker.ts`, built as `dist/person-worker.js`) with a deadline and a heap limit,
+and the server only does HTTP, keys and limits and keeps their boards as JSON text (`people-store.ts`), so it
+never parses, checks or draws one. There a store's `get` is a copy (put what you change, as on the Worker), boards over
+`board-limit.ts`'s wires or parts are refused where `editor.ts`'s `readProjectFile` reads them, and the server fetches
+nothing from an address a caller names (`createServer()`'s `fetchLinks`, off unless an entry allows it: a tool that
+would fetch one must ask it), with stdio taking `PERFBOARD_API_KEY`; `GET /healthz` answers without a key; projects live in memory,
 so they're lost on restart; no CORS; 4 MiB bodies; one log line per call naming only its tools. Its
 settings are `PORT` (8090), `HOST` (0.0.0.0), `PERFBOARD_EDITOR_URL`, `PERFBOARD_MCP_SIMULATION`, and
 `PERFBOARD_IMAGE_URL` / `PERFBOARD_PROJECTS_URL`, which stay off unless set, unlike the stdio server's

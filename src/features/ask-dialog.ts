@@ -70,8 +70,9 @@ export function askText(options: AskTextOptions): Promise<string | null> {
 
 // Resolves with whether the user agreed. `danger` paints the button red, for something that can't
 // be undone. `cancelLabel` names the other button when it's an answer of its own.
-export async function askConfirm(title: string, message: string, okLabel = "Continue", danger = false, cancelLabel?: string): Promise<boolean> {
-  return (await ask({title, message, okLabel, danger, kind: "confirm", ...(cancelLabel ? {cancelLabel} : {})})) !== null;
+export async function askConfirm(title: string, message: string, okLabel = "Continue", danger = false, cancelLabel?: string,
+  option?: AskTextOptions["option"]): Promise<boolean> {
+  return (await ask({title, message, okLabel, danger, kind: "confirm", ...(cancelLabel ? {cancelLabel} : {}), ...(option ? {option} : {})})) !== null;
 }
 
 // Tells the user something from a background task (a sync), once they've answered any question

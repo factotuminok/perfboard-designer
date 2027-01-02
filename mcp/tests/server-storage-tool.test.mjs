@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {readdirSync, readFileSync} from "node:fs";
+import {createServer as createHttpServer} from "node:http";
 import {after, afterEach, beforeEach, test} from "node:test";
 import {fileURLToPath} from "node:url";
 import {Client} from "@modelcontextprotocol/sdk/client/index.js";
@@ -25,6 +26,7 @@ const {createServer: createMcpServer} = await vite.ssrLoadModule("/mcp/src/creat
 const {readProjectFile} = await vite.ssrLoadModule("/src/project-file/read-project-file.ts");
 // The storage server is plain TypeScript with no dependencies, which Node runs as it is.
 const {startServer} = await import("../../server/src/server.ts");
+const {startAuthServer} = await import("../../server/tests/auth-support.mjs");
 
 const clients = [];
 async function connect(options) {
@@ -129,11 +131,14 @@ test("Saving the same projectId after an edit updates the same server project; u
   assert.deepEqual([renamed.saved, renamed.revision, renamed.name], ["updated", 3, "Renamed"]);
 });
 
-test("An explicit serverId overwrites that project, whichever projectId made it", async () => {
+test("A serverId this board wasn't made from is replaced only with overwrite", async () => {
   const one = await call("save_to_server", {projectId: await newProject("One")});
   const other = await newProject("Other");
   await describe(other, "Another board.");
-  const over = await call("save_to_server", {projectId: other, serverId: one.serverId});
+  const text = await refused("save_to_server", {projectId: other, serverId: one.serverId});
+  assert.match(text, /^Nothing was saved: this board wasn't loaded from "One".*revision 1.*load_from_server.*asNew: true.*overwrite: true/);
+  assert.equal((await api(`/projects/${one.serverId}`)).body.revision, 1);
+  const over = await call("save_to_server", {projectId: other, serverId: one.serverId, overwrite: true});
   assert.equal(over.serverId, one.serverId);
   assert.equal(over.saved, "updated");
   assert.equal(over.revision, 2);
@@ -147,7 +152,11 @@ test("An explicit serverId overwrites that project, whichever projectId made it"
 test("An update keeps the server's name when the project has none here", async () => {
   const project = (await call("get_project", {projectId: await newProject()})).project;
   const first = await call("save_to_server", {project, name: "Kept on the server"});
-  const later = await call("save_to_server", {project: {...project, description: "More."}, serverId: first.serverId});
+  // The very same file needs no overwrite: there's nothing of anyone's to replace.
+  const same = await call("save_to_server", {project, serverId: first.serverId});
+  assert.deepEqual([same.saved, same.revision, same.name], ["unchanged", 1, "Kept on the server"]);
+  assert.match(await refused("save_to_server", {project: {...project, description: "More."}, serverId: first.serverId}), /overwrite: true/);
+  const later = await call("save_to_server", {project: {...project, description: "More."}, serverId: first.serverId, overwrite: true});
   assert.equal(later.name, "Kept on the server");
   assert.equal(later.revision, 2);
 });
@@ -168,35 +177,180 @@ test("A held project whose server copy was deleted is saved as a new project ins
   assert.notEqual(next.serverId, first.serverId);
   assert.equal(next.saved, "new");
   assert.equal(next.revision, 1);
+  assert.ok(next.note.includes(`not an update: the one this board was last saved as or loaded from (serverId "${first.serverId}") was deleted`), next.note);
+  assert.doesNotMatch(first.note, /not an update/);
   assert.equal((await api(`/projects/${next.serverId}`)).status, 200);
   // And it's that one now.
-  assert.equal((await call("save_to_server", {projectId})).serverId, next.serverId);
+  const again = await call("save_to_server", {projectId});
+  assert.equal(again.serverId, next.serverId);
+  assert.doesNotMatch(again.note, /not an update/);
 });
 
-test("Someone saving between the tool's read and its write gets one retry over the new head", async () => {
-  const projectId = await newProject("Board");
-  const {serverId} = await call("save_to_server", {projectId});
-  await describe(projectId, "Mine.");
+// Another browser's save, over the revision given.
+async function theirSave(serverId, baseRevision, using = globalThis.fetch) {
+  const {status} = await using(`${url}/projects/${serverId}`, {
+    method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({name: "Board", project: {board: {cols: 1, rows: 1}, theirs: true}, baseRevision}),
+  });
+  assert.equal(status, 200);
+}
+
+// Runs `work` with fetch replaced; `around` gets the real one to call.
+async function withFetch(around, work) {
   const realFetch = globalThis.fetch;
-  let interfered = 0;
-  globalThis.fetch = async (input, init) => {
-    if (init?.method === "PUT" && interfered++ === 0) {
-      // Another browser saves first, over the revision the tool just read.
-      const theirs = await realFetch(`${url}/projects/${serverId}`, {
-        method: "PUT", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({name: "Board", project: {board: {cols: 1, rows: 1}, theirs: true}, baseRevision: 1}),
-      });
-      assert.equal(theirs.status, 200);
-    }
-    return realFetch(input, init);
-  };
+  globalThis.fetch = (input, init) => around(realFetch, input, init);
   try {
-    const saved = await call("save_to_server", {projectId});
-    assert.deepEqual([saved.saved, saved.revision], ["updated", 3]);
+    return await work();
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+test("A project changed on the server since it was saved isn't saved over, until asked", async () => {
+  const projectId = await newProject("Board");
+  const {serverId} = await call("save_to_server", {projectId});
+  await theirSave(serverId, 1);
+  await describe(projectId, "Mine.");
+  const text = await refused("save_to_server", {projectId});
+  assert.match(text, /^Nothing was saved: "Board".*changed on the storage server.*revision 2; this board started from revision 1\./);
+  assert.match(text, new RegExp(`load_from_server with serverId "${serverId}".*asNew: true.*overwrite: true`));
+  assert.equal((await api(`/projects/${serverId}`)).body.project.theirs, true);
+  // Naming the project doesn't get round it.
+  assert.match(await refused("save_to_server", {projectId, serverId}), /started from revision 1/);
+
+  const saved = await call("save_to_server", {projectId, overwrite: true});
+  assert.deepEqual([saved.serverId, saved.saved, saved.revision], [serverId, "updated", 3]);
   assert.equal((await api(`/projects/${serverId}`)).body.project.description, "Mine.");
+  assert.equal((await api(`/projects/${serverId}/revisions/2`)).body.project.theirs, true, "theirs stays in the history");
+  // The revision it saved is the one it goes by now.
+  await describe(projectId, "Mine again.");
+  assert.equal((await call("save_to_server", {projectId})).revision, 4);
+});
+
+test("asNew saves a new project and leaves the changed one alone; loading the newer one is the other way", async () => {
+  const projectId = await newProject("Board");
+  const {serverId} = await call("save_to_server", {projectId});
+  await theirSave(serverId, 1);
+  await describe(projectId, "Mine.");
+  assert.match(await refused("save_to_server", {projectId, serverId, asNew: true}), /not both/);
+  const copy = await call("save_to_server", {projectId, asNew: true});
+  assert.notEqual(copy.serverId, serverId);
+  assert.deepEqual([copy.saved, copy.revision], ["new", 1]);
+  assert.equal((await api(`/projects/${serverId}`)).body.revision, 2);
+  assert.equal((await call("save_to_server", {projectId})).serverId, copy.serverId, "the board follows the new one");
+
+  const loaded = await call("load_from_server", {serverId});
+  await describe(loaded.projectId, "Redone on theirs.");
+  assert.equal((await call("save_to_server", {projectId: loaded.projectId})).revision, 3);
+});
+
+test("A save whose answer was lost is found to be there, not taken for someone else's change", async () => {
+  const projectId = await newProject("Board");
+  const {serverId} = await call("save_to_server", {projectId});
+  await describe(projectId, "Sent, but no answer.");
+  await withFetch(async (real, input, init) => {
+    const response = await real(input, init);
+    if (init?.method === "PUT") throw new TypeError("the connection dropped");
+    return response;
+  }, () => refused("save_to_server", {projectId}));
+  const again = await call("save_to_server", {projectId});
+  assert.deepEqual([again.saved, again.revision], ["unchanged", 2]);
+  await describe(projectId, "Next.");
+  assert.equal((await call("save_to_server", {projectId})).revision, 3);
+});
+
+test("Someone saving between the tool's read and its write is not saved over either", async () => {
+  for (const [overwrite, outcome] of [[false, undefined], [true, 3]]) {
+    const projectId = await newProject("Board");
+    const {serverId} = await call("save_to_server", {projectId});
+    await describe(projectId, "Mine.");
+    let interfered = 0;
+    await withFetch(async (real, input, init) => {
+      // Another browser saves first, over the revision the tool just read.
+      if (init?.method === "PUT" && interfered++ === 0) await theirSave(serverId, 1, real);
+      return real(input, init);
+    }, async () => {
+      if (overwrite) assert.equal((await call("save_to_server", {projectId, overwrite})).revision, outcome);
+      else assert.match(await refused("save_to_server", {projectId}), /revision 2; this board started from revision 1/);
+    });
+    assert.equal((await api(`/projects/${serverId}`)).body.revision, overwrite ? 3 : 2);
+  }
+});
+
+test("An id the server says is another account's is tried once more under another", async () => {
+  const tried = [];
+  const taken = times => (real, input, init) => {
+    if (init?.method !== "PUT") return real(input, init);
+    tried.push(String(input));
+    return tried.length <= times
+      ? Promise.resolve(Response.json({error: "id-taken", message: "This id is taken."}, {status: 403}))
+      : real(input, init);
+  };
+  const saved = await withFetch(taken(1), async () => call("save_to_server", {projectId: await newProject("Board")}));
+  assert.equal(tried.length, 2);
+  assert.notEqual(tried[0], tried[1]);
+  assert.ok(tried[1].endsWith(saved.serverId));
+  tried.length = 0;
+  await withFetch(taken(2), async () => assert.match(await refused("save_to_server", {projectId: await newProject("Board")}), /This id is taken/));
+  assert.equal(tried.length, 2);
+});
+
+test("A server with accounts has its refusals said in words to act on", async () => {
+  const accounts = await startAuthServer({settings: {maxUserProjects: 1, maxUserBytes: 3000}});
+  try {
+    const ann = accounts.seed("ann"), root = accounts.seed("root", {admin: true});
+    const keyFor = async scope => (await ann.post("/me/keys", {name: scope, scope})).json.key;
+    const as = (key, readOnly = false) => connect({projectServer: accounts.url, ...(key ? {projectKey: {key, readOnly}} : {})});
+    const key = await keyFor("write");
+    const writing = await as(key);
+
+    const projectId = await newProject("First");
+    await call("save_to_server", {projectId}, writing);
+    assert.match(await refused("save_to_server", {projectId: await newProject("Second")}, writing),
+      /^Nothing was saved\. You have reached the limit of 1 projects.*deleting projects/);
+    await describe(projectId, "x".repeat(4000));
+    const full = await refused("save_to_server", {projectId}, writing);
+    assert.match(full, /^Nothing was saved\. .*more than your limit of 3000 bytes.*deleting projects/);
+    assert.doesNotMatch(full, /too big/);
+
+    // A key taken for a writing one: the server still refuses the save.
+    const reading = await as(await keyFor("read"));
+    assert.match(await refused("save_to_server", {projectId}, reading), /read-only, so nothing can be saved/);
+    assert.match(await refused("list_server_projects", {}, await as(undefined)), /has accounts.*PERFBOARD_API_KEY/);
+    assert.match(await refused("list_server_projects", {}, await as(`pbd_${"A".repeat(43)}`)), /doesn't accept the API key/);
+    assert.equal((await root.call("PATCH", `/admin/users/${ann.me.id}`, {body: {blocked: true}})).status, 200);
+    for (const [name, args] of [["list_server_projects", {}], ["load_from_server", {serverId: "x"}], ["server_project_history", {serverId: "x"}], ["save_to_server", {projectId}]]) {
+      assert.match(await refused(name, args, writing), /is blocked/, name);
+    }
+    await withFetch(() => Promise.resolve(Response.json({error: "busy", message: "The server is busy."}, {status: 503})),
+      async () => assert.match(await refused("save_to_server", {projectId}, writing), /is busy\. Try again/));
+  } finally {
+    await accounts.close();
+  }
+});
+
+test("The key goes only to the storage server: no redirect is followed with it", async () => {
+  const seen = [];
+  const listen = async handle => {
+    const server = createHttpServer(handle);
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    return {server, url: `http://127.0.0.1:${server.address().port}`};
+  };
+  const elsewhere = await listen((request, response) => {
+    seen.push(request.headers.authorization);
+    response.end("{}");
+  });
+  const redirecting = await listen((request, response) => response.writeHead(307, {Location: `${elsewhere.url}${request.url}`}).end());
+  try {
+    const using = await connect({projectServer: redirecting.url, projectKey: {key: `pbd_${"A".repeat(43)}`, readOnly: false}});
+    const projectId = await newProject("Board");
+    assert.match(await refused("list_server_projects", {}, using), /error 307/);
+    assert.match(await refused("save_to_server", {projectId}, using), /error 307/);
+    assert.deepEqual(seen, []);
+  } finally {
+    elsewhere.server.close();
+    redirecting.server.close();
+  }
 });
 
 test("A board with errors is still saved, and the reply counts them", async () => {

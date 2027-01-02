@@ -30,7 +30,8 @@ registerAutoplaceTool(local, "fast");
 registerAutorouteTool(local);
 registerBoardTools(local);
 registerSchematicTools(local);
-registerShareLinkTools(local, PUBLIC_EDITOR_URL);
+// Only self-contained links are read here (below), so there's never one to fetch.
+registerShareLinkTools(local, PUBLIC_EDITOR_URL, {fetchLinks: false});
 
 // `layout` is the build in front, which tools work on unless their ops say another; the result says the one it ended on.
 async function execute({project, steps, layout, link, name, expectNets}: {

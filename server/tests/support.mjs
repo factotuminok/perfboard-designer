@@ -16,18 +16,21 @@ export function sampleProject(extra = {}) {
  * Starts the real server on an ephemeral port over a database file in a temp directory
  * (`dir`, kept between `restart()`s), with a way to call it.
  */
-export async function startTestServer({ dir, now, basePath } = {}) {
+export async function startTestServer({ dir, now, basePath, ...more } = {}) {
   const ownDir = dir ?? mkdtempSync(join(tmpdir(), "perfboard-server-"));
   const file = join(ownDir, "projects.sqlite");
   const lines = [];
-  let running = await startServer({
-    port: 0,
-    host: "127.0.0.1",
-    file,
-    now,
-    basePath,
-    log: (line) => lines.push(line),
-  });
+  const start = () =>
+    startServer({
+      port: 0,
+      host: "127.0.0.1",
+      file,
+      now,
+      basePath,
+      log: (line) => lines.push(line),
+      ...more,
+    });
+  let running = await start();
 
   const test = {
     dir: ownDir,
@@ -41,7 +44,7 @@ export async function startTestServer({ dir, now, basePath } = {}) {
     },
     /** Calls the API; the body is sent as JSON unless `raw` is given. */
     async call(method, path, { body, raw, headers = {} } = {}) {
-      const init = { method, headers: { ...headers } };
+      const init = { method, headers: { ...headers }, redirect: "manual" };
       if (body !== undefined) {
         init.body = JSON.stringify(body);
         init.headers["Content-Type"] ??= "application/json";
@@ -62,14 +65,7 @@ export async function startTestServer({ dir, now, basePath } = {}) {
     },
     async restart() {
       await running.close();
-      running = await startServer({
-        port: 0,
-        host: "127.0.0.1",
-        file,
-        now,
-        basePath,
-        log: (line) => lines.push(line),
-      });
+      running = await start();
     },
     async close({ keepFiles = false } = {}) {
       await running.close();

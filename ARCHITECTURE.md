@@ -1617,6 +1617,33 @@ names a copy stored on Perfboard Designer's project storage instead.
 
 **Server storage** (optional; `docs/server-storage.md` has the build setting, the API and the sync rules). An editor built with `PERFBOARD_SERVER_URL` (unset, empty or `off` is the default: none) also saves each project to a self-hosted server: the zero-dependency Node service in `server/` (`node:sqlite`, one SQLite file; API in `server/README.md`). `src/features/server/` is the editor's side: `server-config.ts` (the build setting), `server-reconcile.ts` (`decide()`: one project's step from its local and server revisions; a project changed on both sides is kept twice, the server's copy as `<name> (server copy)`), `server-sync.ts` (the loop: a push 2 s after a change, a refresh every 60 s while visible, backoff to 5 min when unreachable, Web Lock `perfboard-server-sync`) and `server-restore.ts` (File › Restore Earlier Version... opens a server revision as a new project). `src/state/ServerSyncState.ts` holds the status `src/ui/header/ServerSyncChip.tsx` shows. The browser stays the working copy, so the editor works without the server; blank untitled projects are never sent. No application authentication yet: the server is for the LAN, and proxy auth comes later.
 
+**Server accounts** (optional, the server's `AUTH=on`; `docs/server-storage.md`, Accounts, has the rules and
+the state table). Not the Google accounts below, which self-hosted builds leave off. `GET /me` says whether
+there are any, and nothing under `/projects` is asked before it has answered; `{"auth": false}` or a 404 is a
+server without, and the sync is as above. `server-session.ts` keeps who signed in last (every tab sees it),
+`server-account.ts` asks, signs in and reads the `#invite=` and `#auth=` addresses, `server-account-api.ts` is
+the HTTP API, `server-ownership.ts` says whose each project is and `server-sign-out.ts` signs out.
+`ServerAccountState` holds what the UI reads. Keep to these:
+- A local copy is only removed when the server has just confirmed it holds exactly that version for that person
+  (sign-out fetches each one and compares), or the user asked for that very project to be deleted. A record in
+  storage is a memory, not proof.
+- A `project-server:<id>` record and a deletion note carry the user's id (`createStoredProject()` stamps it).
+  Before `/me` has answered the record only says `maybe`, which only that answer settles (`settleMaybes()`). A
+  pass syncs only the signed-in user's, sends nothing signed out, and gives up once `sessionStamp()` changes:
+  call `pass.check()` after anything awaited, before writing.
+- Nothing is taken into an account without its person saying so, but a project unchanged on both sides that the
+  server already lists as theirs. That is marked `unasked`, is theirs only while they're here
+  (`releaseUnasked()`), and is never removed by a deletion or, unless ticked, by signing out.
+- Only an owner's deletion is noted for the server.
+- Don't leave the page, or drop a board, while it holds a change that isn't stored (`saveNow()` says).
+- An API key's secret (the Account dialog's `ServerKeys.tsx`) is only ever in that section's own state: never in
+  a state class, a dialog's entry or storage. A refused account request makes the editor ask `/me` again
+  (`onAccountRefusal()`).
+- A new key kept beside a project goes in `PROJECT_PREFIXES` (`project-store.ts`), or a project given a new id
+  (`403 id-taken`) leaves it behind.
+- Taking projects out of a browser (`deleteProjects(ids, false)`) must never note a deletion.
+- Sync and account changes come from outside, so they work in Preview: they don't ask `isReadOnly()`.
+
 **Accounts** (optional; `docs/accounts.md` has the setup steps and the HTTP API). Signed in with
 Google, the projects a user keeps in their account are saved on the project storage too, and can
 be shared by a live link:
@@ -2860,12 +2887,44 @@ boards. It runs three ways:
   each `/mcp` request calls, never their arguments, to find what's slow.
 
 - `src/http.ts`: plain Node, the same stateless Streamable HTTP at `POST /mcp`, for a private deployment
-  (`mcp/Dockerfile`, `npm run start:http`, in CI as the `perfboard-designer-mcp` image). It takes one
-  pre-shared key, `MCP_API_KEY` (at least 32 characters, sent as `Authorization: Bearer` or `X-API-Key`,
-  compared in constant time), and `GET /healthz` answers without it. Projects live in memory, so they're
+  (`mcp/Dockerfile`, `npm run start:http`, in CI as the `perfboard-designer-mcp` image). Callers send a key as
+  `Authorization: Bearer` or `X-API-Key`: either one pre-shared key, `MCP_API_KEY` (at least 32 characters,
+  compared in constant time), or, with it unset and `PERFBOARD_SERVER_URL` set, their own API key from the
+  storage server's accounts (below). `GET /healthz` answers without one. Projects live in memory, so they're
   lost on restart; there are no CORS headers; bodies over 4 MiB get a 413; its log line per call names only
-  the tools. `PORT` (8090) and `HOST` (0.0.0.0) are its own; `PERFBOARD_IMAGE_URL` and
-  `PERFBOARD_PROJECTS_URL` stay off unless set, unlike the stdio server's public defaults.
+  the tools and, with people's keys, the username. `PORT` (8090) and `HOST` (0.0.0.0) are its own;
+  `PERFBOARD_IMAGE_URL` and `PERFBOARD_PROJECTS_URL` stay off unless set, unlike the stdio server's public defaults.
+
+**People's own keys** (`http.ts`). Before anything else of a request is read, its key is checked for form and then
+with `GET /key` on the storage server, every time, so a deleted key or a blocked person stops at the next request;
+anything but a clear yes lets nobody in (401, 403, or 503 when the server can't say). `address-limits.ts` bounds the
+checks: for a key not accepted lately, 4 at once and 30 bad ones in 15 minutes for its address (`TRUST_PROXY` as the
+storage server) and 32 at once for all addresses; for one accepted in the last 24 hours only 8 at once for its person,
+as a hosted client's users share a few addresses and nobody else may hold their keys back. A person has 4 requests
+at once. The key goes to the storage server with each request of the storage tools and nowhere else. The stdio server
+sends `PERFBOARD_API_KEY` the same way.
+
+Those people aren't trusted with the process, as one call on a crafted board could hold it for hours or run it out of
+memory. Each person's requests, with either scope of key, are served one at a time in a child process of their own
+(`person-pool.ts` in the server, `person-worker.ts` in the child), which has a heap limit and a deadline per request,
+ends after 5 idle minutes, and is one of at most 16 (`MCP_WORKERS`, `MCP_WORKER_MEMORY_MB`, `MCP_REQUEST_SECONDS`).
+A process, not a worker thread: a single large allocation past a thread's heap limit ends the whole process. The
+server does HTTP, keys, limits and body reading and never parses, checks or draws a board. It keeps the held projects
+as JSON text (`people-store.ts`: 50 and 32 MiB per person and scope, dropped after a day unused), and the child's
+`ProjectStore` asks for them in messages: a child is only ever handed those of the request it's on, and they outlive
+it. So `get` there is a copy, and a tool puts what it changes, as on the Cloudflare Worker.
+
+JSON-RPC batches are refused, and answers over 16 MiB. Boards that are too big are refused where `editor.ts`'s
+`readProjectFile` reads them (and in `project-source.ts`, for a file passed on unread), by `board-limit.ts`: its lists
+before reading (3000 wires, 1000 parts, and bounds on the others), and after it what grows as their square (wires
+crossing, touching or lying along each other, holes wires pass over, parts sharing holes). A new list in the project
+file, or work that compares every pair of something, needs a bound there.
+
+The server there also fetches nothing from an address a caller names, so a friend's key can't reach the server's own
+network: `createServer()`'s `fetchLinks`, off unless an entry allows it (stdio, the Worker and the shared-key mode
+do), is what `read_share_link` asks before fetching a `src=` link, and any other tool that would fetch a caller's
+address must ask it too. `p=` and live links only ever go to the configured storage. Nor does a caller say where a
+share link opens (`editorUrlInput`), as the link carries the board there.
 
 The stdio server works without the Worker. It points at it only for two extras, set in its
 environment: `PERFBOARD_IMAGE_URL` (`make_share_link`'s `image`) and `PERFBOARD_PROJECTS_URL`
@@ -2876,8 +2935,9 @@ When `PERFBOARD_SERVER_URL` is set, the stdio and HTTP servers (never the Worker
 `save_to_server` (`mcp/src/tools/server-storage-tool.ts`): it saves a board to the project storage server
 that the editor syncs with, and `list_server_projects`, `load_from_server` and `server_project_history`
 (`tools/server-projects-tools.ts`, over the same HTTP API, GET only; shared calls in `tools/server-storage-api.ts`)
-list the server's projects, open one (or an earlier revision) as a held project and list its revisions. A held project keeps the server id it was saved under
-(`HeldProject.serverId`, `mcp/src/project-handles.ts`), and an update goes over that project's revision.
+list the server's projects, open one (or an earlier revision) as a held project and list its revisions. A held project keeps the server id it was loaded from or saved under
+and the revision it had then (`HeldProject.serverId`, `serverRevision`, `mcp/src/project-handles.ts`), and a save replaces only that revision unless told to `overwrite`.
+A read-only API key isn't offered `save_to_server`.
 The rules are in [docs/server-storage.md](docs/server-storage.md#saving-from-the-mcp-server).
 
 Tool code must not use Node APIs, because it also runs on the Worker. **It depends on the editor,
@@ -2902,7 +2962,10 @@ dependency is listed in one place.
 | `board-image.ts` | SVG pictures via the board renderer (`schematicSvg()` the schematic's) |
 | `board-png.ts` | PNG pictures: that SVG rasterized by resvg-wasm, which each entry point hands over (`setResvgWasm`); `schematicPng()` for `render_board`'s `view: "schematic"` |
 | `image-requests.ts` | the Worker's `GET /render.svg` and `/render.png`, a board from a share link's parameters |
-| `project-handles.ts` | projects kept under a `projectId` (memory on stdio, a Durable Object each on the Worker) |
+| `project-handles.ts` | projects kept under a `projectId` (memory on stdio and HTTP, a Durable Object each on the Worker) |
+| `people-store.ts` | the HTTP server's held projects with people's own keys, as text, a bounded store for each person and scope |
+| `person-pool.ts`, `person-worker.ts` | the HTTP server's child process for each person with their own key: the pool in the server, and what runs in the child |
+| `address-limits.ts`, `board-limit.ts` | with people's own keys: what an address may ask of the key check, and how big a board is taken |
 | `stored-projects.ts` | stored projects: a frozen copy under a short id from a name, a hash added when it's taken; `ProjectStorage` is a Durable Object each on the Worker (`StoredProjectHolder`, deleted after a year unopened), the hosted server's HTTP API on stdio |
 | `project-requests.ts` | the Worker's `POST /projects` and `GET /<id>.json`, `.png`, `.svg` |
 | `accounts/` | the Worker's optional accounts (`docs/accounts.md`): `google-id-token.ts` checks Google's ID token, `session.ts` signs the session cookie, `account-holder.ts` is a Durable Object per user (their projects, revisions, share keys, ban, email choice), `live-links.ts` one per live link's key (whose it is), `user-index.ts` the users list for `ADMIN_EMAILS`, `email-consent.ts` the email choice, unsubscribe links and page, `account-requests.ts` the `/account`, `/admin`, `/live/` and `/unsubscribe` routes. Worker only, off until `GOOGLE_CLIENT_ID` and `SESSION_SECRET` are set |

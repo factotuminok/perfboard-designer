@@ -481,6 +481,12 @@ https://projects.perfboarddesigner.com/mcp; a local one is `cd mcp && npm run bu
 
 With `cd server && node src/server.ts` running and the editor started with `PERFBOARD_SERVER_URL=/api npm run start`: change a project and wait for "Saved to server" next to its name. Clear the site's data (or use a new browser profile), reload, and the project comes back from the server. A blank untitled project shows no chip and is never sent.
 
+With accounts (`AUTH=on`; `server/README.md` has the settings), use the dev server's own address as
+`PUBLIC_URL`, as the server checks each change's `Origin` against it. Open the admin invite it prints to its
+log, then invite a second person from the account's **People** dialog and use another browser profile for
+them. Worth checking: a guest's page asks nothing under `/api/projects`; two tabs, signing out and in as the
+other person in one; signing out with the server stopped.
+
 ## Pitfalls
 
 - The editor is at `/app/`, not `/`.

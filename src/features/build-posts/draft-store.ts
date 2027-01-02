@@ -43,6 +43,23 @@ export async function writeDraft(key: string, draft?: PostDraft) {
   });
 }
 
+// For a project given a new id.
+export async function moveDraft(from: string, to: string) {
+  const db = await store();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("drafts", "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    const drafts = tx.objectStore("drafts");
+    const read = drafts.get(from);
+    read.onsuccess = () => {
+      if (read.result === undefined) return;
+      drafts.put(read.result, to);
+      drafts.delete(from);
+    };
+  });
+}
+
 export async function restoreDraft(draft: PostDraft): Promise<PostDraft> {
   const key = draftKey(draft);
   if (!key) return draft;

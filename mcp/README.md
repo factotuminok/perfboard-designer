@@ -75,6 +75,28 @@ public unless set, and `off` to do without (agents are then not offered it):
 
 Point them at a local Worker with `http://localhost:8787/render.svg` and `http://localhost:8787`.
 
+### Saving into your own project storage
+
+If you run the [project storage server](../server/README.md), point the MCP server at it and the agent can
+list, open and save your projects (`list_server_projects`, `load_from_server`, `server_project_history`,
+`save_to_server`). Without accounts, `PERFBOARD_SERVER_URL` is all it takes.
+
+With accounts (`AUTH=on`), make an API key in the editor's account dialog (API keys), *read and write* to let
+the agent save, and set it beside the address, which is then the editor's with `/api`:
+
+```bash
+claude mcp add \
+  --env PERFBOARD_SERVER_URL=https://boards.example/api \
+  --env PERFBOARD_API_KEY=pbd_… \
+  --scope user perfboard -- node /path/to/perfboard-designer/mcp/dist/server.js
+```
+
+or, in a client's JSON configuration, `"env": {"PERFBOARD_SERVER_URL": "…", "PERFBOARD_API_KEY": "pbd_…"}`.
+The key is a password for your projects: keep the configuration file private, and delete the key in the editor
+if it gets out. It's sent to that address and nowhere else, so use `https` unless the server is on your own
+computer. A key that doesn't look like one stops the server at start. With a *read* key the agent isn't offered
+`save_to_server`.
+
 ## Start with a schematic
 
 Call `create_circuit` with parts and nets. The editor places the symbols and draws connections.
@@ -293,9 +315,9 @@ Check `datasheet.type` before using it.
 | `validate_project` | Lists every problem, with where it is: unreadable entries, unknown parts, pins off the board, two parts' pins in one hole (but a part plugged into female headers, every pin in a socket; two parts' leads are only a warning), overlapping parts, wires that connect nothing (a loose end, or no pins on their net), a two-lead part shorted out (both leads on one net or strip), IC pins and two-lead parts' leads connected to nothing, supply rails shorted together (VCC with 5V is one rail, VCC with GND a short), LEDs, electrolytic capacitors and + and − pins in backwards or a diode conducting straight across the supply (judged by the rails: pins named like VCC, GND or 5V, battery holders' terminals and holes noted `+9V`), and on a stripboard, pins or wire ends in a cut hole. Notes list what's worth a look but often meant: a wire passing over a pin without ending there, a strip joining a chip's own pins, wires crossing. The editor's Nets panel shows the same problems at the same levels: both use the editor's shared checker. Pass `expectNets` (the netlist you meant, e.g. `[["U1.8", "U1.4", "R1.1", "J1.1"], ["U1.2", "U1.6", "C1.+"]]`) and every missing or extra connection is an error; for a kept project it's remembered, so `edit_project` and `make_share_link` check against it too, and saved in it as its required connections (`requirements`, which the editor shows the user), replacing any saved before (`[]` forgets it and takes them out). A whole project sent here is kept, and the reply gives its `projectId`. |
 | `simulate` | [Experimental, disabled by default](#run-the-circuit). Tests the board, breadboard or schematic. Supports measurements, comparisons, sweeps and plots. |
 | `make_share_link` | Validates the project (with `expectNets`, given or remembered, which the link carries as the project's required connections) and returns the link that opens it, and `image`: the address of an SVG picture of the board, drawn as the editor draws it (served by the hosted Worker, below). A project with a description also gets `page`: the same link opening a page to read, with the board, its description, parts and nets. It refuses a project with errors unless `allowErrors` is set. `editorUrl` points it at another copy of the editor, e.g. `http://localhost:3000/app/`; it defaults to `PERFBOARD_EDITOR_URL`. Use `store: true` or `storeAs: "led-blinker"` to also publish a public snapshot without signing in. `stored` contains the snapshot link, file and pictures. If storage fails, `storeError` explains why and the self-contained link still works. |
-| `save_to_server` | Only where a [project storage server](../server/README.md) is set (`PERFBOARD_SERVER_URL`; the hosted Worker never has it). Saves the project into it, so it shows up in the user's editor project list (File > Projects) within about a minute, or when the editor tab is next focused, with no link to open. Returns `serverId`, `name`, `revision` and `saved` (`new`, `updated` or `unchanged`). Saving the same `projectId` again updates that project (the earlier version stays in File > Restore Earlier Version), and `serverId` updates one saved before. A board with errors is saved anyway, the reply counts them. `name` defaults to the project's name here; an update with no name keeps the one the project has on the server, and a new project with none is called "Untitled (from MCP)". |
+| `save_to_server` | Only where a [project storage server](../server/README.md) is set (`PERFBOARD_SERVER_URL`; the hosted Worker never has it), and not with a read-only API key. It saves only over the version the board was loaded from or last saved as: a project changed on the server since, or a `serverId` the board never read, needs `overwrite: true` (or `asNew: true` for a new project; see [the save rule](../docs/server-storage.md#saving-from-the-mcp-server)). Saves the project into it, so it shows up in the user's editor project list (File > Projects) within about a minute, or when the editor tab is next focused, with no link to open. Returns `serverId`, `name`, `revision` and `saved` (`new`, `updated` or `unchanged`). Saving the same `projectId` again updates that project (the earlier version stays in File > Restore Earlier Version), and `serverId` updates one saved before. A board with errors is saved anyway, the reply counts them. `name` defaults to the project's name here; an update with no name keeps the one the project has on the server, and a new project with none is called "Untitled (from MCP)". |
 | `list_server_projects` | Only where a [project storage server](../server/README.md) is set (`PERFBOARD_SERVER_URL`), like `save_to_server`. Lists what the server holds, most recently changed first: the boards the user drew in the editor (`source` `editor`) and the ones agents saved (`agent`, ids starting `mcp-`). Returns `projects` (`serverId`, `name`, `revision`, `updatedAt`, `sizeKB`, `source`, `deleted` for a deleted one), `total` and `shown`. `query` keeps names containing that text, `includeDeleted` adds deleted projects, `limit` (default 50, at most 200) cuts the list, and the reply says so when it did. Read-only. |
-| `load_from_server` | Only where a project storage server is set. Opens a saved project by `serverId` as a project kept here under a new `projectId`, read as `read_share_link` reads a link (`skipped` counts entries that couldn't be kept), ready for `edit_project`. `save_to_server` with that `projectId` then updates the same server project. `revision` (from `server_project_history`) opens an earlier version instead; saving it puts it back as the newest and the later versions stay in the history. Returns `serverId`, `name`, `revision`, `loadedRevision`, `head` and a `note`. A deleted project can't be opened, but its earlier versions can. Read-only on the server. |
+| `load_from_server` | Only where a project storage server is set. Opens a saved project by `serverId` as a project kept here under a new `projectId`, read as `read_share_link` reads a link (`skipped` counts entries that couldn't be kept), ready for `edit_project`. `save_to_server` with that `projectId` then updates the same server project, unless it changed there meanwhile. `revision` (from `server_project_history`) opens an earlier version instead; saving it puts it back as the newest and the later versions stay in the history. Returns `serverId`, `name`, `revision`, `loadedRevision`, `head` and a `note`. A deleted project can't be opened, but its earlier versions can. Read-only on the server. |
 | `server_project_history` | Only where a project storage server is set. Lists the versions the server keeps of one saved project, newest first: `revision`, `name`, `updatedAt`, `sizeKB` and `current`, with `head`. The server keeps the newest 20, one per hour for 48 hours and one per day for 30 days. A deleted project's are listed too (`deleted`), for 90 days. Read-only. |
 | `show_board` | Shows the user a picture of the board (or, with `view: "schematic"`, its schematic) right in the chat, as the editor draws it, with a button that opens it in the editor: an [MCP App](https://modelcontextprotocol.io/docs/extensions/apps), for clients that show them (e.g. Claude, ChatGPT), which don't load Markdown images from links. The picture travels in the result's `_meta`, to the page and not to the agent; the page is the `ui://perfboard/board-view.html` resource. Clients without MCP Apps show nothing. |
 | `read_share_link` | Reads the project out of a link you share with the agent (`z=`, `json=` or `src=`, snapshot `p=` or live `live=` links) and keeps it under a `projectId`, so the agent can change an existing board. |
@@ -317,8 +339,15 @@ format, field by field), `perfboard://docs/share-links` (the link format), `perf
 ## Self-hosting over HTTP
 
 `src/http.ts` runs the same server as plain Node, for a private deployment such as a container behind
-an ingress. It serves stateless Streamable HTTP at `POST /mcp`. There are no accounts or sign-in: one
-pre-shared key guards it, and it speaks plain HTTP, so put it behind a TLS-terminating proxy.
+an ingress. It serves stateless Streamable HTTP at `POST /mcp` and speaks plain HTTP, so put it behind a
+TLS-terminating proxy. Who may call it is one of two things:
+
+| Mode | Set | Callers send | Projects in progress and saved |
+| --- | --- | --- | --- |
+| **Each person's own key** | `PERFBOARD_SERVER_URL` to a [storage server](../server/README.md) with accounts (`AUTH=on`), and no `MCP_API_KEY` | the API key they made in the editor's account dialog | each person's own |
+| **One shared key** | `MCP_API_KEY` | that key | shared by everyone who has it; a storage server, if set, must be without accounts |
+
+With neither, it doesn't start.
 
 From this repo, with Node 22 or newer:
 
@@ -326,6 +355,9 @@ From this repo, with Node 22 or newer:
 cd mcp
 npm install
 npm run build
+# each person's own key
+PERFBOARD_SERVER_URL=http://127.0.0.1:8081 npm run start:http
+# or one shared key
 MCP_API_KEY="$(openssl rand -base64 32)" npm run start:http
 ```
 
@@ -333,6 +365,8 @@ Or as a container, from the repo root (the image is built on `node:26-alpine`):
 
 ```bash
 docker build -f mcp/Dockerfile -t perfboard-mcp .
+docker run -e PERFBOARD_SERVER_URL=http://perfboard-designer-server:8081 -p 8090:8090 perfboard-mcp
+# or
 docker run -e MCP_API_KEY=<at least 32 characters> -p 8090:8090 perfboard-mcp
 ```
 
@@ -343,29 +377,112 @@ Settings are environment variables:
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| `MCP_API_KEY` | The pre-shared key, at least 32 characters. The server exits at start if it's shorter or missing. | none |
+| `MCP_API_KEY` | The shared key, at least 32 characters; the server exits at start if it's shorter. Unset, people use their own keys (needs `PERFBOARD_SERVER_URL`). | none |
 | `PORT` | Listen port, an integer from 0 to 65535 | `8090` |
 | `HOST` | Listen address | `0.0.0.0` |
 | `PERFBOARD_EDITOR_URL` | Where share links open | the public editor |
 | `PERFBOARD_MCP_SIMULATION` | `1` turns simulation on, as `create-server.ts` reads it | off |
 | `PERFBOARD_IMAGE_URL` | `make_share_link`'s `image` | off |
 | `PERFBOARD_PROJECTS_URL` | Stored projects (`make_share_link`'s `store`, `read_share_link`'s snapshot links) | off |
-| `PERFBOARD_SERVER_URL` | The [project storage server](../server/README.md) (e.g. `http://perfboard-designer-server:8081`) that `save_to_server` saves boards to and the three tools below read from, so they show up in the editor's project list. The server has no accounts: keep it on a private network. The stdio server reads it too. | off |
+| `PERFBOARD_SERVER_URL` | The [project storage server](../server/README.md) (e.g. `http://perfboard-designer-server:8081`) that `save_to_server` saves boards to and the three tools below read from, so they show up in the editor's project list. With `MCP_API_KEY` unset it must have accounts. A server without accounts belongs on a private network. The stdio server reads it too. | off |
 
 Unlike the stdio server, `PERFBOARD_IMAGE_URL` and `PERFBOARD_PROJECTS_URL` are off unless set here, and
 an empty value or `off` does the same. Kept projects are in memory, so they're lost when the process
 restarts.
 
 Clients send the key with each request, as `Authorization: Bearer <key>` or `X-API-Key: <key>`, to
-`http://<host>:8090/mcp`. Requests without it get a 401. The other responses:
+`/mcp` at the server's address. Requests without a good one get a 401. The other responses:
 
 - `GET /healthz` answers `ok` without a key, for probes.
 - Any other path is a 404, and a request to `/mcp` that isn't a POST is a 405.
-- A body that isn't JSON is a 400; a body over 4 MiB is a 413 and the connection closes.
-- Each `/mcp` call writes one JSON log line with the tools it called, its size, its status and its time.
-  Arguments are never logged.
+- A body that isn't JSON is a 400; a body over 4 MiB is a 413.
+- Each `/mcp` call writes one JSON log line with the tools it called, its size, its status and its time, and
+  with people's own keys the username. Arguments and keys are never logged.
 - On SIGTERM or SIGINT the server stops accepting connections, lets requests in flight finish for up to
   10 seconds, and exits 0.
+
+### Connecting a client
+
+The client has to be able to send a header with each request. **Claude Code:**
+
+```bash
+claude mcp add --transport http --scope user perfboard https://mcp.example/mcp \
+  --header "Authorization: Bearer pbd_…"
+```
+
+Clients configured with JSON (Cursor, for one) take the address and the header:
+
+```json
+{
+  "mcpServers": {
+    "perfboard": {
+      "url": "https://mcp.example/mcp",
+      "headers": {"Authorization": "Bearer pbd_…"}
+    }
+  }
+}
+```
+
+Clients that only sign in with OAuth and can't send a header (the claude.ai and ChatGPT connector settings,
+for one) don't work with this server.
+
+### People's own keys
+
+- The storage server is asked whose a key is on every request, so a deleted key, and a blocked or removed
+  account, stop at once. A *read* key isn't offered `save_to_server`.
+- It lets nobody in when it can't be sure: 401 for a key that isn't one, 403 for a blocked account, 503 when the
+  storage server can't be reached, has no accounts or answers oddly.
+- Each person's projects in progress are their own: another's `projectId` is unknown. They're kept apart by the
+  key's scope too, so a read key doesn't see, or push out, what was made with a read and write one. At most 50
+  of them and 32 MiB for each, the least recently used going first, and all are dropped after a day unused.
+- At most 4 requests at once per person (429 beyond). A request is one message: a JSON-RPC batch is refused.
+- Keys being checked: 4 at once for an address and 32 in all (429, 503), and an address that has sent 30 bad keys
+  in 15 minutes gets 429 for the rest of them. A key accepted in the last 24 hours is held by none of that, only by
+  8 checks at once of its person's (429), so neither a stranger nor a neighbour behind the same address can hold it
+  back; it's still checked every time. Behind a proxy set `TRUST_PROXY`, or everyone is one address.
+- A board that's too big is refused: over 3000 wires or 1000 parts, wires that cross, touch or lie along each other
+  more than 50,000 times or pass over more than 200,000 holes, parts piled into one another's holes, or another
+  list (pads, labels, nets and so on) far past any real board's (`src/board-limit.ts`). So is an answer over 16 MiB.
+- `make_share_link` takes no `editorUrl`: links open at `PERFBOARD_EDITOR_URL`, as a link carries the whole board
+  to wherever it points.
+- The server fetches nothing from an address a caller names, so nobody can use it to reach your network:
+  `read_share_link` doesn't open `src=` links (the agent downloads the file and passes it as `project`), and
+  `p=` and `live=` links only ever go to `PERFBOARD_PROJECTS_URL`. Links that carry the project in themselves
+  (`z=`, `json=`) work as anywhere.
+
+#### Processes, memory and limits
+
+Each person's requests are served one at a time in a child process of their own (`dist/person-worker.js`, beside
+`dist/http.js`), whichever of their keys they come with, so one person's board, however slow or big, holds up nobody
+else. A process that takes longer than the deadline or more memory than its limit is ended: that request gets an
+error saying so, the person's boards in progress are kept, and their next request starts a new one.
+
+That contains a call that is slow, too big or crashes. It is no sandbox: the processes run as the same user as the
+server, so code that got to run in one could do what the server can. They get none of the server's environment but
+a few of Node's own settings (`PASSED_ON` in `src/person-pool.ts`).
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `TRUST_PROXY` | How many proxies are in front, each adding to `X-Forwarded-For` (behind one Caddy or nginx: `1`) | `0` |
+| `MCP_WORKERS` | Child processes at once, so people being served at once. Past it the longest idle one ends; with all busy, 503. One idle for 5 minutes ends anyway. | `16` |
+| `MCP_WORKER_MEMORY_MB` | Each process's JavaScript heap, at least 128 | `256` |
+| `MCP_REQUEST_SECONDS` | A request's deadline | `60` |
+
+The largest honest boards fit well inside the defaults: at the limits the auto-placer takes about 15 s.
+
+Memory: the server itself is about 120 MB, an idle child process about 65 MB more, and one that has worked on a big
+board up to about 420 MB with the default heap. Give the container a memory limit, and count
+`200 MB + MCP_WORKERS × (MCP_WORKER_MEMORY_MB + 150 MB)` for the worst case. Past the limit Linux kills one of the
+child processes first; should it kill the server, everyone's boards in progress are lost. For a few friends:
+
+```yaml
+    environment:
+      MCP_WORKERS: "4"
+    mem_limit: 2g
+```
+
+A small tool call costs about 1.8 ms this way, key check included (1.2 ms with the shared key, which serves
+everything in one process), and a person's first call about 0.2 s more, to start their process.
 
 There are no CORS headers, since nothing calls it from a web page.
 
@@ -619,9 +736,9 @@ editor's Nets panel, so they agree with what you see there.
 
 ## How it's built
 
-`src/` is the server: `create-server.ts` puts it together, `server.ts` runs it over stdio and
+`src/` is the server: `create-server.ts` puts it together, `server.ts` runs it over stdio, `http.ts` over HTTP and
 `worker.ts` on Cloudflare (`request-log.ts` what it logs about each `/mcp` request), `tools/` holds the tools by group, `resources.ts`
-the documents it serves, `project-handles.ts` the kept projects (and where they're stored), `edit-ops.ts` and
+the documents it serves, `project-handles.ts` the kept projects (and where they're stored; `people-store.ts` each person's over HTTP), `edit-ops.ts` and
 `edit-project.ts` `edit_project`'s ops, `op-holes.ts` the holes they name, `layout-source.ts` which build a tool works on (the board or the breadboards), `tools/autoplace-tool.ts` `autoplace` (the editor's auto-placer, `../src/project-file/autoplace/`, placing what it finds as `edit_project`'s `add_part` by ref), `tools/autoroute-tool.ts` `autoroute` (the editor's autorouter, `../src/project-file/autoroute/`, with only its words here), `validate.ts` the checks (the board's own from the editor's shared checker, `src/project-file/board-checks.ts`, worded for agents by `problem-messages.ts`), `guide.ts` its instructions and
 guide, `board-view/` the page `show_board` shows the board in (an MCP App; `view.ts` runs in the
 client's frame and speaks the few MCP Apps messages it needs itself, so the page stays a few KB). Only the

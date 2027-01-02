@@ -29,6 +29,11 @@ import {DemoVideoDialog} from "./DemoVideoDialog";
 import {DiscordInviteDialog} from "./DiscordInviteDialog";
 import {AccountDialog} from "./AccountDialog";
 import {UsersDialog} from "./UsersDialog";
+import {ServerSignInDialog} from "./ServerSignInDialog";
+import {ServerInviteDialog} from "./ServerInviteDialog";
+import {ServerAccountDialog} from "./ServerAccountDialog";
+import {ServerPeopleDialog} from "./ServerPeopleDialog";
+import {KeepProjectsDialog} from "./KeepProjectsDialog";
 import {PublishDialog} from "../posts/PublishDialog";
 import {MyBuildsDialog} from "../posts/MyBuildsDialog";
 import {NetlistImportDialog} from "../integrations/NetlistImportDialog";
@@ -72,6 +77,11 @@ export function Dialogs() {
       {open?.kind === "autoplace" && <AutoplaceDialog onClose={closeDialog}/>}
       {open?.kind === "account" && <AccountDialog source={open.source} onClose={closeDialog}/>}
       {open?.kind === "users" && <UsersDialog onClose={() => openDialog({kind: "account"})}/>}
+      {open?.kind === "server-sign-in" && <ServerSignInDialog onClose={closeDialog}/>}
+      {open?.kind === "server-invite" && <ServerInviteDialog onClose={closeDialog}/>}
+      {open?.kind === "server-account" && <ServerAccountDialog onClose={closeDialog}/>}
+      {open?.kind === "server-people" && <ServerPeopleDialog onClose={() => openDialog({kind: "server-account"})}/>}
+      {open?.kind === "server-keep" && <KeepProjectsDialog onClose={closeDialog}/>}
       {open?.kind === "demo-video" && <DemoVideoDialog firstVisit={open.firstVisit} onClose={closeDialog}/>}
       {open?.kind === "discord" && <DiscordInviteDialog onClose={closeDialog}/>}
       {open?.kind === "custom-part" && <CustomPartDialog chooser={open} onClose={closeDialog}/>}

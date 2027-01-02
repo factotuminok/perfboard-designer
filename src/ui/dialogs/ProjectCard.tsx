@@ -17,8 +17,8 @@ import {inAccount, liveLinkOf} from "../../features/account/account";
 import {keepInAccount} from "../../features/account/account-sync";
 import {tell} from "../../features/ask-dialog";
 import {AccountState} from "../../state/AccountState";
-import {ServerSyncState} from "../../state/ServerSyncState";
-import {SERVER_SYNC} from "../../features/server/server-config";
+import {deletionReach, serverStanding, ServerStanding} from "../../features/server/server-ownership";
+import {keepProjectsInAccount} from "../../features/server/server-sync";
 import {projectBuild} from "../../features/build-posts/build-posts";
 import {useEditor} from "../hooks/use-editor";
 import {isBreadboardBoard, isPcbBoard} from "../../project-file/board-kinds";
@@ -27,6 +27,27 @@ import {isReadOnly} from "../../features/read-only";
 // One project in the Projects dialog: a picture of its board, its name, size and contents, and when
 // it was last edited, and, signed in, whether it's in the account too and shared. The card opens it;
 // its ⋯ menu renames, copies, downloads, keeps it in the account or deletes it.
+
+// What a card says of how its project stands with the editor's own server.
+const SERVER_MARKS: Record<Exclude<ServerStanding, "none">, {className: string; text: string; title: string}> = {
+  saved: {className: "project-cloud", text: "saved to server", title: "The server has this project's latest version"},
+  "not-sent": {
+    className: "project-unsynced", text: "not on server yet",
+    title: "The server doesn't have this project's latest version yet. It's sent automatically when the server can be reached.",
+  },
+  "browser-only": {
+    className: "project-unsynced", text: "in this browser only",
+    title: "It isn't in your account, so it isn't saved to the server. Keep in account adds it.",
+  },
+  "other-account": {
+    className: "project-unsynced", text: "another account's",
+    title: "It belongs to another account on this server, so it's never sent from yours. It stays in this browser.",
+  },
+  "signed-out": {
+    className: "project-unsynced", text: "signed out: saved here",
+    title: "Its changes aren't being sent. Sign in to save them to the server.",
+  },
+};
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -103,8 +124,7 @@ export function ProjectCard({project, isOpen, mode, setMode, menuOpen, onToggleM
   const signedIn = useEditor(() => AccountState.status === "signed-in");
   const kept = useEditor(() => AccountState.status !== "signed-out" && inAccount(project.id));
   const shared = useEditor(() => !!liveLinkOf(project.id));
-  const onServer = useEditor(() => SERVER_SYNC && ServerSyncState.inStep.has(project.id));
-  const blank = useEditor(() => ServerSyncState.blank.has(project.id));
+  const standing = useEditor(() => serverStanding(project.id));
   // The open project's name can't change in Preview.
   const locked = useEditor(() => isOpen && isReadOnly());
 
@@ -148,9 +168,9 @@ export function ProjectCard({project, isOpen, mode, setMode, menuOpen, onToggleM
       <span className="project-edited">
         Edited {editedAgo(project.updatedAt)}
         {kept && <span className="project-cloud" title="Kept in your account too"> · in account{shared ? ", shared" : ""}</span>}
-        {SERVER_SYNC && !blank && (onServer
-          ? <span className="project-cloud" title="The server has this project's latest version"> · saved to server</span>
-          : <span className="project-unsynced" title="The server doesn't have this project's latest version yet. It's sent automatically when the server can be reached."> · not on server yet</span>)}
+        {standing !== "none" && (
+          <span className={SERVER_MARKS[standing].className} title={SERVER_MARKS[standing].title}> · {SERVER_MARKS[standing].text}</span>
+        )}
       </span>
     </div>
   );
@@ -180,11 +200,16 @@ export function ProjectCard({project, isOpen, mode, setMode, menuOpen, onToggleM
           keepInAccount(project.id);
           onChanged();
         })}/>}
+        {standing === "browser-only" && <CardMenuItem icon="☁" label="Keep in account" onClick={fromMenu(() => {
+          keepProjectsInAccount([project.id]);
+          onChanged();
+        })}/>}
         <div className="menu-divider"/>
         <CardMenuItem icon="🗑" label="Delete" className="is-danger" onClick={fromMenu(() => setMode({kind: "confirm-delete", id: project.id}))}/>
       </div>
       {confirmingDelete && (
-        <DeleteConfirmation name={project.name} hasShortLinks={readShortLinks(project.id).length > 0} inAccount={kept} onCancel={() => setMode({kind: "list"})} onDelete={() => {
+        <DeleteConfirmation name={project.name} hasShortLinks={readShortLinks(project.id).length > 0} inAccount={kept}
+          onServer={deletionReach(project.id)} onCancel={() => setMode({kind: "list"})} onDelete={() => {
           deleteProject(project.id);
           setMode({kind: "list"});
           onChanged();
@@ -242,14 +267,19 @@ function RenameField({name, onDone, onCancel}: {name: string; onDone: (name: str
 }
 
 // Asks before deleting, over the card itself.
-function DeleteConfirmation({name, hasShortLinks, inAccount, onCancel, onDelete}: {name: string; hasShortLinks: boolean; inAccount: boolean; onCancel: () => void; onDelete: () => void}) {
+function DeleteConfirmation({name, hasShortLinks, inAccount, onServer, onCancel, onDelete}: {
+  name: string; hasShortLinks: boolean; inAccount: boolean; onServer: ReturnType<typeof deletionReach>; onCancel: () => void; onDelete: () => void;
+}) {
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   return (
     <div className="project-confirm">
       <strong>Delete "{name}"?</strong>
       <span className="project-confirm-note">
-        {inAccount ? "It will be removed from this browser and your account for good, and its live link stops working." : "It will be removed from this browser for good."}
+        {inAccount ? "It will be removed from this browser and your account for good, and its live link stops working."
+          : onServer === "account" ? "It will be removed from this browser and from your account on the server."
+            : onServer === "browser" ? "It isn't in an account signed in here: it's removed from this browser only, and what the server has stays."
+              : "It will be removed from this browser for good."}
         {hasShortLinks && " Its snapshot links keep working, but this browser's list of them goes too: copy any you still need first."}
       </span>
       <div className="project-confirm-actions">

@@ -1,9 +1,10 @@
 import {SERVER_URL} from "./server-config";
 
-// The HTTP API of the self-hosted server (server/, v1): JSON over same-origin requests, no
-// credentials. The editor knows only this API. Each call answers what the sync needs to tell apart;
-// anything else (the server down, a refusal, a reply it can't read) is a ServerError, whose `status`
-// is 0 when the server couldn't be reached at all.
+// The HTTP API of the self-hosted server (server/, v1): JSON over same-origin requests, with the
+// session cookie where it has accounts (server-account-api.ts is the rest of it). The editor knows
+// only this API. Each call answers what the sync needs to tell apart; anything else (the server
+// down, a refusal, a reply it can't read) is a ServerError, whose `status` is 0 when the server
+// couldn't be reached at all and `code` the server's `error`.
 
 export interface ServerEntry {
   id: string;
@@ -49,9 +50,18 @@ export type ServerDelete =
   | {kind: "missing"};
 
 export class ServerError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
+}
+
+// Refusals that are about who is asking, not about one project: the session has ended, the account
+// is blocked, somebody else has signed in on this browser, or the server has accounts and this
+// editor didn't say who it was asking for.
+const ACCOUNT_REFUSALS = new Set(["signed-out", "blocked", "other-user", "user-required"]);
+
+export function isAccountRefusal(err: unknown): boolean {
+  return err instanceof ServerError && ACCOUNT_REFUSALS.has(err.code ?? "");
 }
 
 // What the sync talks to. The HTTP one is below; the tests bring a fake of the same contract.
@@ -67,18 +77,18 @@ export interface ServerBackend {
 
 const TIMEOUT_MS = 30_000;
 
-interface Reply {
+export interface Reply {
   status: number;
   body: Record<string, unknown>;
 }
 
-async function call(base: string, method: string, path: string, body?: string): Promise<Reply> {
+export async function request(base: string, method: string, path: string, body?: string, headers: Record<string, string> = {}): Promise<Reply> {
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {
       method,
       cache: "no-store",
-      headers: body === undefined ? undefined : {"Content-Type": "application/json"},
+      headers: body === undefined ? headers : {...headers, "Content-Type": "application/json"},
       body,
       signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(TIMEOUT_MS) : undefined,
     });
@@ -94,9 +104,9 @@ async function call(base: string, method: string, path: string, body?: string): 
   return {status: response.status, body: parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {}};
 }
 
-function failure(reply: Reply): ServerError {
+export function failure(reply: Reply): ServerError {
   const message = typeof reply.body.message === "string" ? reply.body.message : `The server answered ${reply.status}.`;
-  return new ServerError(message, reply.status);
+  return new ServerError(message, reply.status, typeof reply.body.error === "string" ? reply.body.error : undefined);
 }
 
 const num = (value: unknown) => typeof value === "number" ? value : 0;
@@ -110,10 +120,14 @@ function headOf(body: Record<string, unknown>): ServerHead {
 
 const path = (id: string) => `/projects/${encodeURIComponent(id)}`;
 
-export function httpBackend(base: string): ServerBackend {
+// `user`: the account the requests are made for, where the server has accounts. It refuses them for
+// anyone else, as another tab may have changed who the cookie says this is.
+export function httpBackend(base: string, user?: string): ServerBackend {
+  const call = (method: string, at: string, body?: string) =>
+    request(base, method, at, body, user === undefined ? {} : {"X-Perfboard-User": user});
   return {
     async list() {
-      const reply = await call(base, "GET", "/projects");
+      const reply = await call("GET", "/projects");
       if (reply.status !== 200 || !Array.isArray(reply.body.projects)) throw failure(reply);
       return (reply.body.projects as Record<string, unknown>[]).filter(entry => typeof entry?.id === "string").map(entry => ({
         id: entry.id as string,
@@ -125,7 +139,7 @@ export function httpBackend(base: string): ServerBackend {
       }));
     },
     async get(id) {
-      const reply = await call(base, "GET", path(id));
+      const reply = await call("GET", path(id));
       if (reply.status === 200) return {kind: "live", ...headOf(reply.body)};
       if (reply.status === 410) return {kind: "deleted", revision: num(reply.body.revision), updatedAt: num(reply.body.updatedAt)};
       if (reply.status === 404) return {kind: "missing"};
@@ -134,23 +148,23 @@ export function httpBackend(base: string): ServerBackend {
     async put(id, name, projectJson, baseRevision) {
       // The project's text goes in as it is: no second parse and write of a big file.
       const body = `{"name":${JSON.stringify(name)},"project":${projectJson},"baseRevision":${baseRevision}}`;
-      const reply = await call(base, "PUT", path(id), body);
+      const reply = await call("PUT", path(id), body);
       if (reply.status === 200) return {kind: "saved", revision: num(reply.body.revision), updatedAt: num(reply.body.updatedAt)};
-      if (reply.status === 409) {
+      if (reply.status === 409 && reply.body.error !== "other-user") {
         return {kind: "conflict", revision: num(reply.body.revision), updatedAt: num(reply.body.updatedAt), ...(typeof reply.body.name === "string" ? {name: reply.body.name} : {})};
       }
       if (reply.status === 404) return {kind: "missing"};
       throw failure(reply);
     },
     async remove(id, baseRevision) {
-      const reply = await call(base, "DELETE", `${path(id)}?baseRevision=${baseRevision}`);
+      const reply = await call("DELETE", `${path(id)}?baseRevision=${baseRevision}`);
       if (reply.status === 200) return {kind: "removed", revision: num(reply.body.revision)};
-      if (reply.status === 409) return {kind: "conflict", revision: num(reply.body.revision)};
+      if (reply.status === 409 && reply.body.error !== "other-user") return {kind: "conflict", revision: num(reply.body.revision)};
       if (reply.status === 404) return {kind: "missing"};
       throw failure(reply);
     },
     async revisions(id) {
-      const reply = await call(base, "GET", `${path(id)}/revisions`);
+      const reply = await call("GET", `${path(id)}/revisions`);
       if (reply.status === 404) return [];
       if (reply.status !== 200 || !Array.isArray(reply.body.revisions)) throw failure(reply);
       return (reply.body.revisions as Record<string, unknown>[]).map(entry => ({
@@ -161,7 +175,7 @@ export function httpBackend(base: string): ServerBackend {
       }));
     },
     async revision(id, revision) {
-      const reply = await call(base, "GET", `${path(id)}/revisions/${revision}`);
+      const reply = await call("GET", `${path(id)}/revisions/${revision}`);
       if (reply.status === 404) return undefined;
       if (reply.status !== 200) throw failure(reply);
       return headOf(reply.body);
@@ -169,5 +183,8 @@ export function httpBackend(base: string): ServerBackend {
   };
 }
 
-// The backend of the server this editor was built for; undefined when it has none.
-export const serverBackend: ServerBackend | undefined = SERVER_URL === undefined ? undefined : httpBackend(SERVER_URL);
+// The backend of the server this editor was built for, asking for the account `user` where it has
+// accounts; undefined when it has none.
+export function serverBackend(user?: string): ServerBackend | undefined {
+  return SERVER_URL === undefined ? undefined : httpBackend(SERVER_URL, user);
+}

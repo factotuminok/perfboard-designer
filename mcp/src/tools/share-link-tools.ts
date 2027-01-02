@@ -20,8 +20,13 @@ export const PUBLIC_EDITOR_URL = "https://perfboarddesigner.com/app/";
 // environment (the MCP client's config, or the Worker's vars) or the public site. imageUrl: where
 // a picture of the board is served (board-image.ts). storage: where stored projects are kept. Both
 // are extras a server can be without (PERFBOARD_IMAGE_URL / PERFBOARD_PROJECTS_URL=off): the link
-// itself needs neither, and agents aren't offered what isn't there.
-export function registerShareLinkTools(server: McpServer, DEFAULT_EDITOR_URL: string, imageUrl?: string, storage?: ProjectStorage) {
+// itself needs neither, and agents aren't offered what isn't there. fetchLinks: whether
+// read_share_link may fetch the file a src= link names, whatever address that is. editorUrlInput:
+// whether the caller may say where the link opens; a link carries the whole board to that address.
+export function registerShareLinkTools(
+  server: McpServer, DEFAULT_EDITOR_URL: string,
+  {imageUrl, storage, fetchLinks, editorUrlInput = true}: {imageUrl?: string; storage?: ProjectStorage; fetchLinks: boolean; editorUrlInput?: boolean},
+) {
   const baseInputs = {
     project: projectInput,
     projectId: projectIdInput,
@@ -30,8 +35,11 @@ export function registerShareLinkTools(server: McpServer, DEFAULT_EDITOR_URL: st
     allowErrors: z.boolean().optional().describe("Make the link even if validation finds errors."),
     editorUrl: z.string().optional().describe(`The editor's address. Defaults to ${DEFAULT_EDITOR_URL} (set PERFBOARD_EDITOR_URL in the server's environment to change it); use e.g. http://localhost:3000/app/ for a local copy.`),
   };
+  // Left out of the schema, editorUrl never reaches the handler.
+  const {editorUrl: _callers, ...ownEditor} = baseInputs;
+  const offered = editorUrlInput ? baseInputs : ownEditor as typeof baseInputs;
   const inputs = {
-    ...baseInputs,
+    ...offered,
     store: z.boolean().optional().describe(`Also publish a fixed, publicly listed snapshot at ${storage?.base}. It expires after a year unopened.`),
     storeAs: z.string().optional().describe('Requested snapshot id, e.g. "led-blinker". Implies store. Defaults to the project name. A suffix is added if the id is taken.'),
   };
@@ -46,7 +54,7 @@ export function registerShareLinkTools(server: McpServer, DEFAULT_EDITOR_URL: st
       "The project is validated first (against expectNets too, given or remembered for its projectId, else its enabled saved requirements); a project with errors gets the list of problems instead of a link, unless allowErrors is set. The link carries expectNets as the project's required connections, which the editor shows the user.",
     ].join(" "),
     // Without storage, store and storeAs aren't offered, so they never come.
-    inputSchema: storage ? inputs : (baseInputs as typeof inputs),
+    inputSchema: storage ? inputs : (offered as typeof inputs),
     annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: !!storage},
   }, async ({project, projectId, name, expectNets, allowErrors, editorUrl, store, storeAs}) => {
     const from = await projectSource({project, projectId});
@@ -88,7 +96,7 @@ export function registerShareLinkTools(server: McpServer, DEFAULT_EDITOR_URL: st
 
   server.registerTool("read_share_link", {
     title: "Read share link",
-    description: "Reads the project out of a Perfboard Designer share link (z=, json=, downloaded src=, a snapshot link p=, or a live link live=). Returns its project file, preserving component identities, optional requirements and the schematic, kept under the returned projectId: change it with edit_project. When previewUrl is present, give it to the user before editing so they can follow live.",
+    description: `Reads the project out of a Perfboard Designer share link (z=, json=, ${fetchLinks ? "downloaded src=, " : ""}a snapshot link p=, or a live link live=). Returns its project file, preserving component identities, optional requirements and the schematic, kept under the returned projectId: change it with edit_project. When previewUrl is present, give it to the user before editing so they can follow live.${fetchLinks ? "" : " This server doesn't fetch the file a src= link points at: download it yourself and pass its contents as `project`."}`,
     inputSchema: {
       link: z.string().describe("The whole link, or just the part after #."),
     },
@@ -115,6 +123,9 @@ export function registerShareLinkTools(server: McpServer, DEFAULT_EDITOR_URL: st
         raw = await storage.loadLive(share.key);
         if (!raw) return failure("That live link's board isn't shared any more: whoever shared it made it private or deleted it.");
       } else if (share.kind === "hosted") {
+        if (!fetchLinks) {
+          return failure("This server doesn't fetch the address in a src= link. Download the file yourself and pass its contents as `project` (validate_project keeps it under a projectId).");
+        }
         const response = await fetch(share.url);
         if (!response.ok) return failure(`${share.url} answered with error ${response.status}.`);
         const text = await response.text();
