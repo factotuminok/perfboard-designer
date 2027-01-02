@@ -41,10 +41,9 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const DRAIN_MS = 10_000;
 // Lets the requests in flight finish on SIGTERM, but not forever.
 const SHUTDOWN_GRACE_MS = 10_000;
-// With people's own keys: requests of one person being served at once, keys being checked at once in
-// all, and how long the storage server has to say whose one is.
+// With people's own keys: requests of one person being served at once, and how long the storage
+// server has to say whose a key is. What may be asked of it at once is address-limits.ts's.
 const REQUESTS_PER_PERSON = 4;
-const KEY_CHECKS_AT_ONCE = 32;
 const KEY_CHECK_TIMEOUT_MS = 10_000;
 const SWEEP_MS = 10 * 60 * 1000;
 
@@ -139,7 +138,12 @@ const UNAUTHORIZED: Refusal = {
 };
 const busy = (status: number, message: string): Refusal => ({status, message, headers: {"Retry-After": "5"}});
 
-let checking = 0;
+// What's answered when a key may not be checked now.
+const NO_TURN = {
+  address: {status: 429, message: "Too many keys from your address. Try again later."},
+  person: {status: 429, message: "Too many requests at once with your keys. Try again in a moment."},
+  full: {status: 503, message: "Too many keys are being checked. Try again in a moment."},
+};
 
 let warnedOfProxy = false;
 
@@ -158,14 +162,10 @@ async function admit(request: IncomingMessage): Promise<Caller | Refusal> {
     console.error("warning: a request came through a proxy but TRUST_PROXY is 0, so every sender counts as one address and one stranger can use up everyone's key checks. Set TRUST_PROXY to the number of proxies in front (usually 1).");
   }
   if (!key || !KEY_FORM.test(key)) return UNAUTHORIZED;
-  if (checking >= KEY_CHECKS_AT_ONCE) return busy(503, "Too many keys are being checked. Try again in a moment.");
   const turn = personal.checks.start(clientAddress(request, personal.trustProxy), key);
-  if ("wait" in turn) {
-    return {status: 429, message: "Too many keys from your address. Try again later.", headers: {"Retry-After": `${turn.wait}`}};
-  }
-  checking++;
-  const check = await checkKey({base: keyServer, key}, KEY_CHECK_TIMEOUT_MS).finally(() => checking--);
-  turn.done(check.kind === "ok" ? "accepted" : check.kind === "bad-key" ? "bad-key" : "unknown");
+  if ("why" in turn) return {...NO_TURN[turn.why], headers: {"Retry-After": `${turn.wait}`}};
+  const check = await checkKey({base: keyServer, key}, KEY_CHECK_TIMEOUT_MS);
+  turn.done(check.kind === "ok" ? {person: check.userId} : check.kind === "bad-key" ? "bad-key" : "unknown");
   switch (check.kind) {
     case "ok":
       return {person: {id: check.userId, username: check.username, key, readOnly: check.scope === "read"}};

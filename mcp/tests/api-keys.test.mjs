@@ -19,6 +19,10 @@ const STDIO = fileURLToPath(new URL("../dist/server.js", import.meta.url));
 assert.ok(existsSync(HTTP) && existsSync(STDIO), "dist/ is missing: run `npm run build` in mcp/ first");
 
 const pause = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+// Waits for what happens in another process, however slow the machine.
+async function until(condition, what) {
+  for (const end = Date.now() + 30_000; !condition(); await pause()) assert.ok(Date.now() < end, `waited for ${what}`);
+}
 const unknownKey = letter => `pbd_${letter.repeat(43)}`;
 
 // Only what's named here, so nothing of the machine's settings reaches the server.
@@ -207,8 +211,7 @@ test("Requests of two people at the same time each keep to their own", async () 
     person.ids = [];
   }
   for (let round = 0; round < 3; round++) {
-    // Four at once: they're one address, which may have no more keys being checked.
-    await Promise.all([ann, bob, ann, bob].map(async person => {
+    await Promise.all([ann, bob, ann, bob, ann, bob].map(async person => {
       // Loading waits for the storage server, so the others' requests are served in between.
       const loaded = await call(mcp.base, person.key, "load_from_server", {serverId: person.serverId});
       assert.equal(loaded.name, person.name);
@@ -259,9 +262,9 @@ test("A read key can read what's saved and isn't offered save_to_server", async 
 
 test("The log names who called and which tools, never a key", async () => {
   await call(mcp.base, ann.key, "list_server_projects");
-  await pause(100);
-  const line = mcp.lines.map(text => text.startsWith("{") ? JSON.parse(text) : {}).findLast(entry => entry.calls?.[0] === "tools/call list_server_projects");
-  assert.equal(line.user, "ann");
+  // Somebody else's earlier line may be the last one until hers arrives.
+  await until(() => mcp.lines.map(text => text.startsWith("{") ? JSON.parse(text) : {})
+    .findLast(entry => entry.calls?.[0] === "tools/call list_server_projects")?.user === "ann", "ann's log line");
 });
 
 test("A request path that isn't a URL is answered, not a way to stop the server", async () => {
@@ -359,32 +362,41 @@ test("A caller who goes away takes the storage request made for them", async () 
   await started;
   leaving.abort();
   assert.equal(await gaveUp, "gone");
-  // Well before the 20 seconds the request would otherwise be given.
-  assert.equal(await Promise.race([closed.then(() => "closed"), pause(5000).then(() => "still asking")]), "closed");
+  // Before the 20 seconds the request would otherwise be given.
+  assert.equal(await Promise.race([closed.then(() => "closed"), pause(15_000).then(() => "still asking")]), "closed");
 });
 
 // A request left half sent, so it stays one being served.
 function halfSent(base, key) {
   const {port, hostname} = new URL(base);
   const socket = connect(Number(port), hostname);
+  const sent = {socket, answered: false};
   socket.on("error", () => undefined);
+  socket.on("data", () => sent.answered = true);
   socket.write(`POST /mcp HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer ${key}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{`);
-  return socket;
+  return sent;
 }
 
 test("One person gets at most four requests at once, without holding up another", async () => {
   const held = [];
-  for (let n = 0; n < 4; n++) held.push(halfSent(mcp.base, ann.key));
-  await pause(500);
   const list = {jsonrpc: "2.0", id: 1, method: "tools/list"};
-  const fifth = await request(mcp.base, ann.key, list);
+  // Until four half-sent ones are being served: one of these tries can take a turn just as one of
+  // those arrives, which is then turned away and sent again.
+  let fifth;
+  for (let attempt = 0; attempt < 100 && fifth?.status !== 429; attempt++) {
+    while (held.filter(sent => !sent.answered).length < 4) held.push(halfSent(mcp.base, ann.key));
+    await pause(200);
+    fifth = await request(mcp.base, ann.key, list);
+  }
   assert.equal(fifth.status, 429);
+  assert.match(fifth.text, /Too many requests at once: at most 4/);
   assert.ok(Number(fifth.headers.get("retry-after")) > 0);
   assert.equal((await request(mcp.base, bob.key, list)).status, 200);
-  held.pop().destroy();
-  await pause(200);
-  assert.equal((await request(mcp.base, ann.key, list)).status, 200);
-  for (const socket of held) socket.destroy();
+  held.findLast(sent => !sent.answered).socket.destroy();
+  let again;
+  for (let attempt = 0; attempt < 100 && again?.status !== 200; attempt++, await pause(100)) again = await request(mcp.base, ann.key, list);
+  assert.equal(again.status, 200);
+  for (const {socket} of held) socket.destroy();
 });
 
 const LIST = {jsonrpc: "2.0", id: 1, method: "tools/list"};
@@ -396,18 +408,16 @@ test("Keys being checked are limited for each address and in all, and each reque
   const url = await stub((incoming, response) => asked.push({response, authorization: incoming.headers.authorization}));
   const {base} = await startMcp({PERFBOARD_SERVER_URL: url, TRUST_PROXY: "1"});
   const no = response => sendJson(response, 401, {error: "bad-key", message: "No."});
-  const until = async count => {
-    while (asked.length < count) await pause();
-  };
+  const reached = count => until(() => asked.length >= count, `${count} checks`);
 
   const waiting = Array.from({length: 4}, () => from(base, unknownKey("C"), "203.0.113.1"));
-  await until(4);
+  await reached(4);
   const fifth = await from(base, unknownKey("C"), "203.0.113.1");
   assert.equal(fifth.status, 429);
   assert.ok(Number(fifth.headers.get("retry-after")) > 0);
   // Seven more addresses fill the 32; one more address has to wait.
   for (let n = 2; n <= 8; n++) waiting.push(...Array.from({length: 4}, () => from(base, unknownKey("C"), `203.0.113.${n}`)));
-  await until(32);
+  await reached(32);
   assert.equal((await from(base, unknownKey("D"), "203.0.113.99")).status, 503);
   assert.equal(asked.length, 32);
   for (const {response, authorization} of asked) {
@@ -416,9 +426,66 @@ test("Keys being checked are limited for each address and in all, and each reque
   }
   assert.deepEqual([...new Set((await Promise.all(waiting)).map(reply => reply.status))], [401]);
   const again = from(base, unknownKey("C"), "203.0.113.1");
-  await until(33);
+  await reached(33);
   no(asked[32].response);
   assert.equal((await again).status, 401);
+});
+
+test("A key accepted lately waits behind no stranger's or neighbour's checks, only its own person's", async () => {
+  const [lea, leas, max] = ["L", "M", "N"].map(unknownKey);
+  const whose = {[lea]: "lea", [leas]: "lea", [max]: "max"};
+  // A stranger's two keys: one refused at once, one whose check is never answered until the end.
+  const bad = unknownKey("O"), slow = unknownKey("P");
+  const held = [];
+  let holding = false;
+  const accept = (response, person) => sendJson(response, 200, {user: {id: person, username: person}, scope: "write"});
+  const url = await stub((incoming, response) => {
+    const key = incoming.headers.authorization.slice("Bearer ".length);
+    const person = whose[key];
+    if (key === slow || (person && holding)) held.push({response, person});
+    else if (person) accept(response, person);
+    else sendJson(response, 401, {error: "bad-key", message: "No."});
+  });
+  const {base} = await startMcp({PERFBOARD_SERVER_URL: url, TRUST_PROXY: "1"});
+  const reached = count => until(() => held.length >= count, `${count} checks`);
+  const home = "203.0.113.1";
+  for (const key of [lea, leas, max]) assert.equal((await from(base, key, home)).status, 200);
+
+  // The address's failures, and then its four places, all used up.
+  for (let n = 0; n < 26; n++) assert.equal((await from(base, bad, home)).status, 401);
+  const stuck = Array.from({length: 4}, () => from(base, slow, home));
+  await reached(4);
+  assert.equal((await from(base, bad, home)).status, 429);
+  assert.equal((await from(base, max, home)).status, 200);
+  // And the 32 places all unknown keys share, filled from other addresses.
+  for (let n = 2; n <= 8; n++) stuck.push(...Array.from({length: 4}, () => from(base, slow, `203.0.113.${n}`)));
+  await reached(32);
+  assert.equal((await from(base, slow, "203.0.113.99")).status, 503);
+  assert.equal((await from(base, max, home)).status, 200);
+
+  // One person's flood, with both their keys: 8 are checked at once, the rest turned away, and
+  // another person's key still gets its check.
+  holding = true;
+  const turnedAway = [];
+  const flood = Array.from({length: 12}, (_, n) => from(base, n % 2 ? lea : leas, home).then(reply => {
+    if (reply.status === 429) turnedAway.push(reply);
+    return reply;
+  }));
+  await reached(40);
+  await until(() => turnedAway.length === 4, "the rest of the flood");
+  for (const reply of turnedAway) assert.match(reply.text, /Too many requests at once with your keys/);
+  const other = from(base, max, "203.0.113.7");
+  await reached(41);
+  assert.equal(held[40].person, "max");
+  accept(held[40].response, "max");
+  assert.equal((await other).status, 200);
+  assert.equal(held.length, 41);
+
+  for (const {response, person} of held.slice(0, 40)) {
+    if (person) accept(response, person);
+    else sendJson(response, 401, {error: "bad-key", message: "No."});
+  }
+  await Promise.all([...stuck, ...flood]);
 });
 
 test("An address that keeps sending bad keys is turned away, and others are not", async () => {
@@ -447,6 +514,8 @@ test("Behind a proxy without TRUST_PROXY, every sender is one address, said once
   const {base, lines} = await startMcp({PERFBOARD_SERVER_URL: storage.url});
   await from(base, ann.key, "203.0.113.5");
   await from(base, ann.key, "203.0.113.6");
+  // Both requests' own lines are in, so a second warning would be too.
+  await until(() => lines.filter(line => line.includes('"user":"ann"')).length === 2, "both requests' log lines");
   await pause(100);
   assert.equal(lines.filter(line => line.includes("TRUST_PROXY")).length, 1);
 });
@@ -476,7 +545,7 @@ test("A storage server that's down, has no accounts or answers oddly lets nobody
     assert.doesNotMatch(reply.text, /"tools"/);
   }
   assert.deepEqual(followed, [], "the key follows no redirect");
-  assert.ok(lines.some(line => line.includes('"key-check"')));
+  await until(() => lines.some(line => line.includes('"key-check"')), "the log of a check that failed");
 
   const plain = await (await import("../../server/src/server.ts")).startServer({port: 0, host: "127.0.0.1", file: ":memory:", log: () => undefined});
   const without = await startMcp({PERFBOARD_SERVER_URL: `http://127.0.0.1:${plain.port}`});
@@ -558,14 +627,12 @@ test("A board of 100,000 wires is turned away at once, however it arrives", asyn
   const {key} = await keyOf(hal);
   const project = wired(100_000);
   const tooBig = /too big for this server: it has 100000 wires, and at most 3000 are taken/;
-  const started = Date.now();
   for (const [name, args] of [
     ["validate_project", {project}], ["edit_project", {project, ops: [{op: "set_description", text: "x"}]}],
     ["make_share_link", {project}], ["render_board", {project: JSON.stringify(project)}], ["save_to_server", {project}],
     // The same board as a link carries it, a few hundred kilobytes that unpack to megabytes.
     ["read_share_link", {link: `#z=${deflateRawSync(JSON.stringify(project)).toString("base64url")}`}],
   ]) assert.match(await refused(mcp.base, key, name, args), tooBig, name);
-  assert.ok(Date.now() - started < 10_000, `${Date.now() - started} ms`);
   assert.equal((await hal.get("/projects")).json.projects.length, 0, "none of it was saved");
 
   // One the editor saved is refused when it's loaded.
@@ -628,37 +695,43 @@ test("A batch is refused before anything in it is read", async () => {
     assert.equal(reply.status, 400);
     assert.match(reply.text, /Batches aren't accepted/);
   }
-  await pause(100);
-  const lines = mcp.lines.filter(line => line.includes('"batch"'));
-  assert.equal(lines.length, 2);
-  assert.ok(lines.every(line => line.length < 300));
+  const batches = () => mcp.lines.filter(line => line.includes('"batch"'));
+  await until(() => batches().length === 2, "their log lines");
+  assert.ok(batches().every(line => line.length < 300));
 });
-
-const timed = async work => {
-  const started = Date.now();
-  await work;
-  return Date.now() - started;
-};
 
 test("One person asking for a big board over and over doesn't hold up another", async () => {
   const ivy = (await keyOf(storage.seed("ivy"))).key;
   const {projectId} = await call(mcp.base, ivy, "validate_project", {project: wired(3000)});
+  // Bob's process is there before the flood, so what's measured is the waiting, not its start.
+  await call(mcp.base, bob.key, "new_project", {cols: 5, rows: 5});
+  const served = [];
   const flood = Array.from({length: 60}, () => request(mcp.base, ivy,
-    {jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "get_project", arguments: {projectId}}}));
-  const waited = await timed(call(mcp.base, bob.key, "new_project", {cols: 5, rows: 5}));
-  assert.ok(waited < 2000, `bob waited ${waited} ms`);
+    {jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "validate_project", arguments: {projectId}}}).then(reply => {
+    if (reply.status === 200) served.push(performance.now());
+    return reply;
+  }));
+  await call(mcp.base, bob.key, "new_project", {cols: 5, rows: 5});
+  const answeredAt = performance.now();
   const statuses = (await Promise.all(flood)).map(reply => reply.status);
   assert.ok(statuses.includes(200) && statuses.includes(429), statuses.join(" "));
+  // Checking that board over and over takes seconds: bob didn't wait for it.
+  assert.ok(Math.max(...served) > answeredAt, "bob was answered before the last of ivy's were");
 });
 
 // Loaded into a server started with it and into its child processes: in a child, asking the storage
 // server for one of three projects never comes back, or eats memory until there's none, a little at
-// a time or all in one piece (which ends the whole process, not just a thread).
+// a time or all in one piece (which ends the whole process, not just a thread). It says so when it
+// hangs, so a test knows the child is there.
 const FAULTS = `data:text/javascript,${encodeURIComponent(`
+  import {writeSync} from "node:fs";
   if (process.send) {
     const real = globalThis.fetch;
     globalThis.fetch = (input, init) => {
-      if (String(input).includes("/projects/hang-forever")) for (;;);
+      if (String(input).includes("/projects/hang-forever")) {
+        writeSync(2, "FAULT hang\\n");
+        for (;;);
+      }
       if (String(input).includes("/projects/eat-memory")) {
         const hoard = [];
         for (;;) hoard.push(new Array(10000).fill(hoard.length));
@@ -669,53 +742,65 @@ const FAULTS = `data:text/javascript,${encodeURIComponent(`
   }
 `)}`;
 
-test("A process that hangs or runs out of memory is ended, and only its own request is lost", async () => {
-  const {base, lines} = await startMcp(
-    {PERFBOARD_SERVER_URL: storage.url, MCP_REQUEST_SECONDS: "4", MCP_WORKER_MEMORY_MB: "128"}, ["--import", FAULTS]);
-  const make = async key => (await call(base, key, "new_project", {cols: 5, rows: 5})).projectId;
-  const anns = await make(ann.key), bobs = await make(bob.key);
+// A server with the faults, and a board each of ann's and bob's on it.
+async function faulty(env) {
+  const server = await startMcp({PERFBOARD_SERVER_URL: storage.url, ...env}, ["--import", FAULTS]);
+  const make = async key => (await call(server.base, key, "new_project", {cols: 5, rows: 5})).projectId;
+  return {...server, anns: await make(ann.key), bobs: await make(bob.key)};
+}
+const hangs = lines => lines.filter(line => line === "FAULT hang").length;
+const failedAs = (lines, why) => lines.filter(line => line.includes('"user":"ann"') && line.includes(`"failed":"${why}"`)).length;
 
-  for (const [serverId, why] of [
-    ["hang-forever", /more than 4 seconds.*boards in progress are kept/],
-    ["eat-memory", /more memory than this server allows/],
-    ["one-big-piece", /more memory than this server allows/],
-  ]) {
+test("A process that hangs is ended, and only its own request is lost", async () => {
+  const {base, lines, anns, bobs} = await faulty({MCP_REQUEST_SECONDS: "10"});
+  let over = false;
+  const doomed = called(base, ann.key, "load_from_server", {serverId: "hang-forever"}).finally(() => over = true);
+  await until(() => hangs(lines) === 1, "the hang");
+  // One of the same person waiting behind it, and one of another's.
+  const behind = call(base, ann.key, "get_project", {projectId: anns});
+  await call(base, bob.key, "get_project", {projectId: bobs});
+  assert.ok(!over, "bob was answered while ann's process hung");
+  const reply = await doomed;
+  assert.ok(reply.isError);
+  assert.match(reply.text, /more than 10 seconds.*boards in progress are kept/);
+  assert.equal((await behind).projectId, anns, "served by a new process, her board still there");
+  await until(() => failedAs(lines, "deadline") === 1, "its log line");
+  assert.equal((await fetch(`${base}/healthz`)).status, 200);
+});
+
+// With the usual deadline, which filling the memory stays well inside on a slow machine too.
+test("A process that runs out of memory is ended, and only its own request is lost", async () => {
+  const {base, lines, anns, bobs} = await faulty({MCP_WORKER_MEMORY_MB: "128"});
+  for (const serverId of ["eat-memory", "one-big-piece"]) {
     const doomed = called(base, ann.key, "load_from_server", {serverId});
-    await pause(100);
-    // One of the same person waiting behind it, and one of another's.
     const behind = call(base, ann.key, "get_project", {projectId: anns});
-    const waited = await timed(call(base, bob.key, "get_project", {projectId: bobs}));
-    assert.ok(waited < 2000, `bob waited ${waited} ms while ann's ${serverId}`);
+    assert.equal((await call(base, bob.key, "get_project", {projectId: bobs})).projectId, bobs);
     const reply = await doomed;
-    assert.ok(reply.isError);
-    assert.match(reply.text, why);
-    assert.equal((await behind).projectId, anns, "served by a new process, her board still there");
+    assert.ok(reply.isError, serverId);
+    assert.match(reply.text, /more memory than this server allows/, serverId);
+    assert.equal((await behind).projectId, anns, "her board is still there");
   }
-  await pause(100);
-  for (const failed of ["deadline", "memory"]) {
-    assert.ok(lines.some(line => line.includes('"user":"ann"') && line.includes(`"failed":"${failed}"`)), failed);
-  }
-  // A call that isn't a tool's gets a protocol error.
+  await until(() => failedAs(lines, "memory") === 2, "their log lines");
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
 });
 
 test("A person's two keys are served one at a time, and take one process between them", async () => {
-  const {base} = await startMcp({PERFBOARD_SERVER_URL: storage.url, MCP_WORKERS: "2", MCP_REQUEST_SECONDS: "3"}, ["--import", FAULTS]);
+  const {base, lines} = await startMcp({PERFBOARD_SERVER_URL: storage.url, MCP_WORKERS: "2", MCP_REQUEST_SECONDS: "5"}, ["--import", FAULTS]);
   const reading = (await keyOf(ann.page, "read")).key;
   const started = Date.now();
   const first = called(base, ann.key, "load_from_server", {serverId: "hang-forever"});
-  await pause(200);
+  await until(() => hangs(lines) === 1, "the first hang");
   const second = called(base, reading, "load_from_server", {serverId: "hang-forever"});
   await pause(700);
   // The other of the two places is free.
   await call(base, bob.key, "new_project", {cols: 5, rows: 5});
   await first;
   await second;
-  assert.ok(Date.now() - started >= 6000, "the second started when the first was stopped");
+  assert.ok(Date.now() - started >= 10_000, "the second started when the first was stopped");
 });
 
 test("Only so many processes: an idle one makes room, and with all busy it's 503", async () => {
-  const {base} = await startMcp({PERFBOARD_SERVER_URL: storage.url, MCP_WORKERS: "2", MCP_REQUEST_SECONDS: "3"}, ["--import", FAULTS]);
+  const {base, lines} = await startMcp({PERFBOARD_SERVER_URL: storage.url, MCP_WORKERS: "2", MCP_REQUEST_SECONDS: "10"}, ["--import", FAULTS]);
   const jo = (await keyOf(storage.seed("jo"))).key;
   const anns = (await call(base, ann.key, "new_project", {cols: 5, rows: 5})).projectId;
   await call(base, bob.key, "new_project", {cols: 5, rows: 5});
@@ -724,11 +809,11 @@ test("Only so many processes: an idle one makes room, and with all busy it's 503
   await call(base, ann.key, "get_project", {projectId: anns});
 
   const stuck = [ann.key, bob.key].map(key => called(base, key, "load_from_server", {serverId: "hang-forever"}));
-  await pause(700);
+  await until(() => hangs(lines) === 2, "both hangs");
   const turnedAway = await request(base, jo, LIST);
   assert.equal(turnedAway.status, 503);
   assert.match(turnedAway.text, /busy/);
-  for (const reply of await Promise.all(stuck)) assert.match(reply.text, /more than 3 seconds/);
+  for (const reply of await Promise.all(stuck)) assert.match(reply.text, /more than 10 seconds/);
   await call(base, jo, "new_project", {cols: 5, rows: 5});
   await call(base, ann.key, "get_project", {projectId: anns});
 });

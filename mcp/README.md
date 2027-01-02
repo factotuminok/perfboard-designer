@@ -436,9 +436,10 @@ for one) don't work with this server.
   key's scope too, so a read key doesn't see, or push out, what was made with a read and write one. At most 50
   of them and 32 MiB for each, the least recently used going first, and all are dropped after a day unused.
 - At most 4 requests at once per person (429 beyond). A request is one message: a JSON-RPC batch is refused.
-- Keys being checked: 4 at once for an address and 32 in all (429, 503). An address that has sent 30 bad keys in
-  15 minutes gets 429 for the rest of them; a key accepted in the last 24 hours still gets in from there.
-  Behind a proxy set `TRUST_PROXY`, or everyone is one address.
+- Keys being checked: 4 at once for an address and 32 in all (429, 503), and an address that has sent 30 bad keys
+  in 15 minutes gets 429 for the rest of them. A key accepted in the last 24 hours is held by none of that, only by
+  8 checks at once of its person's (429), so neither a stranger nor a neighbour behind the same address can hold it
+  back; it's still checked every time. Behind a proxy set `TRUST_PROXY`, or everyone is one address.
 - A board that's too big is refused: over 3000 wires or 1000 parts, wires that cross, touch or lie along each other
   more than 50,000 times or pass over more than 200,000 holes, parts piled into one another's holes, or another
   list (pads, labels, nets and so on) far past any real board's (`src/board-limit.ts`). So is an answer over 16 MiB.

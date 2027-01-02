@@ -2897,10 +2897,12 @@ boards. It runs three ways:
 
 **People's own keys** (`http.ts`). Before anything else of a request is read, its key is checked for form and then
 with `GET /key` on the storage server, every time, so a deleted key or a blocked person stops at the next request;
-anything but a clear yes lets nobody in (401, 403, or 503 when the server can't say). Each address may have 4 keys
-being checked and 30 bad ones in 15 minutes (`address-limits.ts`, `TRUST_PROXY` as the storage server), all addresses
-32 being checked, and a person 4 requests at once. The key goes to the storage server with each request of the
-storage tools and nowhere else. The stdio server sends `PERFBOARD_API_KEY` the same way.
+anything but a clear yes lets nobody in (401, 403, or 503 when the server can't say). `address-limits.ts` bounds the
+checks: for a key not accepted lately, 4 at once and 30 bad ones in 15 minutes for its address (`TRUST_PROXY` as the
+storage server) and 32 at once for all addresses; for one accepted in the last 24 hours only 8 at once for its person,
+as a hosted client's users share a few addresses and nobody else may hold their keys back. A person has 4 requests
+at once. The key goes to the storage server with each request of the storage tools and nowhere else. The stdio server
+sends `PERFBOARD_API_KEY` the same way.
 
 Those people aren't trusted with the process, as one call on a crafted board could hold it for hours or run it out of
 memory. Each person's requests, with either scope of key, are served one at a time in a child process of their own
