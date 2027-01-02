@@ -41,7 +41,7 @@ export interface ApiRequest {
   body(limit?: number, timeoutMs?: number): Promise<Uint8Array>;
   /** The Cookie header. */
   cookie?: string;
-  /** The Authorization header. With accounts, a request that has one is made by key, not cookie. */
+  /** The Authorization header. With accounts, a request with a Bearer one is made by key, not cookie. */
   authorization?: string;
   origin?: string;
   /** The X-Perfboard-User header: who the page that sent this believes is signed in. */

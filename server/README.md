@@ -153,10 +153,11 @@ Keys **keep working** when the password is changed or reset and after "sign out
 everywhere": delete a key to end it. Blocking a person stops their keys until
 they're unblocked, and removing the person deletes them.
 
-It is sent as `Authorization: Bearer pbd_…`. A request with an `Authorization`
-header is by key: its cookie is ignored, also when the key is bad. So **don't put
-HTTP basic auth in front of the API** with accounts on, as the browser's own
-`Authorization` header would be read as a bad key.
+It is sent as `Authorization: Bearer pbd_…`. A request with a `Bearer` header is
+by key: its cookie is ignored, also when the key is bad. Any other scheme is
+ignored, so the editor also works behind a proxy that asks for a password with
+HTTP basic auth. Keys don't work through such a proxy, as a request has one
+`Authorization` header only: leave it off the address agents use.
 
 To use one:
 
@@ -405,7 +406,7 @@ with no `Origin` and no `X-Perfboard-User` (one that is sent must match);
 
 ### By key
 
-With an `Authorization` header: 401 `bad-key` (with `WWW-Authenticate: Bearer`)
+With an `Authorization: Bearer` header: 401 `bad-key` (with `WWW-Authenticate: Bearer`)
 for one that is malformed, unknown or deleted, 403 `blocked` for a blocked
 person's, and 403 `key-not-allowed` on every route but `GET /key` and those under
 `/projects` above (`/healthz` answers whatever is sent).

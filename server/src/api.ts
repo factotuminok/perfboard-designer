@@ -481,7 +481,12 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
     return { found: found.map(({ route }) => route), params };
   }
 
-  async function dispatch(request: ApiRequest): Promise<ApiResponse> {
+  async function dispatch(sent: ApiRequest): Promise<ApiResponse> {
+    // Only Bearer carries a key. A browser behind a proxy that asks for a password sends Basic with
+    // everything, which says nothing here: such a request stands on its cookie, and its Origin.
+    const request = /^Bearer(?: |$)/i.test(sent.authorization ?? "")
+      ? sent
+      : { ...sent, authorization: undefined };
     const { method } = request;
     const queryStart = request.url.indexOf("?");
     let path = queryStart < 0 ? request.url : request.url.slice(0, queryStart);
@@ -492,7 +497,7 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
       path = path.slice(basePath.length) || "/";
     }
     // A browser names the page a write comes from, so another site's can't use the cookie. With
-    // an Authorization header the cookie counts for nothing.
+    // a key, good or bad, the cookie counts for nothing.
     if (
       auth &&
       method !== "GET" &&

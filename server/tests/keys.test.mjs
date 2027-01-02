@@ -177,17 +177,13 @@ describe("a request made by key", () => {
     assert.equal(lower.status, 200);
   });
 
-  test("anything else in Authorization is a bad key, whatever cookie comes with it", async () => {
+  test("anything else in a Bearer header is a bad key, whatever cookie comes with it", async () => {
     const server = await serve();
     const ann = server.seed("ann");
     const { key } = await makeKey(ann);
     for (const value of [
-      "",
       "Bearer",
       "Bearer ",
-      key,
-      `Basic ${Buffer.from("ann:x").toString("base64")}`,
-      `Token ${key}`,
       `Bearer ${key}x`,
       `Bearer ${key.slice(0, -1)}`,
       `Bearer ${key} ${key}`,
@@ -212,6 +208,66 @@ describe("a request made by key", () => {
       },
     });
     assert.equal((await ann.get("/projects")).status, 200);
+  });
+
+  test("a proxy's basic auth leaves the cookie, and its Origin check, to decide", async () => {
+    const server = await serve();
+    const ann = server.seed("ann");
+    const { key } = await makeKey(ann);
+    await ann.put("a", save("A"));
+    const basic = `Basic ${Buffer.from("ann:x").toString("base64")}`;
+    const ask = (method, path, headers, body) =>
+      server.call(method, path, { headers, body });
+    for (const Authorization of [basic, "", key, `Token ${key}`]) {
+      const signedIn = {
+        Authorization,
+        Cookie: ann.cookie,
+        "X-Perfboard-User": ann.me.id,
+      };
+      const { json: me } = await ask("GET", "/me", signedIn);
+      assert.equal(me.user?.username, "ann", Authorization);
+      for (const path of ["/projects", "/projects/a"])
+        assert.equal(
+          (await ask("GET", path, signedIn)).status,
+          200,
+          `${Authorization} ${path}`
+        );
+      // Without the cookie it lets nobody in, and never counts as a key.
+      assert.deepEqual(
+        outcome(await ask("GET", "/projects", { Authorization })),
+        [401, "signed-out"]
+      );
+      assert.deepEqual(outcome(await ask("GET", "/key", signedIn)), [
+        401,
+        "bad-key",
+      ]);
+      // Another site's page gets no further with it than without.
+      for (const origin of [{}, { Origin: "https://evil.example" }])
+        assert.deepEqual(
+          outcome(
+            await ask(
+              "PUT",
+              "/projects/a",
+              { ...signedIn, ...origin },
+              save("Evil", 1)
+            )
+          ),
+          [403, "bad-origin"]
+        );
+    }
+    const headers = {
+      Authorization: basic,
+      Cookie: ann.cookie,
+      Origin: PUBLIC_URL,
+      "X-Perfboard-User": ann.me.id,
+    };
+    const saved = await ask("PUT", "/projects/a", headers, save("A2", 1));
+    assert.equal(saved.status, 200);
+    // It's the person's own save, not one by key.
+    const { json } = await ann.get("/projects/a/revisions");
+    assert.ok(json.revisions.every((each) => !each.byKey));
+    assert.equal((await ask("POST", "/sign-out", headers)).status, 200);
+    assert.equal((await ann.get("/projects")).status, 401);
   });
 
   test("works on its person's own projects, without Origin or a user named", async () => {
