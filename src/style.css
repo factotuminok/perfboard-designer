@@ -4987,6 +4987,17 @@ input.server-input:focus {
   outline: 2px solid var(--copper-wash);
 }
 
+.server-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.server-keys code {
+  overflow-wrap: anywhere;
+}
+
 .server-providers {
   display: flex;
   flex-direction: column;

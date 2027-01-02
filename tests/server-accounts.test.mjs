@@ -34,6 +34,7 @@ const load = name => vite.ssrLoadModule(`/src/${name}.ts`);
 const {syncPass, requestSync, syncNow, keepProjectsInAccount} = await load("features/server/server-sync");
 const {httpBackend} = await load("features/server/server-api");
 const account = await load("features/server/server-account");
+const accountApi = await load("features/server/server-account-api");
 const {signOutOfServer} = await load("features/server/server-sign-out");
 const session = await load("features/server/server-session");
 const ownership = await load("features/server/server-ownership");
@@ -51,6 +52,7 @@ const {openServerDialogs} = await load("ui/dialogs/open-server-dialogs");
 const {closeDialog, dialogStore} = await load("ui/dialogs/dialog-store");
 
 const ALICE = "u-alice";
+const SECRET = `pbd_${"s3cr3t".repeat(7)}x`;
 const BOB = "u-bob";
 const NAMES = {[ALICE]: "alice", [BOB]: "bob"};
 
@@ -104,6 +106,14 @@ function fakeApi() {
     }
     if (path === "/sign-out") {
       api.cookie = null;
+      return reply(200, {});
+    }
+    if (path.startsWith("/me/") || path.startsWith("/admin/")) {
+      if (!api.cookie) return refused(401, "signed-out");
+      if (api.blocked.has(api.cookie)) return refused(403, "blocked");
+      if (path.startsWith("/admin/")) return refused(403, "not-admin");
+      if (method === "GET") return reply(200, {keys: [{id: "k1", name: "Laptop", scope: "write", last4: "wxyz", createdAt: 1, lastUsedAt: null}]});
+      if (method === "POST") return reply(200, {key: SECRET, id: "k1", name: "Laptop", scope: "write", last4: "wxyz", createdAt: 1, lastUsedAt: null});
       return reply(200, {});
     }
     const user = api.auth ? api.cookie : undefined;
@@ -1170,5 +1180,54 @@ test("somebody else signing in while sign-out fetches what the server has stops 
   assert.equal(api.cookie, BOB);
   assert.ok(store.getStoredProject(id));
   assert.equal((await answer("")).title, "Not signed out");
+});
+
+// --- API keys, and the account dialogs' requests.
+
+// Making and listing a key leaves its secret with the caller alone. The Account dialog keeps it in a
+// component's own state, which goes with the dialog.
+test("a new API key isn't kept in storage or in the editor's state", async () => {
+  await signIn(ALICE);
+  const made = await accountApi.createKey("Laptop", "write");
+  assert.equal(made.key, SECRET);
+  await accountApi.listKeys();
+  await syncNow();
+  const kept = JSON.stringify([[...storage], {...ServerAccountState}, {...ServerSyncState}, dialogStore.get()]);
+  assert.equal(kept.includes(SECRET), false);
+});
+
+test("an account request refused for who is asking makes the editor ask /me again", async () => {
+  const requests = {
+    account: () => account.removeLogin("discord"),
+    people: () => accountApi.listPeople(),
+    keys: () => accountApi.listKeys(),
+  };
+  const asked = () => api.calls.filter(call => call === "GET /me").length;
+  // The editor asks by itself: nothing here asks for it.
+  const until = async (condition, what) => {
+    for (const end = Date.now() + 500; !condition();) {
+      assert.ok(Date.now() < end, what);
+      await new Promise(setImmediate);
+    }
+  };
+  for (const [dialog, request] of Object.entries(requests)) {
+    for (const ends of ["session", "block"]) {
+      storage.clear();
+      api = fakeApi();
+      await signIn(ALICE);
+      if (ends === "session") api.cookie = null;
+      else api.blocked.add(ALICE);
+      const before = asked();
+      await assert.rejects(request(), `${dialog}, ${ends}`);
+      await until(() => ServerAccountState.status === "signed-out", `${dialog}, ${ends}`);
+      assert.equal(asked() - before, 1, `${dialog}, ${ends}`);
+    }
+  }
+  // No longer an admin: the same, so the People dialog isn't left offering what's refused.
+  api = fakeApi();
+  await signIn(ALICE);
+  const before = asked();
+  await assert.rejects(accountApi.listPeople());
+  await until(() => asked() - before === 1, "not an admin");
 });
 

@@ -8,9 +8,10 @@ import {Modal} from "../components/Modal";
 import {shallowEqual, useEditor} from "../hooks/use-editor";
 import {useRequest} from "../hooks/use-request";
 import {openDialog} from "./dialog-store";
+import {ServerKeys} from "./ServerKeys";
 
-// The account signed in to the editor's own server: its ways to sign in, signing out, and for an
-// admin, the people.
+// The account signed in to the editor's own server: its ways to sign in, its API keys, signing out,
+// and for an admin, the people.
 export function ServerAccountDialog({onClose}: {onClose: () => void}) {
   const status = useEditor(() => ServerAccountState.status);
   const user = useEditor(() => ServerAccountState.user);
@@ -19,8 +20,11 @@ export function ServerAccountDialog({onClose}: {onClose: () => void}) {
   const [saved, setSaved] = useState(false);
   const {busy, problem, run} = useRequest();
 
+  // A session that ended by itself, found while this was open, is said by the sign-in dialog.
   useEffect(() => {
-    if (status === "signed-out" || status === "off") onClose();
+    if (status !== "signed-out" && status !== "off") return;
+    if (status === "signed-out" && readSession()?.ended) openDialog({kind: "server-sign-in"});
+    else onClose();
   }, [status, onClose]);
 
   const signOut = async (everywhere: boolean) => {
@@ -85,19 +89,21 @@ export function ServerAccountDialog({onClose}: {onClose: () => void}) {
           setEditingPassword(false);
           setSaved(true);
         }}/>}
-        {saved && <p className="share-note" role="status">Password saved. Other browsers are signed out.</p>}
+        {saved && <p className="share-note" role="status">Password saved. Other browsers are signed out. API keys keep working: delete them under API keys.</p>}
         {problem && <p className="share-note is-warning" role="alert">{problem}</p>}
         {user.admin && (
           <div className="account-actions">
             <button className="btn" onClick={() => openDialog({kind: "server-people"})}>People...</button>
           </div>
         )}
+        <ServerKeys/>
         <details className="account-more">
           <summary>More</summary>
           <div className="account-actions">
             <button className="btn" disabled={busy} title="Signs this account out in every browser it's signed in on"
               onClick={() => void signOut(true)}>Sign out everywhere</button>
           </div>
+          <p className="share-note">Signing out everywhere leaves API keys working. Delete them under API keys.</p>
         </details>
       </div>
       <div className="modal-footer">

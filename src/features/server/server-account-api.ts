@@ -1,4 +1,4 @@
-import {failure, Reply, request, ServerError} from "./server-api";
+import {failure, isAccountRefusal, Reply, request, ServerError} from "./server-api";
 import {SERVER_URL} from "./server-config";
 import {accountsSeen} from "./server-session";
 
@@ -52,6 +52,19 @@ export interface OneTimeLink {
   expiresAt: number;
 }
 
+export type KeyScope = "read" | "write";
+
+// An API key as listed. Its secret is only in the answer that makes it.
+export interface ApiKey {
+  id: string;
+  name: string;
+  scope: KeyScope;
+  last4: string;
+  createdAt: number;
+  // null: never used.
+  lastUsedAt: number | null;
+}
+
 export type OAuthStart = {purpose: "sign-in"} | {purpose: "join"; invite: string; username: string} | {purpose: "link"};
 
 const isProvider = (value: unknown): value is Provider => value === "discord" || value === "github";
@@ -61,10 +74,20 @@ function send(method: string, path: string, body?: unknown): Promise<Reply> {
   return request(SERVER_URL, method, path, body === undefined ? undefined : JSON.stringify(body));
 }
 
+let refused: () => void = () => undefined;
+
+// `listener` is told when a request is refused for who is asking: their session ended, they were
+// blocked, or they're no longer an admin. server-account.ts then asks who is signed in now.
+export function onAccountRefusal(listener: () => void) {
+  refused = listener;
+}
+
 async function ask<T>(method: string, path: string, body?: unknown): Promise<T> {
   const reply = await send(method, path, body);
-  if (reply.status !== 200) throw failure(reply);
-  return reply.body as T;
+  if (reply.status === 200) return reply.body as T;
+  const error = failure(reply);
+  if (isAccountRefusal(error) || error.code === "not-admin") refused();
+  throw error;
 }
 
 function isMe(value: unknown): value is Me {
@@ -98,6 +121,11 @@ export const redeemInviteRequest = (token: string, password: string, username?: 
 export const startOAuth = (provider: Provider, body: OAuthStart) => ask<{url: string}>("POST", `/oauth/${provider}/start`, body);
 export const passwordRequest = (password: string, current?: string) => user("PUT", "/me/password", {current, password});
 export const removeLoginRequest = (provider: Provider) => user("DELETE", `/me/logins/${provider}`);
+
+// `mcpUrl`: the MCP server's public address, where the server was told it.
+export const listKeys = () => ask<{keys: ApiKey[]; mcpUrl?: string}>("GET", "/me/keys");
+export const createKey = (name: string, scope: KeyScope) => ask<ApiKey & {key: string}>("POST", "/me/keys", {name, scope});
+export const deleteKey = (id: string) => ask<object>("DELETE", `/me/keys/${encodeURIComponent(id)}`);
 
 const userPath = (id: string) => `/admin/users/${encodeURIComponent(id)}`;
 

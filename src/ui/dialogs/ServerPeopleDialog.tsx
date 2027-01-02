@@ -5,6 +5,7 @@ import {
 import {askConfirm} from "../../features/ask-dialog";
 import {ServerAccountState} from "../../state/ServerAccountState";
 import {Modal} from "../components/Modal";
+import {useEditor} from "../hooks/use-editor";
 import {cx} from "../lib/class-names";
 import {useRequest} from "../hooks/use-request";
 import {CopyRow} from "./ShareDialog";
@@ -34,6 +35,11 @@ export function ServerPeopleDialog({onClose}: {onClose: () => void}) {
   const [unread, setUnread] = useState("");
   const {busy, problem, run} = useRequest();
   const me = ServerAccountState.user?.id;
+  // Signed out, or no longer an admin: back to the account, which says so.
+  const stillAdmin = useEditor(() => ServerAccountState.status === "unknown" || !!ServerAccountState.user?.admin);
+  useEffect(() => {
+    if (!stillAdmin) onClose();
+  }, [stillAdmin, onClose]);
 
   const load = async () => setPeople(await listPeople());
   useEffect(() => {

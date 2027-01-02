@@ -66,7 +66,7 @@ function InviteForm({token, invite, onDone}: {token: string; invite: InviteCheck
       <p className="share-note">
         {invite.kind === "join"
           ? `You've been invited${invite.admin ? " as an admin" : ""}. Choose a username, then a password or another way to sign in.`
-          : `Choose a new password for ${invite.username}. It signs that account out everywhere else.`}
+          : `Choose a new password for ${invite.username}. It signs that account out everywhere else; its API keys keep working, and can be deleted under Your account.`}
       </p>
       <form className="server-form" onSubmit={e => {
         e.preventDefault();

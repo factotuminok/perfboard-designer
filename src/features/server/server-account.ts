@@ -3,7 +3,8 @@ import {tellWhenFree} from "../ask-dialog";
 import {notifyEditorChanged} from "../editor-events";
 import {saveNow} from "../project/current-project";
 import {
-  fetchMe, Me, MeAnswer, OAuthStart, passwordRequest, Provider, removeLoginRequest, signInRequest, startOAuth, redeemInviteRequest,
+  fetchMe, Me, MeAnswer, OAuthStart, onAccountRefusal, passwordRequest, Provider, removeLoginRequest, signInRequest, startOAuth,
+  redeemInviteRequest,
 } from "./server-account-api";
 import {claimBlankProjects, noteAsked, projectsToAsk, releaseUnasked, settleMaybes} from "./server-ownership";
 import {ACCOUNTS_KEY, clearSession, endSession, forgetAccounts, noteAccounts, SESSION_KEY, sessionStamp, startSession} from "./server-session";
@@ -182,6 +183,9 @@ export function takeAccountLink() {
   }
   tellWhenFree(...RESULTS[value] ?? RESULTS.failed);
 }
+
+// A dialog's request refused for who is asking: what the editor shows is out of date.
+onAccountRefusal(() => void checkAccount());
 
 // From startServerSync(), before share links are read.
 export function startServerAccount() {
