@@ -457,6 +457,10 @@ Each person's requests are served one at a time in a child process of their own 
 else. A process that takes longer than the deadline or more memory than its limit is ended: that request gets an
 error saying so, the person's boards in progress are kept, and their next request starts a new one.
 
+That contains a call that is slow, too big or crashes. It is no sandbox: the processes run as the same user as the
+server, so code that got to run in one could do what the server can. They get none of the server's environment but
+a few of Node's own settings (`PASSED_ON` in `src/person-pool.ts`).
+
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `TRUST_PROXY` | How many proxies are in front, each adding to `X-Forwarded-For` (behind one Caddy or nginx: `1`) | `0` |

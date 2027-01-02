@@ -751,6 +751,21 @@ async function faulty(env) {
 const hangs = lines => lines.filter(line => line === "FAULT hang").length;
 const failedAs = (lines, why) => lines.filter(line => line.includes('"user":"ann"') && line.includes(`"failed":"${why}"`)).length;
 
+test("A person's process gets Node's own settings and nothing else of the server's environment", async () => {
+  const tell = `data:text/javascript,${encodeURIComponent(
+    'if (process.send) console.error("CHILD ENV " + Object.keys(process.env).sort().join(" "));')}`;
+  const {base, lines} = await startMcp(
+    {PERFBOARD_SERVER_URL: storage.url, SOME_SECRET: "hush", NODE_EXTRA_CA_CERTS: fileURLToPath(new URL("./no-such.pem", import.meta.url))},
+    ["--import", tell]);
+  await call(base, ann.key, "new_project", {cols: 5, rows: 5});
+  const told = () => lines.find(line => line.startsWith("CHILD ENV"));
+  await until(told, "the process to say what it has");
+  const names = told().split(" ").slice(2);
+  assert.ok(names.includes("NODE_EXTRA_CA_CERTS"), told());
+  // NODE_CHANNEL_* is how Node connects the two.
+  assert.deepEqual(names.filter(name => !name.startsWith("NODE_")), [], told());
+});
+
 test("A process that hangs is ended, and only its own request is lost", async () => {
   const {base, lines, anns, bobs} = await faulty({MCP_REQUEST_SECONDS: "10"});
   let over = false;

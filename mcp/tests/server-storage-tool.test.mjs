@@ -177,9 +177,13 @@ test("A held project whose server copy was deleted is saved as a new project ins
   assert.notEqual(next.serverId, first.serverId);
   assert.equal(next.saved, "new");
   assert.equal(next.revision, 1);
+  assert.ok(next.note.includes(`not an update: the one this board was last saved as or loaded from (serverId "${first.serverId}") was deleted`), next.note);
+  assert.doesNotMatch(first.note, /not an update/);
   assert.equal((await api(`/projects/${next.serverId}`)).status, 200);
   // And it's that one now.
-  assert.equal((await call("save_to_server", {projectId})).serverId, next.serverId);
+  const again = await call("save_to_server", {projectId});
+  assert.equal(again.serverId, next.serverId);
+  assert.doesNotMatch(again.note, /not an update/);
 });
 
 // Another browser's save, over the revision given.

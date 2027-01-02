@@ -103,6 +103,7 @@ export function registerServerStorageTool(server: McpServer, storage: StorageSer
       let name = nameFor();
       let revision: number | undefined;
       let gone = !wanted;
+      let replaces: string | undefined;
       if (wanted) {
         const known = from.held?.serverId === wanted ? from.held.serverRevision : undefined;
         const text = JSON.stringify(file);
@@ -117,6 +118,7 @@ export function registerServerStorageTool(server: McpServer, storage: StorageSer
             }
             // What this projectId was last saved as has gone: a new project is the way on.
             gone = true;
+            replaces = `This is a new project, not an update: the one this board was last saved as or loaded from (serverId "${wanted}") ${head.kind === "deleted" ? "was deleted on" : "is no longer on"} the storage server. Tell the user.`;
             break;
           }
           name = nameFor(head);
@@ -161,7 +163,7 @@ export function registerServerStorageTool(server: McpServer, storage: StorageSer
       return reply({
         serverId: id, name, revision, saved,
         ...(errors ? {check: `The board has ${errors} error${errors === 1 ? "" : "s"} (validate_project lists them); it was saved anyway.`} : {}),
-        note: WHERE,
+        note: replaces ? `${replaces} ${WHERE}` : WHERE,
       });
     } catch (err) {
       return failure(err instanceof Unreachable || err instanceof Refused ? err.message : `It couldn't be saved: ${errorMessage(err)}`);

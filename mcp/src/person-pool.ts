@@ -9,6 +9,10 @@ import type {Boards} from "./people-store";
 
 const IDLE_MS = 5 * 60 * 1000;
 
+// What a process gets of the server's environment: how Node itself is to run and whom it trusts. By
+// name, so a secret the server is given some day isn't handed to what works on a stranger's board.
+const PASSED_ON = ["NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "NODE_USE_SYSTEM_CA", "SSL_CERT_FILE", "SSL_CERT_DIR"];
+
 // What every process is started with. No key or name of anyone's: a key comes with each request.
 export interface WorkerSettings {
   simulationFlag?: string;
@@ -83,6 +87,7 @@ export function personPool({script, settings, most, deadlineMs, memoryMb}: {
   memoryMb: number;
 }): PersonPool {
   const people = new Map<string, Person>();
+  const env = Object.fromEntries(PASSED_ON.flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]]]));
 
   // Ends a person's process: the request it was on fails for `why`, and those waiting behind it are
   // served by a new one.
@@ -99,6 +104,7 @@ export function personPool({script, settings, most, deadlineMs, memoryMb}: {
     const child = fork(fileURLToPath(script), [], {
       execArgv: [...process.execArgv, `--max-old-space-size=${memoryMb}`],
       serialization: "advanced",
+      env,
     });
     const person: Person = {child, queue, idleSince: Date.now()};
     people.set(name, person);
