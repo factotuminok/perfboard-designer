@@ -1,7 +1,9 @@
 import type { Auth } from "./auth/routes.ts";
+import type { KeyCaller, KeyScope } from "./auth/accounts.ts";
 import {
   admit,
   ApiResponse,
+  badKey,
   BodyTimeoutError,
   BodyTooLargeError,
   failure,
@@ -11,9 +13,11 @@ import {
   isResponse,
   json,
   JSON_TYPE,
+  keyNotAllowed,
   MAX_BODY_BYTES,
   notFound,
   parseBody,
+  readOnlyKey,
   unsupportedMediaType,
   type ApiRequest,
   type Route,
@@ -158,6 +162,13 @@ function methodNotAllowed(allowed: string[]): ApiResponse {
   );
 }
 
+const otherUser = () =>
+  failure(
+    409,
+    "other-user",
+    "Somebody else is signed in on this browser now. Reload the page."
+  );
+
 const invalidBaseRevision = () =>
   failure(
     400,
@@ -220,12 +231,17 @@ function forProject(
   handle: (
     context: RouteContext,
     projects: Projects,
-    id: string
+    id: string,
+    owner: string | undefined
   ) => ApiResponse | Promise<ApiResponse>
 ) {
-  return (context: RouteContext, projects: Projects) =>
+  return (
+    context: RouteContext,
+    projects: Projects,
+    owner: string | undefined
+  ) =>
     ID_PATTERN.test(context.params.id)
-      ? handle(context, projects, context.params.id)
+      ? handle(context, projects, context.params.id, owner)
       : failure(
           400,
           "invalid-id",
@@ -259,18 +275,66 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
   });
 
   /**
+   * Whom a request's key is for, on a route that takes the scope `need` (none: no key at all);
+   * else the response that refuses it.
+   */
+  function keyFor(
+    request: ApiRequest,
+    need: KeyScope | undefined
+  ): KeyCaller | ApiResponse {
+    const caller = auth!.key(request);
+    if (isResponse(caller)) return caller;
+    // A key that doesn't work is told so wherever it is sent; one that does may not be here.
+    if (!need) return keyNotAllowed();
+    return need === "write" && caller.scope !== "write"
+      ? readOnlyKey()
+      : caller;
+  }
+
+  /**
+   * Whose projects a request may use, by its key or its session, for one that takes the scope
+   * `need` (none: no key at all); else the response that refuses it. Asked again after anything
+   * is waited for, as a key or session can end, or an account be blocked, meanwhile.
+   */
+  function ownerOf(
+    request: ApiRequest,
+    need: KeyScope | undefined
+  ): { owner: string } | ApiResponse {
+    if (request.authorization !== undefined) {
+      const caller = keyFor(request, need);
+      if (isResponse(caller)) return caller;
+      // A key says by itself whom it is for; a user named beside it must be the same one.
+      if (request.user !== undefined && request.user !== caller.user.id)
+        return otherUser();
+      return { owner: caller.user.id };
+    }
+    const session = admit(auth!.session(request), false);
+    if (isResponse(session)) return session;
+    // Two tabs share one cookie: a page must say whom it thinks it is saving for.
+    if (request.user === undefined)
+      return failure(
+        400,
+        "user-required",
+        "Send X-Perfboard-User with your user id."
+      );
+    return request.user === session.user.id
+      ? { owner: session.user.id }
+      : otherUser();
+  }
+
+  /**
    * A response holding a whole project, or the list of them. With accounts, it is only read from
    * the store once there is a turn for it, and the turn lasts until the response has gone.
    */
   async function download(
     request: ApiRequest,
+    owner: string | undefined,
     respond: () => ApiResponse
   ): Promise<ApiResponse> {
     if (!auth) return respond();
-    const release = await downloads.acquire(request.user, request.gone);
+    const release = await downloads.acquire(owner, request.gone);
     try {
-      // The account may have been signed out or blocked while it waited.
-      const still = admit(auth.session(request), false);
+      const still = ownerOf(request, "read");
       const response = isResponse(still) ? still : respond();
       response.sent = release;
       return response;
@@ -282,20 +346,17 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
 
   async function save(
     request: ApiRequest,
+    owner: string | undefined,
     projects: Projects,
     id: string
   ): Promise<ApiResponse> {
     if (!isJsonType(request.contentType)) return unsupportedMediaType();
-    // The router has checked that `user` is whom the session is for.
-    const release = await reads.acquire(
-      auth ? request.user : undefined,
-      request.gone
-    );
+    const release = await reads.acquire(owner, request.gone);
     try {
       const bytes = await request.body(MAX_BODY_BYTES);
       if (auth) {
-        // Signed out, blocked or removed while the body came in: nothing is written.
-        const still = admit(auth.session(request), false);
+        // Signed out, blocked, or the key deleted while the body came in: nothing is written.
+        const still = ownerOf(request, "write");
         if (isResponse(still)) return still;
       }
       const parsed = readSave(bytes);
@@ -316,6 +377,7 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
       method: "GET",
       path: "/healthz",
       access: "open",
+      key: "unchecked",
       handle: () => new ApiResponse(200, "text/plain; charset=utf-8", "ok"),
     },
     ...(auth?.routes ?? [
@@ -330,15 +392,19 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
       method: "GET",
       path: "/projects",
       access: "projects",
-      handle: ({ request }, projects) =>
-        download(request, () => json(200, { projects: projects.list() })),
+      key: "read",
+      handle: ({ request }, projects, owner) =>
+        download(request, owner, () =>
+          json(200, { projects: projects.list() })
+        ),
     },
     {
       method: "GET",
       path: "/projects/:id",
       access: "projects",
-      handle: forProject(({ request }, projects, id) =>
-        download(request, () => {
+      key: "read",
+      handle: forProject(({ request }, projects, id, owner) =>
+        download(request, owner, () => {
           const head = projects.get(id);
           return head ? projectResponse(head) : notFound();
         })
@@ -348,8 +414,9 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
       method: "PUT",
       path: "/projects/:id",
       access: "projects",
-      handle: forProject(({ request }, projects, id) =>
-        save(request, projects, id)
+      key: "write",
+      handle: forProject(({ request }, projects, id, owner) =>
+        save(request, owner, projects, id)
       ),
     },
     {
@@ -373,6 +440,7 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
       method: "GET",
       path: "/projects/:id/revisions",
       access: "projects",
+      key: "read",
       handle: forProject((_, projects, id) => {
         const revisions = projects.revisions(id);
         return revisions ? json(200, { revisions }) : notFound();
@@ -382,9 +450,10 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
       method: "GET",
       path: "/projects/:id/revisions/:n",
       access: "projects",
-      handle: forProject(({ request, params }, projects, id) => {
+      key: "read",
+      handle: forProject(({ request, params }, projects, id, owner) => {
         if (!COUNT_PATTERN.test(params.n)) return notFound();
-        return download(request, () => {
+        return download(request, owner, () => {
           const stored = projects.revision(id, Number(params.n));
           return stored ? revisionResponse(stored) : notFound();
         });
@@ -422,11 +491,13 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
         return notFound();
       path = path.slice(basePath.length) || "/";
     }
-    // A browser names the page a write comes from, so another site's can't use the cookie.
+    // A browser names the page a write comes from, so another site's can't use the cookie. With
+    // an Authorization header the cookie counts for nothing.
     if (
       auth &&
       method !== "GET" &&
       method !== "HEAD" &&
+      request.authorization === undefined &&
       request.origin !== auth.origin
     )
       return failure(
@@ -439,29 +510,43 @@ export function createApi(store: ProjectStore, options: ApiOptions = {}): Api {
     const route = found.find((candidate) => candidate.method === method);
     if (!route) return methodNotAllowed(found.map((other) => other.method));
     const context = { request, params, query };
-    if (route.access === "open") return route.handle(context);
-    if (route.access === "projects") {
-      // Without accounts everyone's projects are one list.
-      if (!auth) return route.handle(context, store);
-      const session = admit(auth.session(request), false);
-      if (isResponse(session)) return session;
-      // Two tabs share one cookie: a page must say whom it thinks it is saving for.
-      if (request.user === undefined)
-        return failure(
-          400,
-          "user-required",
-          "Send X-Perfboard-User with your user id."
-        );
-      if (request.user !== session.user.id)
-        return failure(
-          409,
-          "other-user",
-          "Somebody else is signed in on this browser now. Reload the page."
-        );
-      return route.handle(context, store.ownedBy(session.user.id, auth.limits));
+    // Without accounts there are no credentials, and everyone's projects are one list.
+    if (!auth) {
+      if (route.access === "projects")
+        return route.handle(context, store, undefined);
+      // The other routes of a server without accounts are all open.
+      return route.access === "open" ? route.handle(context) : notFound();
     }
-    // These routes are only in the table with accounts.
-    const session = admit(auth!.session(request), route.access === "admin");
+    const need = route.key === "unchecked" ? undefined : route.key;
+    const byKey =
+      request.authorization !== undefined && route.key !== "unchecked";
+    if (route.access === "projects") {
+      const who = ownerOf(request, need);
+      if (isResponse(who)) return who;
+      return route.handle(
+        context,
+        // An Authorization header means a key was what got in.
+        store.ownedBy(
+          who.owner,
+          auth.limits,
+          request.authorization !== undefined
+        ),
+        who.owner
+      );
+    }
+    if (route.access === "key") {
+      // Never by cookie: without a key there is nobody to answer about.
+      if (!byKey) return badKey();
+      const caller = keyFor(request, need);
+      return isResponse(caller) ? caller : route.handle(context, caller);
+    }
+    // No other kind of route takes a key, whatever it says.
+    if (byKey) {
+      const caller = keyFor(request, undefined);
+      return isResponse(caller) ? caller : keyNotAllowed();
+    }
+    if (route.access === "open") return route.handle(context);
+    const session = admit(auth.session(request), route.access === "admin");
     return isResponse(session) ? session : route.handle(context, session);
   }
 

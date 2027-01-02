@@ -13,6 +13,11 @@ export const SESSION_MS = 30 * DAY_MS;
 export const JOIN_INVITE_MS = 7 * DAY_MS;
 export const RESET_INVITE_MS = DAY_MS;
 export const FLOW_MS = 10 * 60 * 1000;
+/** How often a key's use is noted. */
+const KEY_SEEN_MS = 5 * 60 * 1000;
+export const MAX_KEYS = 20;
+export const MAX_KEY_NAME_LENGTH = 60;
+const KEY_PATTERN = /^pbd_[A-Za-z0-9_-]{43}$/;
 
 export const USERNAME_PATTERN = /^[a-z0-9][a-z0-9_-]{2,31}$/;
 
@@ -41,6 +46,25 @@ export interface Me {
 export interface Session {
   user: User;
   tokenHash: string;
+}
+
+export type KeyScope = "read" | "write";
+
+/** An API key as its person sees it: everything but the key itself. */
+export interface ListedKey {
+  id: string;
+  name: string;
+  scope: KeyScope;
+  last4: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+/** Whom a request made by key is from, and what the key lets it do. */
+export interface KeyCaller {
+  user: User;
+  name: string;
+  scope: KeyScope;
 }
 
 /** A link that works once: to make an account, or to set a forgotten password. */
@@ -220,6 +244,83 @@ export class Accounts {
       userId,
       keepHash
     );
+  }
+
+  /** A new key of a user's, unless they have as many as they may. The key is nowhere else after this. */
+  createKey(
+    userId: string,
+    name: string,
+    scope: KeyScope
+  ): (ListedKey & { key: string }) | "key-limit" {
+    return this.#store.transaction(() => {
+      const { n } = this.#sql(
+        "SELECT count(*) AS n FROM api_keys WHERE user_id = ?"
+      ).get(userId) as { n: number };
+      if (n >= MAX_KEYS) return "key-limit";
+      const key = `pbd_${newToken()}`;
+      const listed: ListedKey = {
+        id: newId(),
+        name,
+        scope,
+        last4: key.slice(-4),
+        createdAt: this.#now(),
+        lastUsedAt: null,
+      };
+      this.#sql(
+        "INSERT INTO api_keys (id, user_id, name, scope, token_hash, last4, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).run(
+        listed.id,
+        userId,
+        name,
+        scope,
+        tokenHash(key),
+        listed.last4,
+        listed.createdAt
+      );
+      return { key, ...listed };
+    });
+  }
+
+  /** A user's keys, newest first. */
+  keys(userId: string): ListedKey[] {
+    return this.#sql(
+      `SELECT id, name, scope, last4, created_at AS createdAt, last_used AS lastUsedAt
+       FROM api_keys WHERE user_id = ? ORDER BY created_at DESC, rowid DESC`
+    )
+      .all(userId)
+      .map((row) => ({ ...row } as unknown as ListedKey));
+  }
+
+  /** Deletes a key of this user's; another's, or none, is left as it is. */
+  deleteKey(userId: string, id: string): void {
+    this.#sql("DELETE FROM api_keys WHERE id = ? AND user_id = ?").run(
+      id,
+      userId
+    );
+  }
+
+  /** Whose key this is, if it is one. A blocked person's is the caller's to refuse. */
+  key(key: string): KeyCaller | undefined {
+    if (!KEY_PATTERN.test(key)) return undefined;
+    const hash = tokenHash(key);
+    const row = this.#sql(
+      `SELECT ${USER_COLUMNS}, k.name AS key_name, k.scope, k.last_used
+       FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?`
+    ).get(hash) as unknown as
+      | (UserRow & {
+          key_name: string;
+          scope: KeyScope;
+          last_used: number | null;
+        })
+      | undefined;
+    if (!row) return undefined;
+    const now = this.#now();
+    if (row.last_used === null || now - row.last_used >= KEY_SEEN_MS)
+      this.#sql("UPDATE api_keys SET last_used = ? WHERE token_hash = ?").run(
+        now,
+        hash
+      );
+    return { user: toUser(row), name: row.key_name, scope: row.scope };
   }
 
   /** What an invite is for, if it's still good. */

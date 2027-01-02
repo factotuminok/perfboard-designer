@@ -3,6 +3,7 @@ import { Slots } from "../slots.ts";
 import {
   admit,
   ApiResponse,
+  badKey,
   blocked,
   failure,
   invalidRequest,
@@ -17,10 +18,13 @@ import type { Limits, ProjectStore } from "../store.ts";
 import {
   Accounts,
   FLOW_MS,
+  MAX_KEY_NAME_LENGTH,
+  MAX_KEYS,
   SESSION_MS,
   USERNAME_PATTERN,
   type Flow,
   type Identity,
+  type KeyCaller,
   type Session,
 } from "./accounts.ts";
 import { addressKey, attempt, RateLimiter } from "./limits.ts";
@@ -72,6 +76,8 @@ export interface Auth {
   routes: Route[];
   /** The running session the request's cookie is for, blocked or not. */
   session(request: ApiRequest): Session | undefined;
+  /** Whom the request's API key is for, or the response that refuses it. */
+  key(request: ApiRequest): KeyCaller | ApiResponse;
   /**
    * At the start: gives projects without an owner to the oldest admin, or, while there is no
    * admin, returns the link that makes one.
@@ -205,6 +211,13 @@ export function createAuth(options: AuthOptions): Auth {
     const token = sessionToken(request);
     return token === undefined ? undefined : accounts.session(token);
   };
+
+  function key(request: ApiRequest): KeyCaller | ApiResponse {
+    const given = /^Bearer +([^ ]+)$/i.exec(request.authorization ?? "")?.[1];
+    const caller = given === undefined ? undefined : accounts.key(given);
+    if (!caller) return badKey();
+    return caller.user.blocked ? blocked() : caller;
+  }
 
   /** A new session in place of any the browser had: the cookie that carries it. */
   function newSession(request: ApiRequest, userId: string): string {
@@ -550,6 +563,74 @@ export function createAuth(options: AuthOptions): Auth {
     },
     {
       method: "GET",
+      path: "/key",
+      access: "key",
+      key: "read",
+      handle: (_, { user, name, scope }) =>
+        json(200, {
+          user: { id: user.id, username: user.username },
+          name,
+          scope,
+        }),
+    },
+    {
+      method: "GET",
+      path: "/me/keys",
+      access: "session",
+      handle: (_, { user }) =>
+        json(200, {
+          keys: accounts.keys(user.id),
+          mcpUrl: settings.mcpUrl,
+        }),
+    },
+    {
+      method: "POST",
+      path: "/me/keys",
+      access: "session",
+      async handle({ request }) {
+        const body = await read(request);
+        if (isResponse(body)) return body;
+        const still = admit(session(request), false);
+        if (isResponse(still)) return still;
+        const { name, scope } = body.fields;
+        const trimmed = typeof name === "string" ? name.trim() : "";
+        if (
+          trimmed === "" ||
+          [...trimmed].length > MAX_KEY_NAME_LENGTH ||
+          /\p{Cc}/u.test(trimmed)
+        )
+          return failure(
+            400,
+            "invalid-name",
+            `A key's name is 1 to ${MAX_KEY_NAME_LENGTH} characters.`
+          );
+        if (scope !== "read" && scope !== "write")
+          return failure(
+            400,
+            "invalid-scope",
+            'scope must be "read" or "write".'
+          );
+        const made = accounts.createKey(still.user.id, trimmed, scope);
+        if (made === "key-limit")
+          return failure(
+            409,
+            "key-limit",
+            `You have ${MAX_KEYS} keys already. Delete one to make another.`
+          );
+        return json(200, made);
+      },
+    },
+    {
+      method: "DELETE",
+      path: "/me/keys/:id",
+      access: "session",
+      handle({ params }, { user }) {
+        accounts.deleteKey(user.id, params.id);
+        return json(200, {});
+      },
+    },
+    {
+      method: "GET",
       path: "/admin/users",
       access: "admin",
       handle: () =>
@@ -650,6 +731,7 @@ export function createAuth(options: AuthOptions): Auth {
     },
     routes,
     session,
+    key,
     start() {
       accounts.claimOwnerless();
       const token = accounts.bootstrapInvite();

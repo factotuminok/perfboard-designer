@@ -11,7 +11,9 @@ const MIB = 1024 * 1024;
 
 /**
  * With accounts, the most bytes one owner's projects keep between them beside the current
- * versions of the live ones: earlier versions, and deleted projects' content.
+ * versions of the live ones: earlier versions, and deleted projects' content. Not counted, and
+ * never pruned, is the newest version the person saved themselves where an API key has saved
+ * since; that one counts toward their limit on current versions instead.
  */
 export const OWNER_HISTORY_BYTES = 128 * MIB;
 /**
@@ -74,6 +76,8 @@ export interface RevisionSummary {
   name: string;
   updatedAt: number;
   size: number;
+  /** Saved by API key; left out otherwise. */
+  byKey?: true;
 }
 
 export interface StoredRevision {
@@ -97,7 +101,10 @@ export type WriteResult =
   | { kind: "conflict"; revision: number; updatedAt: number; name: string }
   | { kind: "not-found" | "id-taken" | "project-limit" | "storage-full" };
 
-/** The most one owner may keep: live projects, and the bytes of their current versions. */
+/**
+ * The most one owner may keep: live projects, and the bytes of their current versions, with the
+ * person's own newest one where a key saved the current.
+ */
 export interface Limits {
   projects: number;
   bytes: number;
@@ -124,8 +131,19 @@ export interface Projects {
   revision(id: string, revision: number): StoredRevision | undefined;
 }
 
-/** Whose projects a query sees: an owner's id with that owner's limits, or null for everyone's. */
-type Scope = { owner: string; limits: Limits } | null;
+/**
+ * Whose projects a query sees: an owner's id with that owner's limits, and whether an API key of
+ * theirs is asking; or null for everyone's.
+ */
+type Scope = { owner: string; limits: Limits; byKey: boolean } | null;
+
+/**
+ * Each live project's newest version saved from a browser session, which is never pruned: what an
+ * API key has saved over it can always be undone. With `mine`, one owner's projects only.
+ */
+const personsOwn = (mine: string) =>
+  `SELECT k.id, MAX(k.revision) FROM revisions k JOIN projects q ON q.id = k.id
+   WHERE k.by_key = 0 AND q.deleted_at IS NULL${mine} GROUP BY k.id`;
 
 /** The condition that keeps a query to the scope, and its parameter. */
 function owned(scope: Scope, column = "owner_id"): [string, string[]] {
@@ -212,6 +230,18 @@ const MIGRATIONS: readonly string[] = [
      username TEXT,
      expires_at INTEGER NOT NULL
    ) WITHOUT ROWID;
+   CREATE TABLE api_keys (
+     id TEXT NOT NULL UNIQUE,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     name TEXT NOT NULL,
+     scope TEXT NOT NULL CHECK (scope IN ('read', 'write')),
+     token_hash TEXT NOT NULL UNIQUE,
+     last4 TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     last_used INTEGER
+   );
+   CREATE INDEX api_keys_user ON api_keys (user_id);
+   ALTER TABLE revisions ADD COLUMN by_key INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE projects ADD COLUMN owner_id TEXT REFERENCES users(id);
    CREATE INDEX projects_owner ON projects (owner_id);`,
 ];
@@ -361,9 +391,12 @@ export class ProjectStore implements Projects {
     ).get(id, ...owner) as ProjectRow | undefined;
   }
 
-  /** These methods over one owner's projects only, with that owner's limits on saving. */
-  ownedBy(owner: string, limits: Limits): Projects {
-    const scope = { owner, limits };
+  /**
+   * These methods over one owner's projects only, with that owner's limits on saving. `byKey`
+   * marks what is saved as an API key's doing rather than the person's.
+   */
+  ownedBy(owner: string, limits: Limits, byKey = false): Projects {
+    const scope = { owner, limits, byKey };
     return {
       list: () => this.#list(scope),
       get: (id) => this.#get(id, scope),
@@ -483,9 +516,9 @@ export class ProjectStore implements Projects {
       const live = head !== undefined && head.deleted_at === null;
       const current = live
         ? (this.statement(
-            "SELECT hash, size FROM revisions WHERE id = ? AND revision = ?"
+            "SELECT hash, size, by_key FROM revisions WHERE id = ? AND revision = ?"
           ).get(id, head.revision) as
-            | { hash: string; size: number }
+            | { hash: string; size: number; by_key: number }
             | undefined)
         : undefined;
       if (live && head.name === name && current?.hash === hash)
@@ -498,9 +531,16 @@ export class ProjectStore implements Projects {
         const usage = this.usage(scope.owner);
         if (!live && usage.projects >= scope.limits.projects)
           return { kind: "project-limit" };
-        const before = current?.size ?? 0;
+        // What this project counts for, now and after: its current version, and under a key's
+        // the person's own newest, which is kept beside it.
+        const own = this.statement(
+          "SELECT size FROM revisions WHERE id = ? AND by_key = 0 ORDER BY revision DESC LIMIT 1"
+        ).get(id) as { size: number } | undefined;
+        const kept = own?.size ?? 0;
+        const before = current ? current.size + (current.by_key ? kept : 0) : 0;
+        const after = size + (scope.byKey ? kept : 0);
         // A save that doesn't grow the total goes through even over a limit since lowered.
-        if (size > before && usage.bytes - before + size > scope.limits.bytes)
+        if (after > before && usage.bytes - before + after > scope.limits.bytes)
           return { kind: "storage-full" };
       }
       const revision = head ? head.revision + 1 : 1;
@@ -514,8 +554,17 @@ export class ProjectStore implements Projects {
         ).run(id, revision, name, now, scope?.owner ?? null);
       }
       this.statement(
-        "INSERT INTO revisions (id, revision, name, updated_at, size, hash, body) VALUES (?, ?, ?, ?, ?, ?, ?)"
-      ).run(id, revision, name, now, size, hash, projectJson);
+        "INSERT INTO revisions (id, revision, name, updated_at, size, by_key, hash, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      ).run(
+        id,
+        revision,
+        name,
+        now,
+        size,
+        scope?.byKey ? 1 : 0,
+        hash,
+        projectJson
+      );
       pruned = this.#prune(id, now) + this.#pruneTotal(scope);
       return { kind: "saved", revision, updatedAt: now };
     });
@@ -527,12 +576,16 @@ export class ProjectStore implements Projects {
   #prune(id: string, now: number): number {
     const { newest, hourlyHours, dailyDays, projectBytes } = this.#retention;
     const rows = this.statement(
-      "SELECT revision, updated_at, size FROM revisions WHERE id = ? ORDER BY revision DESC"
+      "SELECT revision, updated_at, size, by_key FROM revisions WHERE id = ? ORDER BY revision DESC"
     ).all(id) as unknown as {
       revision: number;
       updated_at: number;
       size: number;
+      by_key: number;
     }[];
+    // The person's own newest: the head, unless a key has saved since. It stays, and stands
+    // outside the byte cap.
+    const own = rows.findIndex((row) => row.by_key === 0);
     const kept = new Array<boolean>(rows.length).fill(false);
     const hours = new Set<number>();
     const days = new Set<number>();
@@ -556,15 +609,16 @@ export class ProjectStore implements Projects {
       }
       kept[index] = keep;
     });
+    if (own >= 0) kept[own] = true;
     let bytes = 0;
     for (let index = 1; index < rows.length; index++)
-      if (kept[index]) bytes += rows[index].size;
+      if (kept[index] && index !== own) bytes += rows[index].size;
     for (
       let index = rows.length - 1;
       index > 0 && bytes > projectBytes;
       index--
     ) {
-      if (!kept[index]) continue;
+      if (!kept[index] || index === own) continue;
       kept[index] = false;
       bytes -= rows[index].size;
     }
@@ -581,7 +635,8 @@ export class ProjectStore implements Projects {
   }
 
   /**
-   * Keeps the non-head revisions within their cap, oldest first; returns how many went. The cap
+   * Keeps the non-head revisions within their cap, oldest first, leaving each live project's
+   * `personsOwn`; returns how many went. The cap
    * is the database's over every project, or the owner's over theirs, so that with accounts one
    * busy person doesn't push out everybody else's history. An owner's deleted projects count in
    * full: their last content goes too when it must, leaving the tombstone, or saving and deleting
@@ -589,16 +644,20 @@ export class ProjectStore implements Projects {
    */
   #pruneTotal(scope: Scope): number {
     const cap = scope ? this.#ownerBytes : this.#retention.totalBytes;
-    const owner = scope ? [scope.owner] : [];
     // A tombstone is one revision past its content, so none of a deleted project's is its head.
-    const prunable = scope
-      ? "revisions r JOIN projects p ON p.id = r.id WHERE p.owner_id = ? AND r.revision <> p.revision"
-      : "revisions r WHERE r.revision < (SELECT MAX(m.revision) FROM revisions m WHERE m.id = r.id)";
+    const prunable =
+      (scope
+        ? "revisions r JOIN projects p ON p.id = r.id WHERE p.owner_id = ? AND r.revision <> p.revision"
+        : "revisions r WHERE r.revision < (SELECT MAX(m.revision) FROM revisions m WHERE m.id = r.id)") +
+      ` AND (r.id, r.revision) NOT IN (${personsOwn(
+        scope ? " AND q.owner_id = ?" : ""
+      )})`;
+    const params = scope ? [scope.owner, scope.owner] : [];
     let bytes = Number(
       (
         this.statement(
           `SELECT COALESCE(SUM(r.size), 0) AS bytes FROM ${prunable}`
-        ).get(...owner) as {
+        ).get(...params) as {
           bytes: number;
         }
       ).bytes
@@ -606,7 +665,7 @@ export class ProjectStore implements Projects {
     if (bytes <= cap) return 0;
     const rows = this.statement(
       `SELECT r.id, r.revision, r.size FROM ${prunable} ORDER BY r.updated_at, r.id, r.revision`
-    ).all(...owner) as unknown as {
+    ).all(...params) as unknown as {
       id: string;
       revision: number;
       size: number;
@@ -678,7 +737,7 @@ export class ProjectStore implements Projects {
     if (!this.#head(id, scope)) return undefined;
     const [mine, owner] = owned(scope, "p.owner_id");
     const rows = this.statement(
-      `SELECT r.revision, r.name, r.updated_at, r.size
+      `SELECT r.revision, r.name, r.updated_at, r.size, r.by_key
        FROM revisions r JOIN projects p ON p.id = r.id
        WHERE r.id = ?${mine} ORDER BY r.revision DESC`
     ).all(id, ...owner) as unknown as {
@@ -686,12 +745,15 @@ export class ProjectStore implements Projects {
       name: string;
       updated_at: number;
       size: number;
+      by_key: number;
     }[];
     return rows.map((row) => ({
       revision: row.revision,
       name: row.name,
       updatedAt: row.updated_at,
       size: row.size,
+      // Without accounts there are no keys to speak of.
+      ...(scope && row.by_key ? { byKey: true as const } : {}),
     }));
   }
 
@@ -724,10 +786,15 @@ export class ProjectStore implements Projects {
     };
   }
 
-  /** What an owner's live projects come to. */
+  /**
+   * What an owner's live projects come to: their current versions, and under each that a key
+   * saved, the person's own newest.
+   */
   usage(owner: string): Usage {
     return this.statement(
-      `SELECT count(*) AS projects, COALESCE(SUM(r.size), 0) AS bytes
+      `SELECT count(*) AS projects, COALESCE(SUM(r.size + CASE WHEN r.by_key = 0 THEN 0 ELSE COALESCE(
+         (SELECT k.size FROM revisions k WHERE k.id = p.id AND k.by_key = 0 ORDER BY k.revision DESC LIMIT 1), 0
+       ) END), 0) AS bytes
        FROM projects p JOIN revisions r ON r.id = p.id AND r.revision = p.revision
        WHERE p.owner_id = ? AND p.deleted_at IS NULL`
     ).get(owner) as unknown as Usage;

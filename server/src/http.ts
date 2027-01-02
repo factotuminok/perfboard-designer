@@ -1,5 +1,5 @@
 /** What the API and the accounts routes share: requests and responses with no socket. */
-import type { Session } from "./auth/accounts.ts";
+import type { KeyCaller, KeyScope, Session } from "./auth/accounts.ts";
 import type { Projects } from "./store.ts";
 
 /**
@@ -41,6 +41,8 @@ export interface ApiRequest {
   body(limit?: number, timeoutMs?: number): Promise<Uint8Array>;
   /** The Cookie header. */
   cookie?: string;
+  /** The Authorization header. With accounts, a request that has one is made by key, not cookie. */
+  authorization?: string;
   origin?: string;
   /** The X-Perfboard-User header: who the page that sent this believes is signed in. */
   user?: string;
@@ -97,7 +99,15 @@ type Answer = ApiResponse | Promise<ApiResponse>;
  * One method on one path, and who may use it. The router enforces `access` before the handler,
  * and hands it only what that access allows: a route for projects never sees the whole store.
  */
-export type Route = { method: string; path: string } & (
+export type Route = {
+  method: string;
+  path: string;
+  /**
+   * What a request made by API key may do here: nothing, unless a route says. `read` takes any
+   * key, `write` one that may write, and `unchecked` looks at no credential at all.
+   */
+  key?: KeyScope | "unchecked";
+} & (
   | { access: "open"; handle(context: RouteContext): Answer }
   | {
       access: "session" | "admin";
@@ -105,8 +115,15 @@ export type Route = { method: string; path: string } & (
     }
   | {
       access: "projects";
-      handle(context: RouteContext, projects: Projects): Answer;
+      handle(
+        context: RouteContext,
+        projects: Projects,
+        /** The user the projects are, when there are accounts. */
+        owner: string | undefined
+      ): Answer;
     }
+  /** Only by key, never by cookie. */
+  | { access: "key"; handle(context: RouteContext, caller: KeyCaller): Answer }
 );
 
 export const JSON_TYPE = "application/json; charset=utf-8";
@@ -139,6 +156,21 @@ export const blocked = () =>
 
 export const notAdmin = () =>
   failure(403, "not-admin", "Only an admin can do that.");
+
+export const badKey = () =>
+  failure(
+    401,
+    "bad-key",
+    "That API key doesn't work: it is wrong, or it was deleted.",
+    undefined,
+    { "WWW-Authenticate": "Bearer" }
+  );
+
+export const keyNotAllowed = () =>
+  failure(403, "key-not-allowed", "An API key can't be used for this.");
+
+export const readOnlyKey = () =>
+  failure(403, "read-only-key", "This API key can only read.");
 
 /**
  * The session as one that may go on, or the response that turns it away. A route that waits for

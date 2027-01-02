@@ -230,11 +230,15 @@ export async function startServer(
     const started = performance.now();
     const target = request.url ?? "/";
     const method = request.method ?? "GET";
+    // The target without its query, and without any API key someone put in the path by mistake.
+    const logged = target
+      .split("?")[0]
+      .replace(/pbd_[A-Za-z0-9_-]{43}/g, "pbd_...")
+      .slice(0, 200);
     response.on("close", () => {
-      const path = target.split("?")[0].slice(0, 200);
       const took = Math.round(performance.now() - started);
       log(
-        `${new Date().toISOString()} ${method} ${path} ${
+        `${new Date().toISOString()} ${method} ${logged} ${
           response.statusCode
         } ${took}ms`
       );
@@ -259,6 +263,7 @@ export async function startServer(
         body: (limit = MAX_BODY_BYTES, timeoutMs = bodyTimeoutMs) =>
           readBody(request, limit, Math.min(timeoutMs, bodyTimeoutMs)),
         cookie: request.headers.cookie,
+        authorization: request.headers.authorization,
         origin: request.headers.origin,
         user: request.headers["x-perfboard-user"] as string | undefined,
         address: clientAddress(request, trustProxy),
@@ -270,9 +275,9 @@ export async function startServer(
       })
       .catch((error: unknown) => {
         log(
-          `${new Date().toISOString()} error ${method} ${
-            target.split("?")[0]
-          }: ${String(error)}`
+          `${new Date().toISOString()} error ${method} ${logged}: ${String(
+            error
+          )}`
         );
         if (response.headersSent || response.destroyed) {
           response.destroy();

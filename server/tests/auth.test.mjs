@@ -250,6 +250,17 @@ describe("the access matrix", () => {
       signedIn(200),
       () => ["/me/logins/discord"],
     ],
+    // Only a key says who is asking here: a cookie, anyone's, is nothing.
+    "GET /key": [everyone(401), () => ["/key"]],
+    "GET /me/keys": [signedIn(200), () => ["/me/keys"]],
+    "POST /me/keys": [
+      signedIn(200),
+      () => ["/me/keys", { name: "new", scope: "write" }],
+    ],
+    "DELETE /me/keys/:id": [
+      signedIn(200),
+      (world) => [`/me/keys/${world.keyId}`],
+    ],
     "GET /admin/users": [adminOnly, () => ["/admin/users"]],
     "POST /admin/invites": [adminOnly, () => ["/admin/invites", {}]],
     "DELETE /admin/invites/:id": [
@@ -288,6 +299,44 @@ describe("the access matrix", () => {
     ],
   };
 
+  /** Requests made by key: which key, and whose cookie is sent along with it. */
+  const byKey = {
+    "read key": ["read"],
+    "write key": ["write"],
+    "blocked person's key": ["blocked"],
+    "deleted key": ["deleted"],
+    "bad key": ["bad"],
+    "write key and the admin's cookie": ["write", "admin"],
+    "bad key and the owner's cookie": ["bad", "owner"],
+  };
+  /** What a route with no word about keys answers them. Every route that takes one is below. */
+  const refused = {
+    "read key": 403,
+    "write key": 403,
+    "blocked person's key": 403,
+    "deleted key": 401,
+    "bad key": 401,
+    "write key and the admin's cookie": 403,
+    "bad key and the owner's cookie": 401,
+  };
+  const anyKey = {
+    ...refused,
+    "read key": 200,
+    "write key": 200,
+    "write key and the admin's cookie": 200,
+  };
+  const takesKeys = {
+    "GET /healthz": Object.fromEntries(
+      Object.keys(refused).map((who) => [who, 200])
+    ),
+    "GET /key": anyKey,
+    "GET /projects": anyKey,
+    "GET /projects/:id": anyKey,
+    "GET /projects/:id/revisions": anyKey,
+    "GET /projects/:id/revisions/:n": anyKey,
+    "PUT /projects/:id": { ...anyKey, "read key": 403 },
+  };
+
   /** The routes of a server with both providers set up. */
   function allRoutes() {
     const store = new ProjectStore({ file: ":memory:" });
@@ -319,14 +368,34 @@ describe("the access matrix", () => {
       owner: seed("owner"),
       blocked: seed("blocked"),
     };
-    server.accounts().update(people.blocked.me.id, { blocked: true });
+    const all = server.accounts();
+    const make = (who, scope) => all.createKey(who.me.id, scope, scope);
+    const deleted = make(people.owner, "write");
+    all.deleteKey(people.owner.me.id, deleted.id);
+    const write = make(people.owner, "write");
+    const keys = {
+      read: make(people.owner, "read").key,
+      write: write.key,
+      blocked: make(people.blocked, "write").key,
+      deleted: deleted.key,
+      bad: `pbd_${"A".repeat(43)}`,
+    };
+    all.update(people.blocked.me.id, { blocked: true });
     await people.owner.put("mine", save("Secret board", 0, { secret: 1 }));
     await people.owner.put("mine", save("Secret board", 1, { secret: 2 }));
     const { id: inviteId, token: invite } = server
       .accounts()
       .createJoinInvite(false, null);
     const target = seed("target").me.id;
-    return { server, people, invite, inviteId, target };
+    return {
+      server,
+      people,
+      invite,
+      inviteId,
+      target,
+      keys,
+      keyId: write.id,
+    };
   }
 
   for (const [route, [expected, request]] of Object.entries(rows)) {
@@ -347,6 +416,50 @@ describe("the access matrix", () => {
           assert.equal(head.name, "Secret board", who);
         }
         await open.pop().close();
+      }
+    });
+  }
+
+  for (const [route, [, request]] of Object.entries(rows)) {
+    test(`${route}, by key`, async () => {
+      const method = route.split(" ")[0];
+      // A refusal changes nothing, so one world serves until a request gets through.
+      let it;
+      for (const [who, status] of Object.entries(takesKeys[route] ?? refused)) {
+        it ??= await world();
+        const [keyName, cookie] = byKey[who];
+        const [path, body] = request(it, "owner");
+        // No Origin: nothing but a page in a browser sends one.
+        const result = await it.server.call(method, path, {
+          body,
+          headers: {
+            Authorization: `Bearer ${it.keys[keyName]}`,
+            ...(cookie && { Cookie: it.people[cookie].cookie }),
+          },
+        });
+        assert.equal(result.status, status, `${who}: ${result.text}`);
+        if (status >= 400) {
+          const because =
+            status === 401
+              ? "bad-key"
+              : who === "blocked person's key"
+              ? "blocked"
+              : route === "PUT /projects/:id"
+              ? "read-only-key"
+              : "key-not-allowed";
+          assert.equal(result.json.error, because, who);
+          assert.equal(result.text.includes("Secret"), false, who);
+          assert.equal(it.server.store.get("mine").revision, 2, who);
+          assert.equal(it.server.accounts().users().length, 5, who);
+          assert.equal(
+            it.server.accounts().keys(it.people.owner.me.id).length,
+            2,
+            who
+          );
+        } else {
+          await open.pop().close();
+          it = undefined;
+        }
       }
     });
   }

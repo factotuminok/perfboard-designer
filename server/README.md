@@ -29,6 +29,7 @@ node src/server.ts        # http://127.0.0.1:8081, data in ./data/projects.sqlit
 | `AUTH`                                       | off         | `on` for accounts, `off` (or unset) for none. Anything else stops the start, so a typo never opens it. |
 | `PUBLIC_URL`                                 | none        | Needed with `AUTH=on`: the editor's address. https, or http for `localhost` or `127.0.0.1` only.       |
 | `API_PATH`                                   | `/api`      | The API's public path at that address; only used for the address Discord and GitHub send people to.    |
+| `MCP_URL`                                    | none        | The MCP server's public address, to show people beside their keys. https, or http for localhost.       |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | none        | Sign-in with Discord. Both or neither.                                                                 |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`   | none        | Sign-in with GitHub. Both or neither.                                                                  |
 | `TRUST_PROXY`                                | `0`         | How many proxies are in front, each adding to `X-Forwarded-For`. **Behind a proxy it must be set.**    |
@@ -36,8 +37,9 @@ node src/server.ts        # http://127.0.0.1:8081, data in ./data/projects.sqlit
 | `MAX_USER_BYTES`                             | `104857600` | Most bytes of one person's current versions together (100 MiB; earlier versions don't count).          |
 
 With a setting it can't use (an `AUTH` that is neither `on` nor `off`, no
-`PUBLIC_URL`, half of a Discord or GitHub pair, a number that isn't one) the
-server says which and doesn't start.
+`PUBLIC_URL`, a `PUBLIC_URL` or `MCP_URL` that isn't a safe address, half of a
+Discord or GitHub pair, a number that isn't one) the server says which and
+doesn't start.
 
 > **Behind a proxy, set `TRUST_PROXY`** (1 for a single Traefik, Caddy or nginx).
 > At 0 every request counts as coming from the proxy's one address: all your
@@ -125,6 +127,119 @@ docker exec <container> node src/admin-link.ts   # in the container
 The link is printed once, and works like any other invite or reset. A reset
 doesn't unblock a blocked account.
 
+## API keys
+
+For a program that works on a person's boards, above all the
+[MCP server](../mcp/README.md). Only with `AUTH=on`.
+
+A person makes keys in the editor's Account dialog: up to 20, each with a name
+and a scope.
+
+| Scope   | May                                              |
+| ------- | ------------------------------------------------ |
+| `read`  | list their projects and read them, revisions too |
+| `write` | that, and save projects                          |
+
+A key can't delete a project, make or delete keys, invite anyone, change the
+account or sign in to the editor, and it reaches only its person's own projects.
+It is `pbd_` and 43 more characters, shown once; the server keeps its SHA-256,
+name, scope, last 4 characters and when it was last used. Their downloads and
+saves come out of the same allowance as the person's browser.
+
+What a key saves can be undone: the newest version of a project that the person
+saved themselves is kept however often a key saves over it (History below).
+
+Keys **keep working** when the password is changed or reset and after "sign out
+everywhere": delete a key to end it. Blocking a person stops their keys until
+they're unblocked, and removing the person deletes them.
+
+It is sent as `Authorization: Bearer pbd_…`. A request with an `Authorization`
+header is by key: its cookie is ignored, also when the key is bad. So **don't put
+HTTP basic auth in front of the API** with accounts on, as the browser's own
+`Authorization` header would be read as a bad key.
+
+To use one:
+
+- **MCP over HTTP:** give the client the server's `MCP_URL` and the key as a
+  Bearer token (`X-API-Key` works too).
+- **MCP over stdio:** set `PERFBOARD_SERVER_URL` to the API's address, such as
+  `https://boards.example.com/api`, and `PERFBOARD_API_KEY` to the key.
+
+## Deploying behind Caddy
+
+The editor, the API at `/api` and the MCP server at `/mcp` under one name, with
+accounts. The images are built from the repository root; `mcp` without
+`MCP_API_KEY` asks each caller for their own key.
+
+```yaml
+# compose.yaml, in the repository root
+services:
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+  editor:
+    build: { context: ., dockerfile: deploy/Dockerfile }
+  server:
+    build: { context: ., dockerfile: server/Dockerfile }
+    environment:
+      AUTH: "on"
+      PUBLIC_URL: https://boards.example.com
+      MCP_URL: https://boards.example.com/mcp
+      TRUST_PROXY: "1"
+    volumes:
+      - perfboard-data:/data
+    mem_limit: 512m
+    cpus: 1
+    restart: unless-stopped
+  mcp:
+    build: { context: ., dockerfile: mcp/Dockerfile }
+    environment:
+      PERFBOARD_SERVER_URL: http://server:8081
+      PERFBOARD_EDITOR_URL: https://boards.example.com/app/
+      TRUST_PROXY: "1"
+      MCP_WORKERS: "4"
+    mem_limit: 2g
+    cpus: 1
+    restart: unless-stopped
+volumes:
+  caddy-data:
+  perfboard-data:
+```
+
+```caddy
+boards.example.com {
+	handle_path /api/* {
+		reverse_proxy server:8081 {
+			transport http {
+				max_conns_per_host 400
+			}
+		}
+	}
+	handle /mcp {
+		reverse_proxy mcp:8090
+	}
+	handle {
+		reverse_proxy editor:8080
+	}
+}
+```
+
+- `handle_path` takes `/api` off, so the server needs no `BASE_PATH`.
+- `TRUST_PROXY: "1"` on both, as Caddy is the one proxy in front of each.
+- The memory and CPU limits keep a runaway in one container from taking the host,
+  and the other, with it; `restart` brings it back. `MCP_WORKERS` and `mcp`'s
+  limit go together: [MCP server, processes, memory and limits](../mcp/README.md#processes-memory-and-limits).
+- Keep the server's and the MCP server's ports unpublished: only Caddy is
+  reached from outside.
+- The first admin's link is in `docker compose logs server`.
+- `max_conns_per_host` stays under the server's 512 connections, so that a rush
+  makes extra requests wait in Caddy instead of being dropped. It caps what one
+  stranger can tie up; it doesn't stop someone with many addresses from making
+  sign-in answer 503 while they keep at it.
+
 ## Security
 
 **Without `AUTH=on` there is no authentication.** Anyone who can reach the server
@@ -174,20 +289,6 @@ own origin (the editor and the API under one host, the API at a path such as
 write. Every answer carries `X-Content-Type-Options: nosniff` and
 `Cache-Control: no-store`. It takes at most 512 connections.
 
-**With Caddy in front**, keep it under that number, so that a rush makes the
-extra requests wait at the proxy instead of being dropped by the server:
-
-```caddy
-reverse_proxy perfboard-server:8081 {
-    transport http {
-        max_conns_per_host 400
-    }
-}
-```
-
-With it, `TRUST_PROXY=1`. This caps what one stranger can tie up; it doesn't stop
-someone with many addresses from making sign-in answer 503 while they keep at it.
-
 The database, its `-wal` and `-shm` files and the copy made before accounts are
 for the server's user only (mode 0600, and a data directory it creates 0700).
 It changes files that were readable by others at each start, and says so in the
@@ -223,17 +324,19 @@ mounted (the editor's `SERVER_URL`, for example `/api`). Errors are
 Without accounts these are everyone's. With them they need a session, see only
 the caller's own, and need `X-Perfboard-User: <the signed-in user's id>`: 400
 `user-required` without it, 409 `other-user` when somebody else is signed in (two
-tabs share one cookie).
+tabs share one cookie). By API key: the `GET`s and, with a `write` key, `PUT`,
+with no `Origin` and no `X-Perfboard-User` (one that is sent must match);
+`DELETE` is 403 `key-not-allowed`, a `read` key's `PUT` 403 `read-only-key`.
 
-| Request                               | Answer                                                                                                                                                                    |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /healthz`                        | 200, text `ok`. Open to all.                                                                                                                                              |
-| `GET /projects`                       | 200 `{projects: [{id, name, revision, updatedAt, deleted, size}]}`, most recently changed first. Tombstones (`deleted: true`, `size` 0) are listed for 90 days.           |
-| `GET /projects/:id`                   | 200 `{id, name, revision, updatedAt, project}`; 404 `not-found`; 410 `deleted` with `revision`, `updatedAt`.                                                              |
-| `PUT /projects/:id`                   | Body `{name, project, baseRevision}`. 200 `{id, revision, updatedAt}`; 409 `conflict`; 404 `not-found` for a `baseRevision` above 0 on an id the server has never stored. |
-| `DELETE /projects/:id?baseRevision=n` | 200 `{revision, updatedAt}`; 409 `conflict`; 404 `not-found`.                                                                                                             |
-| `GET /projects/:id/revisions`         | 200 `{revisions: [{revision, name, updatedAt, size}]}`, newest first, at most what the retention policy keeps (History below).                                            |
-| `GET /projects/:id/revisions/:n`      | 200 `{id, name, revision, updatedAt, project}`; 404 `not-found`.                                                                                                          |
+| Request                               | Answer                                                                                                                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                        | 200, text `ok`. Open to all.                                                                                                                                                                  |
+| `GET /projects`                       | 200 `{projects: [{id, name, revision, updatedAt, deleted, size}]}`, most recently changed first. Tombstones (`deleted: true`, `size` 0) are listed for 90 days.                               |
+| `GET /projects/:id`                   | 200 `{id, name, revision, updatedAt, project}`; 404 `not-found`; 410 `deleted` with `revision`, `updatedAt`.                                                                                  |
+| `PUT /projects/:id`                   | Body `{name, project, baseRevision}`. 200 `{id, revision, updatedAt}`; 409 `conflict`; 404 `not-found` for a `baseRevision` above 0 on an id the server has never stored.                     |
+| `DELETE /projects/:id?baseRevision=n` | 200 `{revision, updatedAt}`; 409 `conflict`; 404 `not-found`.                                                                                                                                 |
+| `GET /projects/:id/revisions`         | 200 `{revisions: [{revision, name, updatedAt, size, byKey?}]}`, newest first, at most what the retention policy keeps (History below). `byKey: true` on one saved by API key (with accounts). |
+| `GET /projects/:id/revisions/:n`      | 200 `{id, name, revision, updatedAt, project}`; 404 `not-found`.                                                                                                                              |
 
 - **Ids** match `^[A-Za-z0-9_-]{1,64}$` (400 `invalid-id`). `name` is a string of
   1 to 200 characters once trimmed (400 `invalid-name`). `project` is a JSON object
@@ -270,11 +373,22 @@ tabs share one cookie).
   (oldest first across projects), or with accounts 128 MiB for each owner. With
   accounts the content of an owner's deleted projects counts toward that cap in
   full and is dropped, oldest first, like earlier versions (on a delete too); the
-  tombstone stays, so other browsers still learn of the deletion. The 6 MiB body limit means a head is never
-  bigger than that. The database is created with `auto_vacuum = INCREMENTAL` and
-  the pages pruning and purging free are given back after each (`PRAGMA incremental_vacuum`); a file an earlier server made without it keeps working as
-  it was, its file just doesn't shrink (a one-off `VACUUM` with the server
-  stopped turns it on).
+  tombstone stays, so other browsers still learn of the deletion. The 6 MiB body
+  limit means a head is never bigger than that. The database is created with
+  `auto_vacuum = INCREMENTAL` and the pages pruning and purging free are given
+  back after each (`PRAGMA incremental_vacuum`); a file an earlier server made
+  without it keeps working as it was, its file just doesn't shrink (a one-off
+  `VACUUM` with the server stopped turns it on).
+- **The person's own version** (with accounts). While a project isn't deleted,
+  the newest version saved from a browser session is never pruned: not by the
+  counts and times above, not by a project's cap and not by the owner's, however
+  much an API key saves over it. It isn't part of those caps. While a key's
+  version is the current one it counts toward `MAX_USER_BYTES` instead, so a
+  key's save needs room for both (413 `storage-full` otherwise). The person's
+  next save, or deleting the project, makes it ordinary history again. Older
+  versions of theirs are ordinary history and can be pushed out. A save with the
+  same text and name as the current version changes nothing, whoever sends it, so
+  it doesn't make a key's version the person's.
 - **Limits and media type**: the body is at most 6 MiB (`MAX_BODY_BYTES` in
   `src/api.ts`; 413 `payload-too-large`, answered without reading it all). Reading
   one and parsing it takes many times its size in memory (a 5 MiB body of many
@@ -289,11 +403,18 @@ tabs share one cookie).
   (or revive) a project over `MAX_USER_PROJECTS` is 413 `project-limit`; one that
   grows the owner's current versions past `MAX_USER_BYTES` is 413 `storage-full`.
 
+### By key
+
+With an `Authorization` header: 401 `bad-key` (with `WWW-Authenticate: Bearer`)
+for one that is malformed, unknown or deleted, 403 `blocked` for a blocked
+person's, and 403 `key-not-allowed` on every route but `GET /key` and those under
+`/projects` above (`/healthz` answers whatever is sent).
+
 ### Accounts
 
 `GET /me` answers `{"auth": false}` without accounts, and the rest of this table
-is then 404. With them, every request but `GET` and `HEAD` needs `Origin` (403
-`bad-origin`), bodies here are at most 16 KiB, 401 `signed-out` means no valid
+is then 404. With them, every request but `GET` and `HEAD` needs `Origin` (403 `bad-origin`,
+not asked of a request by key), bodies here are at most 16 KiB, 401 `signed-out` means no valid
 session and 403 `blocked` a blocked account. A user is
 `{id, username, admin, hasPassword, logins: [{provider, name}]}`. Times are in ms
 since the epoch.
@@ -309,6 +430,10 @@ since the epoch.
 | `GET /oauth/:provider/callback`                                                  | 302 to `PUBLIC_URL/app/#auth=` and `signed-in`, `joined`, `linked`, `no-account`, `blocked`, `invite-invalid`, `username-taken`, `login-taken`, `cancelled` or `failed`.                                            |
 | `PUT /me/password` `{current?, password}`                                        | 200 `{user}`; `current` when there is one (401 `bad-credentials`). Ends the other sessions.                                                                                                                         |
 | `DELETE /me/logins/:provider`                                                    | 200 `{user}`; 409 `last-login`.                                                                                                                                                                                     |
+| `GET /me/keys`                                                                   | 200 `{keys: [{id, name, scope, last4, createdAt, lastUsedAt}], mcpUrl?}`, newest first.                                                                                                                             |
+| `POST /me/keys` `{name, scope}`                                                  | 200 the key's entry and `key`, shown this once; 400 `invalid-name`, `invalid-scope`; 409 `key-limit`.                                                                                                               |
+| `DELETE /me/keys/:id`                                                            | 200 `{}`, also for one that isn't there. Only one's own.                                                                                                                                                            |
+| `GET /key`                                                                       | By key only: 200 `{user: {id, username}, name, scope}`; 401 `bad-key` without one.                                                                                                                                  |
 | `GET /admin/users`                                                               | 200 `{users: [user + {blocked, createdAt, lastSeenAt, projects, bytes}], invites: [{id, admin, createdBy, createdAt, expiresAt}]}`; `createdBy` is a username, or null. Everything under `/admin`: 403 `not-admin`. |
 | `POST /admin/invites` `{admin?}`                                                 | 200 `{id, url, expiresAt}`, the url shown this once.                                                                                                                                                                |
 | `DELETE /admin/invites/:id`                                                      | 200 `{}`.                                                                                                                                                                                                           |

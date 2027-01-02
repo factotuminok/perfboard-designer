@@ -17,6 +17,8 @@ export interface AuthSettings {
   origin: string;
   /** The API's path at that origin, for the address a provider sends people back to. */
   apiPath: string;
+  /** The MCP server's public address, only to show to people making a key for it. */
+  mcpUrl?: string;
   clients: Partial<Record<Provider, OAuthClient>>;
   /** How many proxies are in front, each adding to X-Forwarded-For. */
   trustProxy: number;
@@ -37,11 +39,8 @@ function count(env: Environment, name: string, unset: number): number {
   return Number(value);
 }
 
-function publicUrl(value: string | undefined): URL {
-  if (!value)
-    throw new SettingsError(
-      "AUTH=on needs PUBLIC_URL, the editor's address, such as https://boards.example.com"
-    );
+/** A setting that holds a public address, refused unless it is safe to send secrets to. */
+function address(name: string, value: string): URL {
   const url = URL.parse(value);
   const local =
     url?.protocol === "http:" &&
@@ -49,11 +48,11 @@ function publicUrl(value: string | undefined): URL {
   // The value isn't repeated back: an address can carry a password.
   if (!url || (url.protocol !== "https:" && !local))
     throw new SettingsError(
-      "PUBLIC_URL must be an https address (http only for localhost or 127.0.0.1)"
+      `${name} must be an https address (http only for localhost or 127.0.0.1)`
     );
   if (url.username || url.password || url.search || url.hash)
     throw new SettingsError(
-      "PUBLIC_URL must be an address only: no user, password, query or fragment"
+      `${name} must be an address only: no user, password, query or fragment`
     );
   return url;
 }
@@ -65,7 +64,12 @@ export function authSettings(env: Environment): AuthSettings | undefined {
   // A typo must stop the server: read as off, it would open everyone's projects to anybody.
   if (mode !== "on")
     throw new SettingsError('AUTH must be "on" or "off" (or not set)');
-  const url = publicUrl(env.PUBLIC_URL);
+  if (!env.PUBLIC_URL)
+    throw new SettingsError(
+      "AUTH=on needs PUBLIC_URL, the editor's address, such as https://boards.example.com"
+    );
+  const url = address("PUBLIC_URL", env.PUBLIC_URL);
+  const mcp = env.MCP_URL ? address("MCP_URL", env.MCP_URL) : undefined;
   const clients: AuthSettings["clients"] = {};
   for (const provider of PROVIDERS) {
     const prefix = provider.toUpperCase();
@@ -83,6 +87,7 @@ export function authSettings(env: Environment): AuthSettings | undefined {
     publicUrl: url.origin + url.pathname.replace(/\/+$/, ""),
     origin: url.origin,
     apiPath: apiPath && `/${apiPath}`,
+    ...(mcp && { mcpUrl: mcp.pathname === "/" ? mcp.origin : mcp.href }),
     clients,
     trustProxy: count(env, "TRUST_PROXY", 0),
     maxUserProjects: count(env, "MAX_USER_PROJECTS", 200),
