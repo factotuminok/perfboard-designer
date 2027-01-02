@@ -1,7 +1,7 @@
 # Users, sharing and API keys
 
-**Status: steps 1 to 3 below are built (Edit / Preview, accounts on the server and in the editor). API keys, sharing and
-view-only links are not.** What is built is described in `server/README.md` and [server storage](server-storage.md). It extends
+**Status: steps 1 to 4 below are built (Edit / Preview, accounts on the server and in the editor, API keys and the MCP
+server using them). Sharing and view-only links are not.** What is built is described in `server/README.md` and [server storage](server-storage.md). It extends
 [server storage](server-storage.md), and turns its "no authentication" into an option.
 
 ## What it gives
@@ -81,14 +81,17 @@ For a viewer it is always on. The server refuses a viewer's save in any case, as
 
 - A person makes them in the Account dialog, each with a name and a scope: *read*, or *read and write*.
 - `pbd_` and 32 random bytes. Shown once. The server keeps the SHA-256, the last 4 characters, and when it was last used.
-- The MCP server's HTTP entry takes the key as it takes `MCP_API_KEY` now, and asks the storage server whose it is on
-  every request, so a deleted key stops at once. The stdio entry reads `PERFBOARD_API_KEY`.
-- A key can't make keys, invites or shares, or sign in to the editor.
-- Boards an agent works on are kept in memory by user as well as by id. Today they are kept by id alone, 200 for everybody.
-- `save_to_server` refuses when the project has changed since the agent loaded it. Today it saves over the newer
-  version. That is tolerable with one user, and not when the newer version is a friend's. (This answers the open
-  question in the decision log.)
-- With `AUTH=on`, `MCP_API_KEY` is not used. Without it, nothing changes.
+- The MCP server's HTTP entry asks the storage server whose a key is on every request, so a deleted key stops at once.
+  It works this way when `MCP_API_KEY` isn't set; with it, one key is shared by everybody, as before. The stdio entry
+  reads `PERFBOARD_API_KEY`.
+- A key reads, and with *read and write* saves. It can't delete a project, make keys, invites or shares, or sign in to
+  the editor. The newest version a person saved themselves is kept whatever a key saves over it.
+- Each person's agents run apart from everybody else's: their boards in progress are their own, and one that hangs or
+  runs out of memory stops nobody else.
+- `save_to_server` refuses when the project has changed since the agent loaded it, in every mode, and says what the ways
+  on are. Before, it saved over the newer version. (This answers the open question in the decision log.)
+- With people's own keys the MCP server fetches nothing from an address in a link: it would be a way into the network
+  it runs in.
 
 Keys work in clients that can send a header. Clients that only offer OAuth sign-in are not covered.
 
@@ -177,16 +180,15 @@ Each step is a pull request that leaves the app working.
 1. Edit / Preview. Needs no server. **Built.** A viewer's lock will be a second source for `isReadOnly()`
    (`src/features/read-only.ts`).
 2. Server: users, both sign-ins, invites, sessions, owners, limits, the slow-upload fix. **Built.**
-3. Editor: sign-in, the Account dialog, the sync changes above. **Built.** The MCP server's storage tools don't work
-   with `AUTH=on` until step 4.
-4. API keys, and the MCP server using them. **From here it can be put on the internet.**
+3. Editor: sign-in, the Account dialog, the sync changes above. **Built.**
+4. API keys, and the MCP server using them. **Built. From here it can be put on the internet.**
 5. Sharing with people, and viewers' forced Preview.
 6. View-only links.
 
 Inviting, blocking and removing people comes with steps 2 and 3, as nobody could be let in without it.
 
 Before step 4 is deployed: a review of the server by someone who didn't write it, and tests that try every request as a
-guest, a stranger, a viewer, an editor, an owner, a blocked user, and with each kind of key. Steps 2 and 3 have had both.
+guest, a stranger, a viewer, an editor, an owner, a blocked user, and with each kind of key. Steps 2 to 4 have had both.
 
 To put it on the internet behind one proxy:
 
