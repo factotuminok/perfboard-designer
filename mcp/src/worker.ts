@@ -355,6 +355,8 @@ export default {
       imageUrl: `${origin}/render.svg`,
       storage: durableProjectStorage(env),
       autoplaceEffort: "fast",
+      // Cloudflare reaches no private network, so a src= link's address may be fetched.
+      fetchLinks: true,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({sessionIdGenerator: undefined, enableJsonResponse: true});
     await server.connect(transport);

@@ -4,12 +4,13 @@ import {ProjectFileError, readProjectFile} from "../editor";
 import {holdProject, previewLink} from "../project-handles";
 import {failure, reply} from "../reply";
 import {errorMessage} from "../text";
-import {ask, isoTime, projectPath, refusal, sizeKB, Unreachable} from "./server-storage-api";
+import {ask, isoTime, projectPath, refusal, Refused, sizeKB, StorageServer, Unreachable} from "./server-storage-api";
 
 // list_server_projects, load_from_server and server_project_history: what the project storage
 // server holds (server/, its HTTP API v1), read so an agent can open the boards the user drew in
 // the editor, or an earlier version of one. They only ever GET: save_to_server is the one that
-// writes. Offered with it, where PERFBOARD_SERVER_URL is set.
+// writes. Offered where PERFBOARD_SERVER_URL is set, also to a read-only API key (`canSave` false),
+// which save_to_server isn't.
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -26,7 +27,7 @@ const noProject = (serverId: string) => `There's no saved project "${serverId}" 
 const WAS_DELETED = "That project was deleted in the editor, so it can't be opened. server_project_history lists its earlier versions for a while; load_from_server opens one of them with its `revision`.";
 
 // A server answering with something other than what the API says.
-const unexpected = (status: number, body: Parameters<typeof refusal>[1]) => new Error(refusal(status, body));
+const unexpected = (status: number, body: Parameters<typeof refusal>[1]) => new Refused(refusal(status, body));
 
 interface Summary {
   id: string;
@@ -42,16 +43,16 @@ const isSummary = (item: unknown): item is Summary => {
   return !!entry && typeof entry === "object" && typeof entry.id === "string" && typeof entry.revision === "number";
 };
 
-export function registerServerProjectTools(server: McpServer, base: string) {
+export function registerServerProjectTools(server: McpServer, storage: StorageServer, canSave: boolean) {
   // The server's whole list, most recently changed first, tombstones included.
   async function listed(): Promise<Summary[]> {
-    const {status, body} = await ask(base, "GET", "/projects");
+    const {status, body} = await ask(storage, "GET", "/projects");
     if (status !== 200 || !Array.isArray(body.projects)) throw unexpected(status, body);
     return body.projects.filter(isSummary);
   }
 
   const fail = (err: unknown) =>
-    failure(err instanceof Unreachable || err instanceof ProjectFileError ? err.message : `It couldn't be done: ${errorMessage(err)}`);
+    failure(err instanceof Unreachable || err instanceof Refused || err instanceof ProjectFileError ? err.message : `It couldn't be done: ${errorMessage(err)}`);
 
   server.registerTool("list_server_projects", {
     title: "List the editor's saved projects",
@@ -97,7 +98,9 @@ export function registerServerProjectTools(server: McpServer, base: string) {
     title: "Open a saved project to work on it",
     description: [
       "Opens a project from the user's project storage server (serverId from list_server_projects) as a project kept here under a new projectId, read like read_share_link reads a link: change it with edit_project. The server's copy isn't touched.",
-      "save_to_server with that projectId then updates this same server project (the later versions stay in the editor's File > Restore Earlier Version). Pass revision (from server_project_history) to open an earlier version instead of the current one: saving it puts it back as the newest.",
+      canSave
+        ? "save_to_server with that projectId then updates this same server project, unless it changed on the server meanwhile (then nothing is saved and the reply says so). Pass revision (from server_project_history) to open an earlier version instead of the current one: saving it puts it back as the newest."
+        : "The API key is read-only, so nothing can be saved back. Pass revision (from server_project_history) to open an earlier version instead of the current one.",
       "Returns the project file, its name, and the revision opened next to the current head. skipped counts entries of the file this reader couldn't keep.",
     ].join(" "),
     inputSchema: {
@@ -109,7 +112,7 @@ export function registerServerProjectTools(server: McpServer, base: string) {
     const id = serverId.trim();
     if (!id) return failure("Give the serverId of the project: list_server_projects lists them.");
     try {
-      const head = await ask(base, "GET", projectPath(id));
+      const head = await ask(storage, "GET", projectPath(id));
       if (head.status === 404) return failure(noProject(id));
       const deleted = head.status === 410;
       if (!deleted && (head.status !== 200 || typeof head.body.revision !== "number")) throw unexpected(head.status, head.body);
@@ -122,7 +125,7 @@ export function registerServerProjectTools(server: McpServer, base: string) {
         if (current !== undefined && revision > current) {
           return failure(`There's no revision ${revision} of "${id}": the newest is ${current}. server_project_history lists them.`);
         }
-        source = await ask(base, "GET", `${projectPath(id)}/revisions/${revision}`);
+        source = await ask(storage, "GET", `${projectPath(id)}/revisions/${revision}`);
         if (source.status === 404) return failure("That revision is no longer kept: server_project_history lists what is.");
         if (source.status !== 200) throw unexpected(source.status, source.body);
       }
@@ -130,14 +133,21 @@ export function registerServerProjectTools(server: McpServer, base: string) {
       const {project, skipped} = readProjectFile(source.body.project);
       const name = (deleted ? source.body.name : head.body.name)?.toString().trim() || undefined;
       // A deleted project's copy is a new project when it's saved, which save_to_server does by itself.
-      const held = await holdProject(project, {...(name ? {name} : {}), ...(deleted ? {} : {serverId: id})});
+      // The head is what a save may replace, also of an earlier version, which is opened to put it back.
+      const held = await holdProject(project, {...(name ? {name} : {}), ...(deleted ? {} : {serverId: id, serverRevision: current})});
 
       const older = current !== undefined && loaded !== current;
-      const note = deleted
-        ? `This is revision ${loaded} of a project that was deleted in the editor. Saving it with save_to_server makes a new project.`
-        : older
-          ? `This is revision ${loaded} of ${current}. Saving it with save_to_server puts it back as the newest version (the later versions stay in the history).`
-          : `This is the current version (revision ${loaded}). Saving it with save_to_server updates this server project; what the user saves there in the meantime stays in the history.`;
+      const what = deleted
+        ? `This is revision ${loaded} of a project that was deleted in the editor.`
+        : older ? `This is revision ${loaded} of ${current}.` : `This is the current version (revision ${loaded}).`;
+      const then = !canSave
+        ? "The API key is read-only, so it can't be saved back to the server."
+        : deleted
+          ? "Saving it with save_to_server makes a new project."
+          : older
+            ? "Saving it with save_to_server puts it back as the newest version (the later versions stay in the history)."
+            : "Saving it with save_to_server updates this server project, unless it changes there in the meantime: then nothing is saved and you're told.";
+      const note = `${what} ${then}`;
       return reply({
         projectId: held.id, ...await previewLink(held), serverId: id, ...(name ? {name} : {}),
         revision: loaded, loadedRevision: loaded, ...(current !== undefined ? {head: current} : {}),
@@ -162,7 +172,7 @@ export function registerServerProjectTools(server: McpServer, base: string) {
     const id = serverId.trim();
     if (!id) return failure("Give the serverId of the project: list_server_projects lists them.");
     try {
-      const {status, body} = await ask(base, "GET", `${projectPath(id)}/revisions`);
+      const {status, body} = await ask(storage, "GET", `${projectPath(id)}/revisions`);
       if (status === 404) return failure(noProject(id));
       if (status !== 200 || !Array.isArray(body.revisions)) throw unexpected(status, body);
       const entry = (await listed()).find(item => item.id === id);

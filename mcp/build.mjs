@@ -116,15 +116,18 @@ await build({
   banner: {js: '#!/usr/bin/env node\nimport {createRequire} from "node:module";\nconst require = createRequire(import.meta.url);'},
 });
 
-// The Streamable HTTP server for a container (Dockerfile), never published to npm: the same bundle as the stdio one.
-await build({
-  ...shared,
-  entryPoints: ["src/http.ts"],
-  outfile: join(output, "dist/http.js"),
-  platform: "node",
-  target: "node22",
-  banner: {js: '#!/usr/bin/env node\nimport {createRequire} from "node:module";\nconst require = createRequire(import.meta.url);'},
-});
+// The Streamable HTTP server for a container (Dockerfile), never published to npm: the same bundle as the
+// stdio one, and beside it the child process it serves each person's own requests in (person-pool.ts).
+for (const name of ["http", "person-worker"]) {
+  await build({
+    ...shared,
+    entryPoints: [`src/${name}.ts`],
+    outfile: join(output, `dist/${name}.js`),
+    platform: "node",
+    target: "node22",
+    banner: {js: '#!/usr/bin/env node\nimport {createRequire} from "node:module";\nconst require = createRequire(import.meta.url);'},
+  });
+}
 
 // The Cloudflare Worker (wrangler.toml uploads it as is).
 await build({

@@ -212,16 +212,26 @@ tool is not registered.
 
 - **Name.** The `name` given (1 to 200 characters), else the held project's name, else, on an update, the
   server's current name, else `Untitled (from MCP)`.
-- **Which project.** A save over a project the MCP server holds updates the id it was saved under
-  (`HeldProject.serverId`). An explicit `serverId` saves to that project instead. If that project was deleted on
-  the server, or was never saved there, an explicit `serverId` fails with an error that says to call again without
-  it, which saves the board as a new project. An implicit held id that is gone becomes a new project silently.
-- **New ids.** `mcp-` and 12 lowercase letters or digits.
-- **Revisions.** An update is sent over the revision the server has. If another save lands in between, the tool
-  retries once, then asks the caller to call again. `saved` is `new`, `updated`, or `unchanged` (the server
-  already had that revision).
+- **Which project.** A save over a project the MCP server holds updates the id it was loaded from or saved under
+  (`HeldProject.serverId`). An explicit `serverId` saves to that project instead, and `asNew: true` saves a new one.
+  If the project was deleted on the server, or was never saved there, an explicit `serverId` fails with an error
+  that says to call again without it, which saves the board as a new project. An implicit held id that is gone
+  becomes a new project silently.
+- **New ids.** `mcp-` and 12 lowercase letters or digits. One the server says is taken is tried once more.
+- **The save rule.** A held project remembers the server revision it was loaded from or last saved as
+  (`HeldProject.serverRevision`), and a save replaces that revision only. This holds with and without accounts.
+  - Changed on the server since: nothing is saved, and the reply gives both revisions and the ways on: load the
+    newer one and make the change again, save with `asNew: true`, or, when the user wants theirs replaced,
+    `overwrite: true` (the replaced version stays in the history).
+  - A `serverId` the project has no revision for (a whole file, another conversation, another project) needs
+    `overwrite: true`.
+  - If the server already has exactly this name and content, `saved` is `unchanged`, whatever the revision: so a
+    save whose answer was lost can simply be made again.
+  - A save that lands between the tool's read and its write is judged the same way.
+  - Loading an earlier revision remembers the head of that moment, so saving it puts it back as the newest.
 - **Limits.** A project may take at most 6 MiB (larger ones are refused, 413). Each request gives up after 20 seconds.
-  An unreachable server is reported by its address.
+  An unreachable server is reported by its address. With accounts, the reply says which of the person's limits
+  (number of projects, bytes) stopped a save.
 - **Board errors** do not stop a save. The reply's `check` says how many the board has.
 - **Earlier versions** are listed in File › Restore Earlier Version, subject to the retention rules in
   [Earlier versions](#earlier-versions).
@@ -236,10 +246,9 @@ Three more tools, offered under the same condition, only ever send `GET`s, so th
   reply says so (`total`, `shown`).
 - **`load_from_server`** opens a project (or, with `revision`, an earlier version) as a held project under a new
   `projectId`, read as `read_share_link` reads a link, with `skipped` counting entries the reader dropped. The copy
-  is bound to its `serverId`, so `save_to_server` with that `projectId` saves as the newest version of the same
-  project; saving an earlier revision puts it back as newest and the versions in between stay in the history.
-  **A save goes over whatever head the server has** (it does not merge): what the user saved meanwhile stays
-  in File › Restore Earlier Version, and the editor's own sync keeps both if they also changed the board locally.
+  is bound to its `serverId` and head revision, so `save_to_server` with that `projectId` saves as the newest
+  version of the same project, unless it changed on the server meanwhile (the save rule above; nothing is ever
+  merged). Saving an earlier revision puts it back as newest and the versions in between stay in the history.
   A deleted project cannot be opened at its head (410), but its earlier revisions can; such a copy is not bound
   to the deleted id, so saving it makes a new project.
 - **`server_project_history`** lists a project's revisions, newest first, with `current` marking the head.
@@ -249,8 +258,25 @@ Three more tools, offered under the same condition, only ever send `GET`s, so th
   tab is next shown) and imports it as a project of its own. It is not opened.
 - **A project changed in both places** follows the reconcile table above: the server's copy becomes
   `<name> (server copy)` when the browser's copy has changed too.
-- **No authentication.** As in [Security](#security), anyone who can reach a server without accounts can save
-  to it through the MCP server. A server with accounts refuses the MCP server, which can't sign in yet.
+- **Without accounts there is no authentication.** As in [Security](#security), anyone who can reach the server,
+  or an MCP server pointed at it, can save to it.
+
+### With accounts: API keys
+
+With `AUTH=on` the MCP server works as one person at a time, by an API key they make in the editor's account
+dialog. A key is *read* or *read and write*; with a read key `save_to_server` isn't offered. The tools see and save
+only that person's projects, and the account's limits apply.
+
+| MCP server | Settings | The key |
+| --- | --- | --- |
+| stdio | `PERFBOARD_SERVER_URL` (the editor's address with `/api`) and `PERFBOARD_API_KEY` | from the setting |
+| HTTP, each person's own key | `PERFBOARD_SERVER_URL`, no `MCP_API_KEY` | from each caller's request |
+
+The key is sent to the storage server with each request and nowhere else, and redirects aren't followed. A deleted
+key or a blocked account stops working at once. [`mcp/README.md`](../mcp/README.md) says how to set up both. The HTTP
+server with `MCP_API_KEY` set (one shared key, no person) sends the storage server no key, so it only works with a
+storage server without accounts. With each person's own key the HTTP server also limits what one person can make it
+do (`mcp/README.md`, People's own keys).
 
 ## Security
 

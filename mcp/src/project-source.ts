@@ -1,5 +1,5 @@
 import * as z from "zod";
-import {fileVersionFor, type LayoutKind, ProjectFile, ProjectFileError, readProjectFile} from "./editor";
+import {boardRefusal, fileVersionFor, type LayoutKind, ProjectFile, ProjectFileError, readProjectFile} from "./editor";
 import {layoutFor, layoutView} from "./layout-source";
 import {expectedRequirements} from "./expected-nets";
 import {HeldProject, heldProject, holdProject, replaceHeldProject, unknownProjectId} from "./project-handles";
@@ -33,12 +33,17 @@ export async function projectSource({project, projectId}: {project?: unknown; pr
     return held ? {raw: held.project, held} : {error: unknownProjectId(projectId)};
   }
   if (project === undefined) return {error: "Give the project: its `projectId`, or the whole file as `project`."};
-  if (typeof project !== "string") return {raw: project};
-  try {
-    return {raw: JSON.parse(project)};
-  } catch (err) {
-    return {error: `\`project\` is text but not valid JSON: ${errorMessage(err)}`};
+  let raw = project;
+  if (typeof project === "string") {
+    try {
+      raw = JSON.parse(project);
+    } catch (err) {
+      return {error: `\`project\` is text but not valid JSON: ${errorMessage(err)}`};
+    }
   }
+  // Here too, for the tools that pass a file on without reading it.
+  const tooBig = boardRefusal(raw);
+  return tooBig ? {error: tooBig} : {raw};
 }
 
 // The project a tool changes, kept here: the one named by projectId, or a whole file given, read as

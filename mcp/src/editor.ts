@@ -19,7 +19,47 @@ export {copperOnBoard} from "../../src/project-file/pcb/pcb-board";
 export {hasVia, toggledVia, topCopperLost, withPcbSetup} from "../../src/project-file/pcb/pcb-setup";
 export {mmToMil, readTraceWidth, type PcbRules} from "../../src/project-file/pcb/rules";
 export {NEW_WIRE_WIDTH, WIRE_GAUGES} from "../../src/project-file/wire-gauge";
-export {MAX_BOARD_SIDE, ProjectFileError, readCustomPart, readProjectFile} from "../../src/project-file/read-project-file";
+import {ProjectFileError, readProjectFile as readAnyProjectFile} from "../../src/project-file/read-project-file";
+import {LAYOUT_KINDS, hasLayout, layoutProject as buildOf} from "../../src/project-file/layouts";
+import {partPins as pinsOfParts} from "../../src/project-file/pin-positions";
+import type {ProjectFile as AnyProjectFile} from "../../src/project-file/project-file";
+import {boardsLimited, boardTooBig, chipsTooLarge, partsTooCrowded, wiresTooCrowded} from "./board-limit";
+export {ProjectFileError};
+export {MAX_BOARD_SIDE, readCustomPart} from "../../src/project-file/read-project-file";
+
+export class BoardTooBigError extends ProjectFileError {}
+
+// Why a board that's been read is too much to work on, each build of it and its schematic.
+function tooCrowded(project: AnyProjectFile): string | undefined {
+  for (const kind of LAYOUT_KINDS) {
+    if (kind !== "board" && !hasLayout(project, kind)) continue;
+    const build = kind === "board" ? project : buildOf(project, kind);
+    const refusal = wiresTooCrowded(build.wires) ?? chipsTooLarge(build.placedIcs) ?? partsTooCrowded(pinsOfParts(build));
+    if (refusal) return refusal;
+  }
+  return project.schematic && wiresTooCrowded(project.schematic.wires);
+}
+
+// Every board the server reads comes through here, so here is where one too big is turned away.
+export const readProjectFile: typeof readAnyProjectFile = raw => {
+  const tooBig = boardTooBig(raw);
+  if (tooBig) throw new BoardTooBigError(tooBig);
+  const read = readAnyProjectFile(raw);
+  const crowded = boardsLimited() ? tooCrowded(read.project) : undefined;
+  if (crowded) throw new BoardTooBigError(crowded);
+  return read;
+};
+
+// Why this file is refused for its size, for one that's passed on without being used otherwise.
+export function boardRefusal(raw: unknown): string | undefined {
+  if (!boardsLimited()) return undefined;
+  try {
+    readProjectFile(raw);
+  } catch (error) {
+    if (error instanceof BoardTooBigError) return error.message;
+  }
+  return undefined;
+}
 export {BoardRefs, isValidRef, type PartKind} from "../../src/project-file/part-refs";
 export {isModuleCategory, isModulePart} from "../../src/parts/ic-package";
 export {type Box, partPins, type PartPins, type PlacedPin} from "../../src/project-file/pin-positions";

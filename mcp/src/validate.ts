@@ -1,5 +1,5 @@
 import {
-  checkBoard, computeNets, isInWorkspace, isPcbBoard, isValidRef, type LayoutKind, offBoardSpace, PROJECT_FILE_VERSION, ProjectFile, ProjectFileError,
+  BoardTooBigError, checkBoard, computeNets, isInWorkspace, isPcbBoard, isValidRef, type LayoutKind, offBoardSpace, PROJECT_FILE_VERSION, ProjectFile, ProjectFileError,
   readProjectFile, readTraceWidth, validateRequirements,
 } from "./editor";
 import {copperProblem} from "./op-holes";
@@ -86,7 +86,7 @@ export function validateProject(raw: unknown, expectNets?: string[][]): Validati
   try {
     ({project, skipped} = readProjectFile(raw));
   } catch (err) {
-    report.error(err instanceof ProjectFileError
+    report.error(err instanceof BoardTooBigError ? err.message : err instanceof ProjectFileError
       ? `${err.message} A project needs at least {"version": 3, "board": {"type": "perfboard", "cols": <n>, "rows": <n>}}.`
       : `It couldn't be read: ${String(err)}`);
     return {ok: false, leftOut: 0, unreadable: [], wireIndex: i => i, problems: report.problems, unwired: [], notes: report.notes};
